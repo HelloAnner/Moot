@@ -25,7 +25,7 @@ from app.services.routine_backoff import ROUTINE_STUCK_MS
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
 from app.routers import public_profiles
-from app.routers import imported_sessions, live_previews, personal_settings, hub, mcp, oauth, public_shares, web_projects, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, browser, devices, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, model_access, network, nodes, notifications, onboarding, read_state, registry, routines, search, shares, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.routers import imported_sessions, live_previews, personal_settings, hub, mcp, oauth, public_shares, web_projects, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, browser, devices, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, registry, routines, search, shares, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -723,7 +723,6 @@ app.include_router(web_projects.router)
 app.include_router(live_previews.router)
 app.include_router(integrations.router)
 app.include_router(invites.router)
-app.include_router(model_access.router)
 app.include_router(network.router)
 app.include_router(nodes.router)
 app.include_router(nodes.devices_router)  # /v1/devices/* alias — must stay after devices.router

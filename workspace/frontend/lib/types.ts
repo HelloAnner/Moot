@@ -853,6 +853,7 @@ export interface AgentCatalogDetail extends AgentCatalogEntry {
   /** Provider the model list comes from when the registry references one
    * (claude → anthropic); null for a list the agent's own vendor curates. */
   models_provider?: string | null;
+  models_provider_base_url?: string | null;
   /** The adapter applies a model picked in the workspace (WorkspaceMember.model). */
   workspace_model?: boolean | null;
   install?: Record<string, string>;
@@ -875,56 +876,6 @@ export interface AgentCatalogDetail extends AgentCatalogEntry {
     /** Models that need no key or sign-in at all (OpenCode Zen's `opencode/…`). */
     keyless_model_prefixes?: string[];
   } | null;
-}
-
-// ---------------------------------------------------------------------------
-// Model provider catalog and workspace credentials
-// ---------------------------------------------------------------------------
-
-export interface CloudAgentProvider {
-  name: string;
-  label: string;
-  /** OpenAI-compatible endpoint, or null for the provider's SDK default. */
-  base_url?: string | null;
-  models: CloudAgentModel[];
-  /** One-line picker summary (English) and its Chinese variant. */
-  description?: string | null;
-  description_zh?: string | null;
-  /** Where to create an API key for this provider. */
-  key_url?: string | null;
-}
-
-/** A saved inference credential (provider + key), managed in settings. */
-export interface ModelAccessEntry {
-  id: string;
-  label: string;
-  provider: string;
-  baseUrl: string | null;
-  apiKeyMasked: string;
-  createdBy: string | null;
-  status: string;
-  createdAt: string | null;
-}
-
-/** Result of POST /v1/model-probe — list mode or validate mode. */
-export interface ModelProbeResult {
-  // list mode
-  models?: CloudAgentModel[];
-  source?: 'live' | 'catalog';
-  keyOk?: boolean | null;
-  // validate mode
-  ok?: boolean;
-  latencyMs?: number;
-  reply?: string;
-  // both
-  error?: string;
-}
-
-export interface CloudAgentModel {
-  id: string;
-  category: 'chat' | 'image' | 'audio';
-  label: string;
-  supportedProtocols?: string[];
 }
 
 // ---------------------------------------------------------------------------

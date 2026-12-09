@@ -14,10 +14,9 @@ import { withWorkspaceAgentInfo } from '@/lib/node-agent-labels';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
-import type { AgentCatalogEntry, CloudAgentProvider, WorkspaceNode, PairingCode } from '@/lib/types';
+import type { AgentCatalogEntry, WorkspaceNode, PairingCode } from '@/lib/types';
 import { NodesTab } from './nodes-tab';
 const EMPTY_CATALOG: AgentCatalogEntry[] = [];
-const EMPTY_PROVIDERS: CloudAgentProvider[] = [];
 
 // ---------------------------------------------------------------------------
 // Component
@@ -68,7 +67,6 @@ export function ConnectAgentView({
   // one of them failing must not leave the add-agent gallery empty.
   const catalogLoad = useRetryingLoad(() => workspaceApi.getAgentCatalog(), EMPTY_CATALOG);
   const { data: catalog } = catalogLoad;
-  const { data: cloudProviders } = useRetryingLoad(() => workspaceApi.getModelProviders(), EMPTY_PROVIDERS);
   // The view waits for the catalog's first attempt only. Retries and a final
   // failure show in the gallery itself, with a retry button.
   const [catalogSettled, setCatalogSettled] = useState(false);
@@ -275,7 +273,6 @@ export function ConnectAgentView({
             nodes={labeledNodes}
             catalog={catalog}
             catalogState={catalogState}
-            cloudProviders={cloudProviders}
             autoAddAgent={autoAddAgent || autoPairedRef.current}
             preferredNodeId={preferredNodeId}
             onFirstAgentCreated={openFirstThread}

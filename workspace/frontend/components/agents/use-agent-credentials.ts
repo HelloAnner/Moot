@@ -8,7 +8,7 @@ import { HINT_ONLY_SIGN_IN } from './agent-setup-types';
  * its type has on the device or the CLI's own sign-in — and whether that is
  * enough to add it.
  */
-export function useAgentCredentials({ node, editAgent, editOnKey, detail, selected, runtimeByType, byok, accessId, apiKey, model, baseUrl, modelOptions, configured }: {
+export function useAgentCredentials({ node, editAgent, editOnKey, detail, selected, runtimeByType, byok, apiKey, model, baseUrl, modelOptions, configured }: {
   node: WorkspaceNode;
   editAgent?: NodeAgent;
   editOnKey: boolean;
@@ -16,7 +16,6 @@ export function useAgentCredentials({ node, editAgent, editOnKey, detail, select
   selected: string | null;
   runtimeByType: Record<string, NodeRuntime>;
   byok: boolean;
-  accessId: string;
   apiKey: string;
   model: string;
   baseUrl: string;
@@ -37,7 +36,7 @@ export function useAgentCredentials({ node, editAgent, editOnKey, detail, select
     || (selected && HINT_ONLY_SIGN_IN[selected]?.command) || '';
   // A type with no sign-in of its own at all (DeepSeek, Qwen Code, OpenClaw…).
   const keyOnly = byok && !deviceLoginCommand;
-  const noKeyPicked = !accessId && !keepCurrent && !apiKey.trim();
+  const noKeyPicked = !keepCurrent && !apiKey.trim();
   // A type with a sign-in always offers it. Whether the device is signed in
   // is a best guess for some (codex and codebuddy are `unverifiable`), so it
   // only picks the default and the message: a signed-in user the detection
@@ -113,7 +112,7 @@ export function useAgentCredentials({ node, editAgent, editOnKey, detail, select
   // no longer offered) is still shown as the one picked, not as a blank.
   const unlistedModel = model.trim() && pickerModels && !pickerModels.some((m) => m.id === model.trim()) ? model.trim() : null;
   const currentKeyDetail = [editAgent?.apiKeyMasked, editAgent?.baseUrlHost].filter(Boolean).join(' · ');
-  const customCodex = selected === 'codex' && !configured && Boolean(accessId || baseUrl.trim() || (editAgent?.baseUrlHost && keepCurrent));
+  const customCodex = selected === 'codex' && !configured && Boolean(baseUrl.trim() || (editAgent?.baseUrlHost && keepCurrent));
   const launcherParts = (node.launcherVersion || '').replace(/^v/, '').split('.').map(Number);
   const supportsCodexMode = launcherParts[0] > 0 || launcherParts[1] > 2 || (launcherParts[1] === 2 && launcherParts[2] >= 197);
 

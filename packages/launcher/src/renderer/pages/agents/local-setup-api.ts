@@ -89,7 +89,5 @@ export function createLocalSetupApi(api: Window["api"], configuration: () => Loc
       } finally { if (!detached) pending.delete(name) }
     },
     async listNodeCommands() { return [] },
-    async listModelAccess() { return [] },
-    async probeModelAccess() { throw new Error("Select credentials on this computer.") },
   }
 }

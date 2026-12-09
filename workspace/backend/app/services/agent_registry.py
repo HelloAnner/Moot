@@ -158,6 +158,8 @@ def _detail(entry: dict) -> dict:
     # None for a list the agent's own vendor curates.
     models = entry.get("models")
     out["models_provider"] = models.get("provider") if isinstance(models, dict) else None
+    provider = PROVIDERS.get(out["models_provider"])
+    out["models_provider_base_url"] = provider.base_url if provider else None
     out["install_command"] = _install_command(entry)
     out["logo"] = _logo(entry)
     return out

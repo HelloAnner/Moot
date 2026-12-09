@@ -36,17 +36,10 @@ let host: HTMLDivElement;
 afterEach(async () => { if (root) await act(async () => root.unmount()); host?.remove(); });
 
 const ENTRIES: Record<string, { label: string }> = { deepseek: deepseekEntry, opencode: opencodeEntry, codebuddy: codebuddyEntry };
-const SAVED_KEY = {
-  id: 'acc-deepseek', label: 'DeepSeek', provider: 'deepseek', baseUrl: null,
-  apiKeyMasked: 'sk-2...98d7', createdBy: null, status: 'active', createdAt: null,
-};
-
 async function open({ type = 'deepseek', runtime = {}, editAgent, models = [] }: { type?: string; runtime?: Partial<NodeRuntime>; editAgent?: NodeAgent; models?: { id: string; label: string }[] } = {}) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...ENTRIES[type], models } as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([SAVED_KEY]),
-    probeModelAccess: vi.fn().mockResolvedValue({ keyOk: true, models: [{ id: 'deepseek-v4-flash', label: 'deepseek-v4-flash' }] }),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
@@ -92,18 +85,6 @@ it('does not add a key-only agent until a key is picked', async () => {
   expect(host.querySelector('[data-testid="agent-setup-submit"]')!.textContent).toBe(t('connect.agentAddTitle'));
 });
 
-it('adds it on a saved key', async () => {
-  const api = await open();
-  await choose(credentialSelect(), SAVED_KEY.id);
-  expect(keyRequired()).toBeNull();
-  const modelSelect = [...host.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'deepseek-v4-flash'))!;
-  await choose(modelSelect, 'deepseek-v4-flash');
-  await submit();
-  expect(sent(api)).toHaveLength(1);
-  expect(sent(api)[0][1]).toBe('create_agent');
-  expect(sent(api)[0][2]).toMatchObject({ type: 'deepseek', modelAccessId: SAVED_KEY.id, model: 'deepseek-v4-flash' });
-});
-
 it('offers the key the device has for the type, and adds the agent on it', async () => {
   const api = await open({ runtime: { ready: true, typeReady: true } });
   expect(optionValues()).toContain('__device_key__');
@@ -116,7 +97,6 @@ it('offers the key the device has for the type, and adds the agent on it', async
   expect(sent(api)).toHaveLength(1);
   const args = sent(api)[0][2];
   expect(args).not.toHaveProperty('apiKey');
-  expect(args).not.toHaveProperty('modelAccessId');
   expect(args).not.toHaveProperty('authMode');
 });
 
@@ -138,7 +118,6 @@ it('saves a rename of a key-only agent with no key anywhere, its credentials unt
   expect(sent(api)[0][1]).toBe('configure_agent');
   const args = sent(api)[0][2];
   expect(args).not.toHaveProperty('apiKey');
-  expect(args).not.toHaveProperty('modelAccessId');
   expect(args).not.toHaveProperty('authMode');
 });
 

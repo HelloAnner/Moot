@@ -103,15 +103,11 @@ export function useAgentModelOptions({ agent, refreshWorkspace }: {
         setAccountModels(hosted?.cliModels?.length ? hosted.cliModels : null);
         return;
       }
-      const providers = detail?.models_provider
-        ? await workspaceApi.getModelProviders().catch(() => [])
-        : [];
-      if (cancelled) return;
       setEndpointHost(host);
       const fits = curatedModelsFitEndpoint({
         baseUrlHost: host,
         modelsProvider: detail?.models_provider,
-        providers,
+        providerBaseUrl: detail?.models_provider_base_url,
       });
       setCatalogFits(fits);
       if (fits) return;

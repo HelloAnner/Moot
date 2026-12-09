@@ -17,7 +17,6 @@ import SettingsDevices from '@/app/[workspaceId]/settings/devices/page';
 import SettingsGeneral from '@/app/[workspaceId]/settings/general/page';
 import SettingsIntegrations from '@/app/[workspaceId]/settings/integrations/page';
 import SettingsMembers from '@/app/[workspaceId]/settings/members/page';
-import SettingsModelAccess from '@/app/[workspaceId]/settings/model-access/page';
 import SettingsPreferences from '@/app/[workspaceId]/settings/preferences/page';
 import SettingsPrivateThreads from '@/app/[workspaceId]/settings/private-threads/page';
 import SettingsProfile from '@/app/[workspaceId]/settings/profile/page';
@@ -153,7 +152,6 @@ const ROUTES: RouteTable = [
   settingsRoute('/:workspaceId/settings/general', SettingsGeneral),
   settingsRoute('/:workspaceId/settings/integrations', SettingsIntegrations),
   settingsRoute('/:workspaceId/settings/members', SettingsMembers),
-  settingsRoute('/:workspaceId/settings/model-access', SettingsModelAccess),
   settingsRoute('/:workspaceId/settings/preferences', SettingsPreferences),
   settingsRoute('/:workspaceId/settings/private-threads', SettingsPrivateThreads),
   settingsRoute('/:workspaceId/settings/profile', SettingsProfile),

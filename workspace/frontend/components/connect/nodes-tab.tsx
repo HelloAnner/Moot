@@ -9,7 +9,7 @@ import { desktopHost } from '@/lib/desktop-host';
 import { type CatalogState } from '@/components/agents/agent-setup';
 import { DesktopComputerStep } from './desktop-computer-step';
 import { useLocalNodeId } from './use-local-node-id';
-import type { AgentCatalogEntry, CloudAgentProvider, WorkspaceNode, PairingCode } from '@/lib/types';
+import type { AgentCatalogEntry, WorkspaceNode, PairingCode } from '@/lib/types';
 import { NodeCard, PendingAgent } from './node-card';
 import { PairAnotherDevice } from './pair-another-device';
 import { usePendingAgents } from './use-pending-agents';
@@ -26,7 +26,6 @@ export function NodesTab({
   nodes,
   catalog,
   catalogState,
-  cloudProviders,
   autoAddAgent = false,
   preferredNodeId,
   onFirstAgentCreated,
@@ -48,7 +47,6 @@ export function NodesTab({
   nodes: WorkspaceNode[];
   catalog: AgentCatalogEntry[];
   catalogState: CatalogState;
-  cloudProviders: CloudAgentProvider[];
   autoAddAgent?: boolean;
   preferredNodeId?: string;
   onFirstAgentCreated?: (agentName: string) => void;
@@ -188,7 +186,6 @@ export function NodesTab({
         onManageAgent={(agent) => { setAddingNodeId(null); setEditing({ nodeId: addingNode.nodeId, agent }) }}
         catalog={catalog}
         catalogState={catalogState}
-        cloudProviders={cloudProviders}
         onBack={() => setAddingNodeId(null)}
         onChanged={onRefresh}
         onQueued={(agent) => {
@@ -210,7 +207,6 @@ export function NodesTab({
         node={retryingNode}
         catalog={catalog}
         catalogState={catalogState}
-        cloudProviders={cloudProviders}
         draft={retrying.pending.draft}
         draftFailure={retrying.pending.cmdMessage}
         onManageAgent={(agent) => { setRetrying(null); setEditing({ nodeId: retryingNode.nodeId, agent }) }}
@@ -235,7 +231,6 @@ export function NodesTab({
         node={editingNode}
         catalog={catalog}
         catalogState={catalogState}
-        cloudProviders={cloudProviders}
         editAgent={editing.agent}
         onBack={() => setEditing(null)}
         onChanged={onRefresh}

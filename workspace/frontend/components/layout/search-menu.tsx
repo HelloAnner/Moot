@@ -33,7 +33,6 @@ import { useLayout } from './layout-context';
 
 /** Other words people search a setting by, in both UI languages. */
 const SETTING_KEYWORDS: Record<string, string[]> = {
-  'model-access': ['API key', 'key', 'model', 'credential', 'provider', '密钥', '模型', '凭据', '服务商'],
   devices: ['device', 'computer', 'node', '设备', '电脑'],
   members: ['invite', 'people', '邀请', '成员'],
 };

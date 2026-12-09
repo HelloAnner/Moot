@@ -5,10 +5,8 @@ import { useT } from '@/lib/i18n';
 import { workspaceApi } from '@/lib/api';
 import { AgentSetup } from '@/components/agents/agent-setup';
 import { useLocalNodeId } from './use-local-node-id';
-import type { CloudAgentProvider } from '@/lib/types';
-import { AddModelAccessDialog } from '@/components/settings/model-access-dialog';
 
-export function WorkspaceAgentSetup({ cloudProviders, ...props }: Omit<React.ComponentProps<typeof AgentSetup>, 'api' | 'extensions'> & { cloudProviders: CloudAgentProvider[] }) {
+export function WorkspaceAgentSetup(props: Omit<React.ComponentProps<typeof AgentSetup>, 'api' | 'extensions'>) {
   const { workspace, agents, refreshWorkspace } = useWorkspace();
   const t = useT();
   const takenNames = useMemo(() => agents.map((agent) => agent.agentName), [agents]);
@@ -26,6 +24,5 @@ export function WorkspaceAgentSetup({ cloudProviders, ...props }: Omit<React.Com
         await workspaceApi.updateMember(name, { model });
         await refreshWorkspace();
       },
-      modelAccessDialog: (dialog) => <AddModelAccessDialog providers={cloudProviders} {...dialog} />,
     }} />;
 }

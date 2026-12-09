@@ -12,7 +12,6 @@ import type {
   BrowserPersistentContext,
   BrowserTab,
   BrowserTabLimits,
-  CloudAgentProvider,
   DMConversation,
   EventPollResponse,
   KanbanTask,
@@ -27,8 +26,6 @@ import type {
   KnowledgeEntry,
   ArtifactVisibility,
   MessagePollResponse,
-  ModelAccessEntry,
-  ModelProbeResult,
   NetworkDiscovery,
   NetworkProfile,
   NodeCommand,
@@ -1641,69 +1638,6 @@ class WorkspaceApi {
    * lists the models the key can use; with `model`, runs a live one-shot
    * completion so the form can show "verified" before the agent is added.
    */
-  async modelProbe(params: { provider: string; apiKey: string; baseUrl?: string; model?: string }): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>('/v1/model-probe', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.requireWorkspace(),
-        provider: params.provider,
-        api_key: params.apiKey,
-        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
-        ...(params.model ? { model: params.model } : {}),
-      }),
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Model access — saved inference credentials (settings page)
-  // ---------------------------------------------------------------------------
-
-  async listModelAccess(): Promise<ModelAccessEntry[]> {
-    return this.request<ModelAccessEntry[]>(`/v1/model-access?network=${this.requireWorkspace()}`);
-  }
-
-  async createModelAccess(params: { provider: string; apiKey: string; label?: string; baseUrl?: string; createdBy?: string }): Promise<ModelAccessEntry> {
-    return this.request<ModelAccessEntry>('/v1/model-access', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.requireWorkspace(),
-        provider: params.provider,
-        api_key: params.apiKey,
-        ...(params.label ? { label: params.label } : {}),
-        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
-        ...(params.createdBy ? { created_by: params.createdBy } : {}),
-      }),
-    });
-  }
-
-  async deleteModelAccess(accessId: string): Promise<void> {
-    await this.request<unknown>(`/v1/model-access/${encodeURIComponent(accessId)}?network=${this.requireWorkspace()}`, {
-      method: 'DELETE',
-    });
-  }
-
-  /** Probe a saved credential: no model → list models; with model → validate. */
-  async probeModelAccess(accessId: string, model?: string, protocol?: 'openai' | 'anthropic'): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>(`/v1/model-access/${encodeURIComponent(accessId)}/probe`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), ...(model ? { model } : {}), ...(protocol ? { protocol } : {}) }),
-    });
-  }
-
-  async removeAgent(agentName: string): Promise<void> {
-    await this.request<unknown>('/v1/remove', {
-      method: 'POST',
-      body: JSON.stringify({ agent_name: agentName, network: this.workspaceId }),
-    });
-  }
-
-  async getModelProviders(): Promise<CloudAgentProvider[]> {
-    const res = await this.request<{ providers: CloudAgentProvider[] }>('/v1/model-access/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
-    return res.providers;
-  }
-
-  /** The models a cloud agent's own key and endpoint serve (list-mode probe). */
-
   // ---------------------------------------------------------------------------
   // Collaborators (email-based sharing)
   // ---------------------------------------------------------------------------

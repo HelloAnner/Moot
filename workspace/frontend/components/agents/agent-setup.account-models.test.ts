@@ -47,12 +47,10 @@ const DETAILS: Record<string, unknown> = {
 };
 const LABELS: Record<string, string> = { codex: codexEntry.label, claude: claudeEntry.label, pi: piEntry.label };
 
-async function open({ type = 'codex', runtime, editAgent, accesses = [] }: { type?: string; runtime: Partial<NodeRuntime>; editAgent?: NodeAgent; accesses?: unknown[] }) {
+async function open({ type = 'codex', runtime, editAgent }: { type?: string; runtime: Partial<NodeRuntime>; editAgent?: NodeAgent }) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue(DETAILS[type] as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue(accesses),
-    probeModelAccess: vi.fn(),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
@@ -96,21 +94,6 @@ it('keeps the catalog list for a device that does not report its sign-in models'
   expect(accountHint()).toBeNull();
 });
 
-it('drops the sign-in list once a saved key is picked, and brings it back with the sign-in', async () => {
-  const access = { id: 'acc1', label: 'My relay', provider: 'custom', apiKeyMasked: 'sk-r...9999' };
-  const api = await open({ runtime: { cliModels: ACCOUNT_CODEX }, accesses: [access] });
-  vi.mocked(api.probeModelAccess).mockResolvedValue({ ok: true, keyOk: true, models: [{ id: 'relay-model', label: 'relay-model' }], source: 'live' } as never);
-  await choose(credentials(), 'acc1');
-  for (let i = 0; i < 3; i++) await act(async () => {});
-  expect(modelSelect()).toBeNull();
-  expect(accountHint()).toBeNull();
-  expect(host.textContent).toContain('relay-model');
-
-  await choose(credentials(), '__none__');
-  expect(offered()).toEqual(['gpt-6.1-sol', 'gpt-6-astra']);
-  expect(accountHint()).not.toBeNull();
-});
-
 it('offers a new claude agent on the device sign-in the models its account can run', async () => {
   const api = await open({
     type: 'claude',
@@ -126,16 +109,6 @@ it('offers a new claude agent on the device sign-in the models its account can r
   expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'create_agent', expect.objectContaining({
     type: 'claude', model: 'opus', authMode: 'cli_login',
   }));
-});
-
-it('drops the claude sign-in list once an Anthropic key is picked', async () => {
-  const access = { id: 'ant1', label: 'Anthropic', provider: 'anthropic', apiKeyMasked: 'sk-ant...9999' };
-  const api = await open({ type: 'claude', runtime: { cliModels: [{ id: 'opus', label: 'Opus 5.5' }] }, accesses: [access] });
-  vi.mocked(api.probeModelAccess).mockResolvedValue({ ok: true, keyOk: true, models: [{ id: 'claude-opus-5', label: 'claude-opus-5' }], source: 'live' } as never);
-  await choose(credentials(), 'ant1');
-  for (let i = 0; i < 3; i++) await act(async () => {});
-  expect(modelSelect()).toBeNull();
-  expect(accountHint()).toBeNull();
 });
 
 it('edits a signed-in agent on its own list, and still shows a saved model the list lost', async () => {

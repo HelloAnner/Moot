@@ -1,6 +1,6 @@
 import type React from 'react';
 import type { MessageKey } from '@/lib/i18n';
-import type { AgentCatalogEntry, AgentCatalogDetail, WorkspaceNode, NodeAgent, NodeCommand, ModelAccessEntry, ModelProbeResult } from '@/lib/types';
+import type { AgentCatalogEntry, AgentCatalogDetail, WorkspaceNode, NodeAgent, NodeCommand } from '@/lib/types';
 
 /** Agents of the chosen type listed before the rest fold behind "Show all". */
 export const SAME_TYPE_SHOWN = 3;
@@ -10,8 +10,6 @@ export interface AgentSetupApi {
   /** `deferred`: the create waits on a runtime install and finishes after the form closes; the host reports the outcome. */
   enqueueNodeCommand(nodeId: string, action: string, args: Record<string, unknown>): Promise<{ commandId?: string; deferred?: boolean }>;
   listNodeCommands(nodeId: string): Promise<NodeCommand[]>;
-  listModelAccess(): Promise<ModelAccessEntry[]>;
-  probeModelAccess(id: string, model?: string, protocol?: 'openai' | 'anthropic'): Promise<ModelProbeResult>;
 }
 
 export interface AgentSetupExtensions {
@@ -41,8 +39,6 @@ export interface AgentSetupExtensions {
    *  type that signs in, or undefined. Offered beside "Needs login" in place
    *  of the docs link. */
   signIn?: (type: string) => (() => void) | undefined;
-  modelAccessDialog?: (props: { onClose: () => void; onSaved: (entry: ModelAccessEntry) => void }) => React.ReactNode;
-  promo?: (props: { agentType: string; accesses: ModelAccessEntry[] | null; selectedAccessId: string; onUse: (entry: ModelAccessEntry, created: boolean) => void }) => React.ReactNode;
   /** Put Back and Save beside the agent hero instead of in a footer band, which
    *  leaves the bottom-right corner to the host's toasts. */
   headerActions?: boolean;
@@ -64,7 +60,6 @@ export interface AgentDraft {
   apiKey?: string;
   baseUrl?: string;
   model?: string;
-  modelAccessId?: string;
   codexWireApi?: 'responses' | 'chat';
   /** The agent's own credential fields (e.g. CodeArts AK/SK). */
   config?: Record<string, string>;

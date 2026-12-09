@@ -96,7 +96,6 @@ export function AgentSetupWizard({ form, props, entry, onSubmit }: {
     form.setNativeValues({});
     form.setBaseUrl('');
     setCustomEndpoint(false);
-    form.byokState.setAccessId('');
     form.creds.setKeepCurrent(false);
     form.creds.setSignInPick(next === 'subscription');
     form.creds.setUseDeviceKey(false);

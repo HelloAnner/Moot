@@ -286,7 +286,7 @@ class TestNodeCommands:
         assert client.post(url, json={"action": "create_agent", "args": args}, headers=_tok(ws["device_token"])).status_code == 200
         hb = client.post("/v1/nodes/heartbeat", json={"node_id": node_id}, headers=_tok(ws["device_token"])).json()["data"]
         assert hb["commands"][0]["args"] == args
-        for field, value in (("apiKey", "secret"), ("config", {}), ("modelAccessId", "saved-key")):
+        for field, value in (("apiKey", "secret"), ("config", {})):
             assert client.post(url, json={"action": "create_agent", "args": {**args, field: value}}, headers=_tok(ws["device_token"])).status_code == 400
 
     def test_result_wrong_token_rejected(self, client):

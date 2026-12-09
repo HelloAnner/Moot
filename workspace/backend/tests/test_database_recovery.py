@@ -11,47 +11,7 @@ from sqlalchemy.pool import QueuePool
 
 from app import database, main
 from app.database import get_db
-from app.models import ModelAccess
-from app.services import model_probe
 from tests.conftest import TestingSessionLocal
-
-
-@pytest.mark.parametrize('kind', ['saved', 'raw'])
-def test_model_probe_releases_transaction_before_provider_call(client, workspace, db, monkeypatch, kind):
-    entry = ModelAccess(workspace_id=workspace['id'], provider='openai', label='test', api_key='test-secret')
-    db.add(entry)
-    db.commit()
-    access_id = entry.id
-    db.close()
-    sessions, db_threads, provider_threads = [], [], []
-
-    def request_db():
-        with TestingSessionLocal() as session:
-            sessions.append(session)
-            event.listen(session, 'after_begin', lambda *args: db_threads.append(threading.get_ident()))
-            yield session
-
-    async def probe(provider, key, base_url, model, protocol=None):
-        assert key == 'test-secret'
-        assert sessions and all(not s.in_transaction() for s in sessions)
-        provider_threads.append(threading.get_ident())
-        await asyncio.sleep(0)
-        return {'models': [{'id': 'test', 'label': 'Test'}], 'source': 'live', 'keyOk': True}
-
-    monkeypatch.setitem(main.app.dependency_overrides, get_db, request_db)
-    monkeypatch.setattr(model_probe, 'probe', probe)
-    path = {'saved': f'/v1/model-access/{access_id}/probe', 'raw': '/v1/model-probe'}[kind]
-    body = {'network': workspace['id']}
-    if kind == 'raw':
-        body.update(provider='openai', api_key='test-secret')
-    response = client.post(path, json=body, headers={'X-Workspace-Token': workspace['token']})
-    assert response.status_code == 200, response.text
-    assert response.json()['data']['keyOk'] is True
-    assert db_threads and provider_threads
-    assert set(db_threads).isdisjoint(provider_threads)
-    # A different credential cannot bypass the workspace authorization step.
-    denied = client.post(path, json=body, headers={'X-Workspace-Token': 'wrong'})
-    assert denied.status_code == 401
 
 
 @pytest.mark.parametrize('error', [PoolTimeoutError('pool busy'), OperationalError('SELECT secret', {}, Exception('private detail'))])
@@ -61,7 +21,7 @@ def test_database_errors_are_retryable_and_readable_by_browser(client, monkeypat
         yield  # retain the dependency's generator contract
     monkeypatch.setitem(main.app.dependency_overrides, get_db, unavailable_db)
     origin = main.origins[0] if main.origins[0] != '*' else 'https://workspace.openagents.org'
-    response = client.get('/v1/model-access?network=missing', headers={'Origin': origin})
+    response = client.get('/v1/workspaces/missing', headers={'Origin': origin})
     assert response.status_code == 503
     assert response.headers['retry-after'] == '5'
     assert response.headers['access-control-allow-origin'] in ('*', origin)

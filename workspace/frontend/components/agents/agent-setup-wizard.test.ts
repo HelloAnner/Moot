@@ -35,7 +35,7 @@ async function open({ signedIn = false, type = 'codex', detailFails = false, det
   } as unknown as AgentCatalogDetail;
   const api = {
     getAgentCatalogDetail: detailPending ? vi.fn(() => new Promise<AgentCatalogDetail>(() => {})) : detailFails ? vi.fn().mockRejectedValue(new Error('Unavailable')) : vi.fn().mockResolvedValue(detail),
-    listModelAccess: vi.fn().mockResolvedValue([]), listNodeCommands: listNodeCommands ? vi.fn(listNodeCommands) : vi.fn(),
+    listNodeCommands: listNodeCommands ? vi.fn(listNodeCommands) : vi.fn(),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'c1' }),
   } as unknown as AgentSetupApi;
   const node = { nodeId: 'n1', name: 'My server', launcherVersion: '0.2.230', agents: existingNames.map(name => ({ name, type })), runtimes: [{ type, installed, ready: signedIn, signedIn, browserLogin, browserLoginMethods, loginCommand: loginCommand ?? (type === 'codex' ? 'codex login' : type === 'claude' ? 'claude auth login' : undefined), cliModels: deviceModels }] } as unknown as WorkspaceNode;
@@ -68,7 +68,6 @@ const creates = (api: AgentSetupApi) => vi.mocked(api.enqueueNodeCommand).mock.c
 
 it('starts with naming and keeps account options for the next step', async () => {
   const { api } = await open({ detailPending: true });
-  expect(api.listModelAccess).not.toHaveBeenCalled();
   expect(host.querySelector('[data-testid="agent-setup-details-step"]')).toBeTruthy();
   expect(host.querySelector('[data-testid="agent-setup-auth-step"]')?.closest('[hidden]')).toBeTruthy();
   expect(host.querySelector('[data-testid="agent-setup-optional-settings"]')?.getAttribute('data-state')).toBe('closed');

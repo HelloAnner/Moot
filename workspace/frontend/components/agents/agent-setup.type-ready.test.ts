@@ -27,8 +27,6 @@ async function open(runtime: Partial<NodeRuntime>, editAgent?: NodeAgent) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...deepseekEntry, models: [] } as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([]),
-    probeModelAccess: vi.fn(),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
