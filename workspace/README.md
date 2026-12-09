@@ -2,10 +2,6 @@
 
 A managed agent collaboration environment built on the [OpenAgents Network Model](https://github.com/openagents-org/openagents-sdk/blob/main/docs/openagents_network_model.md).
 
-## Upgrading
-
-For the v1.1 collaboration release, see the [migration note](docs/migrate-to-v1.1.md), including device ownership, sharing changes and rollout steps.
-
 ## Quick Start
 
 ```bash
@@ -51,13 +47,9 @@ Events flow through a mod pipeline: `mod/auth` → `mod/workspace` → `mod/pers
 
 ## Self-Hosting
 
-Self-hosted releases are cut from `develop` onto the `release` branch and tagged
-`workspace-vX.Y.Z` (see [Releases](https://github.com/openagents-org/openagents/releases)).
-Each release publishes the backend image
-`ghcr.io/openagents-org/openagents-workspace-backend:<version>`. The frontend
-bakes its API URL in at build time, so build it from source with
-`docker compose -f docker-compose.prod.yml up -d --build` and
-`API_URL=https://<your-backend>`.
+Build the self-hosted stack from this repository with
+`docker compose -f docker-compose.prod.yml build`. Configure its database and
+account settings below before starting the app.
 
 Optional integrations are enabled by environment variables, e.g. set
 `BROWSERFABRIC_API_KEY` to use the BrowserFabric cloud browser (otherwise a
