@@ -922,16 +922,6 @@ class WorkspaceClient {
     return this._getRaw(`/v1/files/${fileId}?${params}`, this._wsHeaders(token), 60000);
   }
 
-  /** Download an immutable public registry version. */
-  async readRegistryVersion(versionId, token) {
-    if (!versionId) throw new Error('registry version id is required');
-    return this._getRaw(
-      `/v1/registry/versions/${encodeURIComponent(versionId)}/download`,
-      this._wsHeaders(token),
-      60000,
-    );
-  }
-
   /**
    * Delete a file via DELETE /v1/files/{fileId}.
    */

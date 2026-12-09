@@ -24,7 +24,6 @@ import type {
   NodeCommand,
   NotificationItem,
   ONMEvent,
-  IntegrationBinding,
   PairingCode,
   RoutineDraft,
   RoutineItem,
@@ -39,8 +38,6 @@ import type {
   WorkspaceCollaborator,
   WorkspaceCustomSkill,
   WorkspaceSkillVersion,
-  RegistryLeaderboardEntry,
-  RegistrySkill,
   WorkspaceFile,
   WorkspaceFileStorage,
   WorkspaceMe,
@@ -98,10 +95,7 @@ function mapCustomSkill(raw: Record<string, unknown>): WorkspaceCustomSkill {
     workspaceSkillId: (raw.workspace_skill_id || raw.workspaceSkillId) as string | undefined,
     version: raw.version as string | undefined,
     versionId: (raw.version_id || raw.versionId) as string | undefined,
-    registrySkillId: (raw.registry_skill_id || raw.registrySkillId) as string | undefined,
-    forkedFromVersionId: (raw.forked_from_version_id || raw.forkedFromVersionId) as string | undefined,
     unavailable: Boolean(raw.unavailable),
-    publicVisibility: (raw.public_visibility || raw.publicVisibility) as 'public' | 'unlisted' | undefined,
   };
 }
 
@@ -497,82 +491,6 @@ class WorkspaceApi {
     return this.request(`/v1/nodes/${nodeId}`, { method: 'DELETE' });
   }
 
-  // ---------------------------------------------------------------------------
-  // Chat-platform integrations (Slack / Telegram bridges) — owner/admin only
-  // ---------------------------------------------------------------------------
-
-  async listIntegrations(): Promise<{
-    integrations: IntegrationBinding[];
-    /** True when this deployment has the official OpenAgents Slack app,
-     * enabling one-click "Add to Slack" instead of bring-your-own-app. */
-    slackAppConfigured: boolean;
-  }> {
-    return this.request(`/v1/workspaces/${this.requireWorkspace()}/integrations`);
-  }
-
-  /** Authorize URL for the official Slack app's Add-to-Slack flow. */
-  async getSlackInstallUrl(): Promise<string> {
-    const data = await this.request<{ url: string }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations/slack/install-url`,
-    );
-    return data.url;
-  }
-
-  async createIntegration(params: {
-    platform: 'telegram' | 'slack' | 'lark';
-    /** Telegram bot token / Slack xoxb token / Lark App Secret. */
-    botToken: string;
-    signingSecret?: string;
-    defaultAgent?: string;
-    name?: string;
-    /** Lark/Feishu custom-app fields. */
-    appId?: string;
-    verificationToken?: string;
-    encryptKey?: string;
-  }): Promise<IntegrationBinding> {
-    const data = await this.request<{ integration: IntegrationBinding }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          platform: params.platform,
-          bot_token: params.botToken,
-          signing_secret: params.signingSecret,
-          default_agent: params.defaultAgent,
-          name: params.name,
-          app_id: params.appId,
-          verification_token: params.verificationToken,
-          encrypt_key: params.encryptKey,
-        }),
-      },
-    );
-    return data.integration;
-  }
-
-  async updateIntegration(
-    bindingId: string,
-    updates: { defaultAgent?: string; name?: string; status?: 'active' | 'disabled' },
-  ): Promise<IntegrationBinding> {
-    const data = await this.request<{ integration: IntegrationBinding }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations/${bindingId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          default_agent: updates.defaultAgent,
-          name: updates.name,
-          status: updates.status,
-        }),
-      },
-    );
-    return data.integration;
-  }
-
-  async deleteIntegration(bindingId: string): Promise<{ id: string; removed: boolean }> {
-    return this.request(`/v1/workspaces/${this.requireWorkspace()}/integrations/${bindingId}`, {
-      method: 'DELETE',
-    });
-  }
-
   async updateMember(agentName: string, updates: { description?: string; role?: string; enabled_skills?: Record<string, boolean>; display_name?: string; model?: string }): Promise<unknown> {
     return this.request(`/v1/workspaces/${this.workspaceId}/members/${agentName}`, {
       method: 'PATCH',
@@ -664,18 +582,6 @@ class WorkspaceApi {
     });
   }
 
-  /** Rolling install+fork ranking. Public, like the rest of registry reads. */
-  async getRegistryLeaderboard(
-    board: 'community' | 'official',
-    window: 7 | 30,
-  ): Promise<RegistryLeaderboardEntry[]> {
-    const params = new URLSearchParams({ board, window: String(window), limit: '10' });
-    const raw = await this.request<{ entries: RegistryLeaderboardEntry[] }>(
-      `/v1/registry/leaderboard?${params}`,
-    );
-    return raw.entries || [];
-  }
-
   /** A private skill's version timeline, newest first. */
   async getCustomSkillVersions(workspaceSkillId: string): Promise<WorkspaceSkillVersion[]> {
     const raw = await this.request<{ versions: Record<string, unknown>[] }>(
@@ -712,68 +618,6 @@ class WorkspaceApi {
       changelog: (raw.changelog as string) || '',
       fileId: uploaded.id,
     };
-  }
-
-  /** Take a published skill off the registry, or list it again. */
-  async setRegistrySkillVisibility(skillId: string, visibility: 'public' | 'unlisted'): Promise<unknown> {
-    return this.request(`/v1/registry/skills/${skillId}/visibility`, {
-      method: 'POST',
-      body: JSON.stringify({ visibility }),
-    });
-  }
-
-  /** Withdraw one published version; it stays visible in the public history. */
-  async yankRegistryVersion(skillId: string, versionId: string): Promise<unknown> {
-    return this.request(`/v1/registry/skills/${skillId}/versions/${versionId}/yank`, { method: 'POST' });
-  }
-
-  /** Search public skills. The endpoint is intentionally usable without login. */
-  async getRegistrySkills(query = '', category?: string): Promise<RegistrySkill[]> {
-    const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
-    if (category && category !== 'all' && category !== 'custom') params.set('category', category);
-    params.set('limit', '100');
-    const raw = await this.request<{ skills: RegistrySkill[] }>(`/v1/registry/skills?${params}`);
-    return raw.skills || [];
-  }
-
-  async getRegistrySkill(namespace: string, slug: string): Promise<RegistrySkill> {
-    return this.request<RegistrySkill>(
-      `/v1/registry/skills/${encodeURIComponent(namespace)}/${encodeURIComponent(slug)}`,
-    );
-  }
-
-  async publishWorkspaceSkill(
-    workspaceSkillId: string,
-    options: { license: string; version?: string; changelog?: string },
-  ): Promise<RegistrySkill> {
-    return this.request<RegistrySkill>(
-      `/v1/workspaces/${this.requireWorkspace()}/skills/${workspaceSkillId}/publish`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          license_spdx: options.license,
-          version: options.version,
-          changelog: options.changelog || 'Initial public release',
-        }),
-      },
-    );
-  }
-
-  async forkRegistrySkill(skillId: string, versionId?: string): Promise<WorkspaceCustomSkill> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/registry/skills/${skillId}/fork`, {
-      method: 'POST',
-      body: JSON.stringify({ workspace_id: this.requireWorkspace(), version_id: versionId }),
-    });
-    // The fork response is intentionally compact. Refreshing getCustomSkills()
-    // supplies the full file and version metadata to the UI.
-    return mapCustomSkill({
-      ...raw,
-      id: raw.slug,
-      workspace_skill_id: raw.id,
-      package_type: 'md',
-      source_type: 'workspace_file',
-    });
   }
 
   async updateChannel(channelName: string, updates: { title?: string; status?: string; starred?: boolean; pinned?: boolean; isChannel?: boolean; masterAgent?: string; responseMode?: 'proactive' | 'passive'; orchestrationMode?: string; orchestrationInstruction?: string | null; workflowId?: string | null }): Promise<unknown> {
@@ -2256,16 +2100,6 @@ class WorkspaceApi {
   }
   async setReaction(id: string, emoji: string, active: boolean): Promise<import('./types').MessageReaction[]> {
     return this.request(`/v1/reactions/${encodeURIComponent(id)}?${new URLSearchParams({ network: this.requireWorkspace() })}`, {method:'PUT',body:JSON.stringify({emoji,active})});
-  }
-
-  async listServices(): Promise<import('./types').AgentService[]> {
-    return this.request(`/v1/services?${new URLSearchParams({ network: this.requireWorkspace() })}`);
-  }
-  async saveService(input: import('./types').AgentServiceInput, id?: string): Promise<import('./types').AgentService> {
-    return this.request(`/v1/services${id ? '/' + encodeURIComponent(id) : ''}?${new URLSearchParams({ network: this.requireWorkspace() })}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(input) });
-  }
-  async startServiceRequest(id: string, content: string): Promise<{ channel: string; title: string }> {
-    return this.request(`/v1/services/${encodeURIComponent(id)}/requests?${new URLSearchParams({ network: this.requireWorkspace() })}`, { method: 'POST', body: JSON.stringify({ content }) });
   }
 
   async getAgentDirectory(): Promise<AgentDirectoryEntry[]> {

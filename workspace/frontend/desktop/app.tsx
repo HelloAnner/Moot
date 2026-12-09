@@ -12,10 +12,8 @@ import WorkspacePage from '@/app/[workspaceId]/page';
 import SettingsLayout from '@/app/[workspaceId]/settings/layout';
 import SettingsIndex from '@/app/[workspaceId]/settings/page';
 import SettingsApprovals from '@/app/[workspaceId]/settings/approvals/page';
-import SettingsConnectedApps from '@/app/[workspaceId]/settings/connected-apps/page';
 import SettingsDevices from '@/app/[workspaceId]/settings/devices/page';
 import SettingsGeneral from '@/app/[workspaceId]/settings/general/page';
-import SettingsIntegrations from '@/app/[workspaceId]/settings/integrations/page';
 import SettingsMembers from '@/app/[workspaceId]/settings/members/page';
 import SettingsPreferences from '@/app/[workspaceId]/settings/preferences/page';
 import SettingsPrivateThreads from '@/app/[workspaceId]/settings/private-threads/page';
@@ -138,10 +136,8 @@ const ROUTES: RouteTable = [
   },
   settingsRoute('/:workspaceId/settings', SettingsIndex),
   settingsRoute('/:workspaceId/settings/approvals', SettingsApprovals),
-  settingsRoute('/:workspaceId/settings/connected-apps', SettingsConnectedApps),
   settingsRoute('/:workspaceId/settings/devices', SettingsDevices),
   settingsRoute('/:workspaceId/settings/general', SettingsGeneral),
-  settingsRoute('/:workspaceId/settings/integrations', SettingsIntegrations),
   settingsRoute('/:workspaceId/settings/members', SettingsMembers),
   settingsRoute('/:workspaceId/settings/preferences', SettingsPreferences),
   settingsRoute('/:workspaceId/settings/private-threads', SettingsPrivateThreads),

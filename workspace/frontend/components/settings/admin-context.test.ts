@@ -5,7 +5,7 @@ const me = (role: WorkspaceMe['role'], effectiveRole = role) => ({ authenticated
 it.each(['member', 'viewer'] as const)('does not elevate a signed-in %s with an owner-equivalent token', (role) => {
   const person = me(role, 'owner');
   expect(canAdminister(person)).toBe(false);
-  for (const section of ['general', 'members', 'security', 'approvals', 'private-threads', 'devices', 'model-access', 'integrations']) {
+  for (const section of ['general', 'members', 'security', 'approvals', 'private-threads', 'devices']) {
     expect(canAccessSettingsSection(person, section)).toBe(false);
   }
   for (const section of ['profile', 'preferences']) expect(canAccessSettingsSection(person, section)).toBe(true);

@@ -72,9 +72,6 @@ export function SearchMenu({ iconOnly = false }: { iconOnly?: boolean } = {}) {
     { mode: 'issues', label: t('views.issues'), icon: <CircleDot /> },
     { mode: 'files', label: t('views.files'), icon: <FileText /> },
     { mode: 'inbox', label: t('views.inbox'), icon: <Inbox /> },
-    ...(workspace?.settings?.services_enabled === true
-      ? [{ mode: 'agents' as const, label: t('collab.viewAgents'), icon: <Users /> }]
-      : []),
   ];
   const settings = SETTINGS_GROUPS.flatMap((group) => group.sections)
     .filter(({ slug }) => canAccessSettingsSection(me, slug));

@@ -181,25 +181,6 @@ export interface PairingCode {
   expiresInSeconds: number;
 }
 
-/** A connected chat-platform bot (Slack app / Telegram bot) bridging
- * external conversations into workspace channels. */
-export interface IntegrationBinding {
-  id: string;
-  platform: 'telegram' | 'slack' | 'lark';
-  name: string | null;
-  botTokenMasked: string | null;
-  defaultAgent: string | null;
-  config: Record<string, unknown>;
-  status: 'active' | 'disabled';
-  lastError: string | null;
-  lastEventAt: string | null;
-  createdAt: string | null;
-  /** Custom Slack apps only: the Events API request URL to paste into the app. */
-  slackEventsUrl: string | null;
-  /** Lark/Feishu only: the event-subscription request URL to paste into the app. */
-  larkEventsUrl: string | null;
-}
-
 export interface WorkspaceAgent {
   agentName: string;
   /** User-set label (any script, incl. CJK). Falls back to agentName when null. */
@@ -268,19 +249,7 @@ export interface WorkspaceCustomSkill {
   workspaceSkillId?: string;
   version?: string;
   versionId?: string;
-  registrySkillId?: string;
-  forkedFromVersionId?: string;
   unavailable?: boolean;
-  /** Public listing state of this skill's registry counterpart, if published. */
-  publicVisibility?: 'public' | 'unlisted';
-}
-
-/** A ranked row on a rolling leaderboard — a public skill plus its window score. */
-export interface RegistryLeaderboardEntry extends RegistrySkill {
-  rank: number;
-  windowInstalls: number;
-  windowForks: number;
-  score: number;
 }
 
 /** One immutable version of a workspace-private skill. */
@@ -293,43 +262,6 @@ export interface WorkspaceSkillVersion {
   fileId: string;
   createdBy?: string;
   createdAt?: string;
-}
-
-export interface RegistrySkillVersion {
-  id: string;
-  version: string;
-  versionSeq: number;
-  status: 'published' | 'yanked';
-  sourceMode: 'mirrored' | 'upstream_pointer';
-  sourceRepo?: string | null;
-  sourcePath?: string | null;
-  contentSha256?: string | null;
-  packageType: 'md' | 'zip';
-  license: string;
-  attribution: Record<string, unknown>;
-  capabilities: Record<string, unknown>;
-  scanResult: Record<string, unknown>;
-  changelog?: string;
-  publishedAt?: string | null;
-}
-
-export interface RegistrySkill {
-  id: string;
-  slug: string;
-  namespace: string;
-  namespaceName: string;
-  name: string;
-  summary: string;
-  description: string;
-  category: string;
-  tags: string[];
-  visibility: 'public' | 'unlisted';
-  status: 'active';
-  forkedFromVersionId?: string | null;
-  installCount: number;
-  latestVersion?: RegistrySkillVersion | null;
-  versions?: RegistrySkillVersion[];
-  createdAt?: string | null;
 }
 
 export interface WorkspaceSession {
@@ -1439,13 +1371,6 @@ export interface IssueDetail extends WorkspaceIssue {
   threads: IssueThread[];
   participants: { source: string; name: string; owner_email?: string | null; owner_name?: string | null; request_access?: 'yes' | 'approval' | 'no' }[];
 }
-
-export interface AgentService {
-  id: string; agent_name: string; owner_email: string; name: string; description: string;
-  instructions?: string; example_requests: string[]; required_inputs: string | null;
-  request_approver_email: string | null; can_manage: boolean;
-}
-export type AgentServiceInput = Pick<AgentService, 'agent_name' | 'name' | 'description' | 'example_requests' | 'required_inputs' | 'request_approver_email'> & { instructions: string };
 
 export type MessageReaction = { emoji: string; count: number; mine: boolean };
 

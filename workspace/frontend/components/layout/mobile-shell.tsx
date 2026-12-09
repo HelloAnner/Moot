@@ -1,7 +1,6 @@
 'use client';
 import { ArtifactPanel } from '@/components/artifacts/artifact-panel';
 import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
-import { AgentDirectoryView } from '@/components/agents/agent-directory-view';
 import { ChatView } from '@/components/chat/chat-view';
 import { ConnectAgentView } from '@/components/connect/connect-agent-view';
 import { FileList } from '@/components/files/file-list';
@@ -35,10 +34,6 @@ export function MobileShell() {
         ) : viewMode === 'inbox' ? (
           <div className="h-full bg-background overflow-hidden">
             <InboxView />
-          </div>
-        ) : viewMode === 'agents' ? (
-          <div className="h-full bg-background overflow-hidden">
-            <AgentDirectoryView />
           </div>
         ) : viewMode === 'threads' && showArtifactPreview ? (
           <div className="h-full overflow-hidden bg-background"><ArtifactPanel /></div>

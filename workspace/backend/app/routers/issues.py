@@ -739,7 +739,7 @@ def _discussion_entries(db, issue, channels, limit=None):
                 "content": (reply.payload or {}).get("content", ""), "kind": "result",
                 "created_at": datetime.fromtimestamp(reply.timestamp / 1000, timezone.utc).isoformat()})
     discussion.sort(key=lambda item: (item["created_at"], item["id"]))
-    replyable = {f"channel/{c.name}": c.name for c in channels if c.status == "active" and not c.service_id}
+    replyable = {f"channel/{c.name}": c.name for c in channels if c.status == "active"}
     source_ids = [item["source_event_id"] for item in discussion if item.get("source_event_id")]
     if replyable and source_ids:
         origins = dict(db.execute(select(EventRecord.id, EventRecord.target).where(
@@ -1062,14 +1062,14 @@ def add_comment(
                 or event.type != "workspace.message.posted" or not event.source.startswith("openagents:")
                 or (event.payload or {}).get("message_type", "chat") != "chat"):
             raise HTTPException(404, "Agent reply not found in this issue's linked work")
-        if reply_channel.status != "active" or reply_channel.service_id:
+        if reply_channel.status != "active":
             raise HTTPException(409, "This thread cannot receive replies")
         if not targets or not set(targets).issubset({p.agent_name for p in reply_channel.participants}):
             raise HTTPException(422, "Mention an agent in the thread you are replying to")
     elif targets:
         # A direct mention continues the most recently active accessible work
         # with these agents. Never select another viewer's hidden thread.
-        candidates = [c for c in visible if c.status == "active" and not c.service_id
+        candidates = [c for c in visible if c.status == "active"
                       and set(targets).issubset({p.agent_name for p in c.participants})]
         reply_channel = max(candidates, key=lambda c: (c.last_event_at or 0, c.created_at, c.name), default=None)
     if body.knowledge_ids:
@@ -1181,7 +1181,7 @@ def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instructi
     # into that wider audience. Explicitly shared result comments are public.
     from app.services.access_model import resource_for_channel
     channels = [channel for channel in _linked_channels(db, issue)
-                if not channel.service_id and resource_for_channel(channel).visibility == "public"]
+                if resource_for_channel(channel).visibility == "public"]
     comments = _discussion_entries(db, issue, channels, limit=20)
     discussion = "\n\n".join(
         f"{comment['author_name'] or comment['author']} ({comment['author']}): "

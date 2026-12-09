@@ -2297,24 +2297,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         from app.services.message_replies import attach_reply
         attach_reply(event, db, workspace, channel)
 
-    if channel is not None and channel.service_id and event.source.startswith("human:"):
-        from app.models import AgentService
-        from app.routers.agent_services import can_use_service
-        from app.services.visibility import Viewer
-        from app.services.access_model import resolve_principal
-        bearer = ctx.extra.get("bearer_token")
-        principal = resolve_principal(db, workspace, ctx.extra.get("token"), f"Bearer {bearer}" if bearer else None)
-        service_viewer = Viewer(False, _sender_email) if principal.machine else principal
-        if service_viewer.email:
-            event.payload["sender_email"] = service_viewer.email
-        service = db.get(AgentService, channel.service_id)
-        if not service or not can_use_service(db, str(workspace.id), service_viewer, service):
-            raise EventRejected("workspace_mod", "service_access_denied")
-        # A service thread can only route to its backing agent. This never
-        # adds a global agent grant or makes it available in new-thread pickers.
-        event.metadata["target_agents"] = [service.agent_name]
-        return event
-
     if event.source.startswith("human:") and (_sender_email or ctx.extra.get("bearer_token")):
         from app.services.thread_agent_requests import request_access, blocked_notice
         if channel:
@@ -2456,7 +2438,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
     elif (event.source.startswith("openagents:")
           and config.COMPLETION_ROUTING_ENABLED and len(real_participants) >= 2
           and (channel.orchestration_mode or 'dynamic') == 'dynamic'
-          and not channel.service_id
           and not channel.name.startswith(('task:', 'routine:', 'routines:', 'dm:', 'issue-work-'))):
         from app.services.completion_routing import completion_targets
         targets = await completion_targets(db, workspace, channel, event)

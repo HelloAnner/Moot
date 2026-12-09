@@ -19,14 +19,11 @@ ADAM, MIA, VIC = "adam@acme.test", "mia@acme.test", "vic@acme.test"
 def quiet_side_effects(monkeypatch):
 
 
-    import app.services.integrations as integ_mod
     import app.services.push as push_mod
     import app.services.watches as watches_mod
     monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
     noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
+    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
 
 
 @pytest.fixture

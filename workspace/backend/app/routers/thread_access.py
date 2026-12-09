@@ -387,7 +387,7 @@ def _request_agent_sharing(channel, agent, body, db, x_workspace_token, authoriz
         WorkspaceMember.agent_name == agent).with_for_update()).scalar_one_or_none()
     people = channel_participant_emails(db, ch)
     owner = _norm(member.owner_email) if member else None
-    if (not member or member.status == "removed" or not owner or ch.service_id
+    if (not member or member.status == "removed" or not owner
             or ctx.viewer.email not in people or owner not in people
             or not _is_workspace_member(db, ctx.workspace, ctx.viewer.email)
             or not db.get(ChannelMember, (ch.id, agent))):
@@ -606,7 +606,7 @@ def save_thread_agent_instructions(channel: str, agent: str, body: ThreadAgentIn
     ch = db.execute(select(Channel).where(Channel.id == ch.id).with_for_update()).scalar_one()
     member = db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.wid,
         WorkspaceMember.agent_name == agent, WorkspaceMember.status != 'removed')).scalar_one_or_none()
-    if (ctx.viewer.kind != 'human' or not member or ch.service_id
+    if (ctx.viewer.kind != 'human' or not member
             or ctx.viewer.email not in channel_participant_emails(db, ch)
             or not db.get(ChannelMember, (ch.id, agent))
             or not (can_manage_thread_settings(db, ctx.viewer, ch) or _norm(member.owner_email) == ctx.viewer.email)):

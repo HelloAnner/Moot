@@ -98,7 +98,6 @@ export function NavRail() {
       count: unreadNotificationCount,
     },
     // v1.1 M2: team specialists directory
-    { mode: 'agents', label: t('collab.viewAgents'), icon: <Bot /> },
   ];
 
   const isConnectActive = viewMode === 'connect';
@@ -218,7 +217,7 @@ export function NavRail() {
           {showLabels && <SidebarGroupLabel className="px-2">{t('nav.collaboration')}</SidebarGroupLabel>}
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {navItems.filter((item) => item.mode !== 'agents' || workspace?.settings?.services_enabled === true).map((item) => (
+              {navItems.map((item) => (
                 <SidebarMenuItem key={item.mode} data-tour={`view-${item.mode}`}>
                   <SidebarMenuButton
                     className={cn('relative', !showLabels && 'justify-center!')}

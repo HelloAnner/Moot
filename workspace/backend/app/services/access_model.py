@@ -37,7 +37,6 @@ from sqlalchemy.orm import Session
 
 from app.config import config
 from app.models import (
-    AgentService,
     Channel,
     ChannelHumanMember,
     ChannelMember,
@@ -57,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 RIGHTS = ("read", "act", "share")
 DEFAULT_RIGHTS = ["read", "act"]
-RESOURCE_KINDS = ("service", "channel", "agent", "file", "knowledge")
+RESOURCE_KINDS = ("channel", "agent", "file", "knowledge")
 GRANTEE_KINDS = ("human", "agent", "group")
 PRINCIPAL_KINDS = ("human", "agent")
 BUILTIN_GROUPS = (("everyone", "Everyone"), ("guest", "Guests"))
@@ -598,9 +597,6 @@ def resource_for_knowledge(entry: KnowledgeEntry) -> Resource:
 
 def load_resource(db: Session, workspace_id: str, kind: str, resource_id: str) -> Optional[Resource]:
     wid = str(workspace_id)
-    if kind == "service":
-        service = db.execute(select(AgentService).where(AgentService.workspace_id == wid, AgentService.id == resource_id)).scalar_one_or_none()
-        return Resource("service", service.id, f"human:{service.owner_email}", None, obj=service) if service else None
     if kind == "channel":
         ch = db.execute(select(Channel).where(Channel.workspace_id == wid, Channel.name == resource_id,
                                               Channel.status != "deleted")).scalar_one_or_none()
@@ -896,7 +892,7 @@ def can_manage(db: Session, principal: Principal, resource: Resource, workspace_
     """May the principal change visibility / grants of this resource: owner,
     admin, machine, or a holder of the `share` right."""
     wid = str(workspace_id or principal.workspace_id or "")
-    if resource.kind in ("agent", "service"):
+    if resource.kind == "agent":
         return _owner_matches(db, wid, principal, resource.owner)
     if principal.machine or (principal.kind == "human" and principal.is_admin):
         return True

@@ -120,7 +120,6 @@ export const VIEW_TITLE_KEYS: Record<ViewMode, MessageKey> = {
   issues: "views.issues",
   inbox: "views.inbox",
   connect: "views.connect",
-  agents: "collab.directoryTitle", // v1.1 M2: agent directory
 }
 
 /** A detail view's title in the app header (dashboard-01's site header). */

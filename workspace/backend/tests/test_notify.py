@@ -271,14 +271,11 @@ class TestNotificationEndpoints:
         # bridge relays or watcher fan-out from the request event.
 
 
-        import app.services.integrations as integ_mod
         import app.services.push as push_mod
         import app.services.watches as watches_mod
         noop = lambda *a, **k: None  # noqa: E731
         monkeypatch.setattr(push_mod, "fanout_for_event", noop)
-        for mod, name in ((integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-            if hasattr(mod, name):
-                monkeypatch.setattr(mod, name, noop)
+        monkeypatch.setattr(watches_mod, "notify_watchers", noop)
 
         channel = workspace["channel"]
         channel = channel["name"] if isinstance(channel, dict) else channel

@@ -205,25 +205,6 @@ class WorkspaceMember(Base):
     )
 
 
-class AgentService(Base):
-    """A separately shared offering backed by an owner's private agent."""
-    __tablename__ = "agent_services"
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    agent_name = Column(Text, nullable=False)
-    owner_email = Column(Text, nullable=False)
-    name = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    instructions = Column(Text, nullable=False, default="", server_default="")
-    example_requests = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    required_inputs = Column(Text, nullable=True)
-    allowed_knowledge = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    request_approver_email = Column(Text, nullable=True)
-    cost_owner = Column(Text, nullable=False, default="owner", server_default="owner")
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    __table_args__ = (Index("idx_agent_services_workspace", "workspace_id"),)
-
-
 class Channel(Base):
     """A channel = session / thread (named event stream)."""
     __tablename__ = "channels"
@@ -231,7 +212,6 @@ class Channel(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
     workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
     name = Column(Text, nullable=False)              # e.g. "session-{uuid}"
-    service_id = Column(Text, ForeignKey("agent_services.id", ondelete="SET NULL"), nullable=True)
     icon = Column(Text, nullable=True)
     pinned_artifact = Column(JSONB, nullable=True)  # {kind: file|knowledge|browser, id}
     title = Column(Text, nullable=True)
@@ -1092,62 +1072,13 @@ class NotificationRecord(Base):
 # Chat-platform integrations (Slack / Telegram bridges)
 # ---------------------------------------------------------------------------
 
-class IntegrationBinding(Base):
-    """A connection between this workspace and an external chat platform bot.
-
-    One binding = one bot (a Telegram bot from BotFather, or a Slack app's bot
-    user). Each external conversation the bot participates in is bridged to a
-    dedicated workspace channel named ``ext-<platform>-<binding8>-<chat id>``
-    (deterministic — no per-conversation mapping table). Inbound platform
-    messages flow through the normal event pipeline as ``human:`` sources, so
-    routing/leader/mention logic applies unchanged; outbound agent ``chat``
-    replies are relayed back by ``services/integrations.relay_for_event``.
-    """
-    __tablename__ = "integration_bindings"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    platform = Column(Text, nullable=False)               # "telegram" | "slack"
-    name = Column(Text, nullable=True)                    # display label, e.g. bot username
-    bot_token = Column(Text, nullable=False)              # Telegram bot token / Slack xoxb- token
-    signing_secret = Column(Text, nullable=True)          # Slack request-signing secret (custom apps only)
-    webhook_secret = Column(Text, nullable=True)          # Telegram X-Telegram-Bot-Api-Secret-Token
-    # Slack team id. The official OpenAgents Slack app delivers every team's
-    # events to ONE shared endpoint — this column is how an event finds its
-    # binding (indexed; also set for custom Slack apps, unused by Telegram).
-    external_team_id = Column(Text, nullable=True)
-    # Route every bridged message to this agent (becomes master_agent of the
-    # auto-created channels). Null = let the router/leader logic decide.
-    default_agent = Column(Text, nullable=True)
-    config = Column(JSONB, default=dict)                  # {botUsername, teamName, botUserId, ...}
-    status = Column(Text, nullable=False, default="active")  # active | disabled
-    last_error = Column(Text, nullable=True)              # last relay/webhook failure (redacted)
-    last_event_at = Column(DateTime(timezone=True), nullable=True)
-    created_by = Column(Text, nullable=True)              # email of the admin who connected it
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_integration_bindings_workspace", "workspace_id"),
-        Index("idx_integration_bindings_team", "external_team_id"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Shared conversation snapshots
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# Skill authoring + public registry (MVP)
-# ---------------------------------------------------------------------------
-
 class WorkspaceSkill(Base):
-    """A workspace-private, editable skill identity.
-
-    Public registry records are immutable distribution snapshots and live in
-    separate tables below.  Keeping authoring separate lets self-hosted
-    workspaces retain private skills without pretending they have an official
-    registry user identity.
-    """
+    """A workspace-private, editable skill identity."""
     __tablename__ = "workspace_skills"
 
     id = Column(Text, primary_key=True, default=_uuid)
@@ -1159,8 +1090,6 @@ class WorkspaceSkill(Base):
     tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
     created_by = Column(Text, nullable=False)
     latest_version_id = Column(Text, nullable=True)
-    registry_skill_id = Column(Text, nullable=True)
-    forked_from_version_id = Column(Text, nullable=True)
     status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
     updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
@@ -1191,126 +1120,6 @@ class WorkspaceSkillVersion(Base):
         UniqueConstraint("workspace_skill_id", "version_seq", name="uq_workspace_skill_version_seq"),
         UniqueConstraint("workspace_skill_id", "version", name="uq_workspace_skill_version"),
         Index("idx_workspace_skill_versions_skill", "workspace_skill_id", "version_seq"),
-    )
-
-
-class SkillNamespace(Base):
-    """Publisher namespace for users, first-party, or external upstreams."""
-    __tablename__ = "skill_namespaces"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    slug = Column(Text, nullable=False, unique=True)
-    type = Column(Text, nullable=False)  # user | official | external
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    display_name = Column(Text, nullable=False)
-    source_url = Column(Text, nullable=True)
-    verified_at = Column(DateTime(timezone=True), nullable=True)
-    status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class SkillArtifact(Base):
-    """Content-addressed immutable package stored outside workspace files."""
-    __tablename__ = "skill_artifacts"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    sha256 = Column(Text, nullable=False, unique=True)
-    storage_key = Column(Text, nullable=False)
-    filename = Column(Text, nullable=False)
-    package_type = Column(Text, nullable=False)
-    size = Column(Integer, nullable=False)
-    manifest = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    scan_status = Column(Text, nullable=False, default="passed", server_default=text("'passed'"))
-    retention_state = Column(Text, nullable=False, default="published", server_default=text("'published'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class RegistrySkill(Base):
-    """A globally searchable public skill identity."""
-    __tablename__ = "registry_skills"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    namespace_id = Column(Text, ForeignKey("skill_namespaces.id", ondelete="RESTRICT"), nullable=False)
-    slug = Column(Text, nullable=False)
-    name = Column(Text, nullable=False)
-    summary = Column(Text, nullable=False, default="", server_default=text("''"))
-    category = Column(Text, nullable=False, default="other", server_default=text("'other'"))
-    tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    visibility = Column(Text, nullable=False, default="public", server_default=text("'public'"))
-    status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
-    latest_published_version_id = Column(Text, nullable=True)
-    forked_from_version_id = Column(Text, nullable=True)
-    install_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("namespace_id", "slug", name="uq_registry_skills_namespace_slug"),
-        Index("idx_registry_skills_visibility_status", "visibility", "status"),
-        Index("idx_registry_skills_category", "category"),
-    )
-
-
-class RegistrySkillVersion(Base):
-    """An immutable published registry version or pinned upstream pointer."""
-    __tablename__ = "registry_skill_versions"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    skill_id = Column(Text, ForeignKey("registry_skills.id", ondelete="CASCADE"), nullable=False)
-    version = Column(Text, nullable=False)
-    version_seq = Column(Integer, nullable=False)
-    status = Column(Text, nullable=False, default="published", server_default=text("'published'"))
-    artifact_id = Column(Text, ForeignKey("skill_artifacts.id", ondelete="RESTRICT"), nullable=True)
-    source_mode = Column(Text, nullable=False, default="mirrored", server_default=text("'mirrored'"))
-    source_repo = Column(Text, nullable=True)
-    source_path = Column(Text, nullable=True)
-    source_commit = Column(Text, nullable=True)
-    content_sha256 = Column(Text, nullable=True)
-    package_type = Column(Text, nullable=False, default="md", server_default=text("'md'"))
-    frontmatter = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    changelog = Column(Text, nullable=False, default="", server_default=text("''"))
-    license_spdx = Column(Text, nullable=False)
-    attribution_snapshot = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    capabilities = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    scan_result = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    published_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    published_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("skill_id", "version", name="uq_registry_skill_version"),
-        UniqueConstraint("skill_id", "version_seq", name="uq_registry_skill_version_seq"),
-        Index("idx_registry_skill_versions_skill", "skill_id", "version_seq"),
-    )
-
-
-class SkillActivityEvent(Base):
-    """Append-only signal stream behind the rolling leaderboards.
-
-    ``AgentSkillInstallation`` is current state — a row disappears on uninstall,
-    so it can never answer "how much traction did this skill get last week".
-    This table never updates or deletes: each accepted install/fork is one row,
-    and ranking windows are plain time-range aggregations over it.
-
-    Abuse control happens at write time. A repeat install from the same
-    (skill, workspace, agent) inside ``RANKING_DEDUP_DAYS`` is not recorded, so
-    an install/uninstall loop cannot inflate a score, and events published by
-    the skill's own author are flagged and excluded from ranking.
-    """
-    __tablename__ = "skill_activity_events"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    skill_id = Column(Text, ForeignKey("registry_skills.id", ondelete="CASCADE"), nullable=False)
-    event_type = Column(Text, nullable=False)  # install | fork
-    workspace_id = Column(UUID(as_uuid=False), nullable=True)
-    agent_name = Column(Text, nullable=True)
-    version_id = Column(Text, nullable=True)
-    self_authored = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_skill_activity_rank", "skill_id", "event_type", "created_at"),
-        Index("idx_skill_activity_dedup", "skill_id", "event_type", "workspace_id", "agent_name", "created_at"),
     )
 
 
@@ -1644,61 +1453,3 @@ class ReadMarker(Base):
     session_id = Column(Text, primary_key=True)
     read_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
-
-
-class PersonalAccessToken(Base):
-    """A credential that lets another app act for one person on the agent hub.
-
-    `kind="api_key"` rows are keys a person creates and pastes into an app
-    (for example a personal assistant's instructions). `kind="oauth"` rows are
-    issued to an OAuth client (ChatGPT, Claude) at the end of the consent flow
-    and carry a refresh token. Either way only hashes are stored, and the
-    credential is accepted solely by the hub API and the MCP endpoint — never
-    by the rest of the workspace API.
-    """
-    __tablename__ = "personal_access_tokens"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    kind = Column(Text, nullable=False, default="api_key", server_default="api_key")
-    name = Column(Text, nullable=False)
-    client_id = Column(Text, nullable=True)
-    token_hash = Column(Text, nullable=False, unique=True)
-    token_prefix = Column(Text, nullable=False)
-    refresh_hash = Column(Text, nullable=True, unique=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    refresh_expires_at = Column(DateTime(timezone=True), nullable=True)
-    last_used_at = Column(DateTime(timezone=True), nullable=True)
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_personal_access_tokens_user", "user_id"),
-    )
-
-
-class OAuthClient(Base):
-    """A client registered through OAuth dynamic client registration (RFC 7591).
-
-    Public clients only: they prove possession with PKCE, so no secret is kept.
-    """
-    __tablename__ = "oauth_clients"
-
-    client_id = Column(Text, primary_key=True)
-    client_name = Column(Text, nullable=False)
-    redirect_uris = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class OAuthAuthorizationCode(Base):
-    """A single-use authorization code from the consent page (10-minute life)."""
-    __tablename__ = "oauth_authorization_codes"
-
-    code_hash = Column(Text, primary_key=True)
-    client_id = Column(Text, ForeignKey("oauth_clients.client_id", ondelete="CASCADE"), nullable=False)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    redirect_uri = Column(Text, nullable=False)
-    code_challenge = Column(Text, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    used_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))

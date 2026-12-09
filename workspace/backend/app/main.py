@@ -24,7 +24,7 @@ from app.services.routine_backoff import ROUTINE_STUCK_MS
 # Registers the commit hooks that invalidate cached permission results; it must
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
-from app.routers import imported_sessions, personal_settings, hub, mcp, oauth, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, devices, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, registry, routines, search, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, app_version, approvals, auth, briefs, devices, events, feedback, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, routines, search, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -650,10 +650,6 @@ async def _log_validation_errors(request: Request, exc: RequestValidationError):
 
 # Routers
 app.include_router(reactions.router)
-app.include_router(hub.router)
-app.include_router(mcp.router)
-app.include_router(oauth.router)
-app.include_router(agent_services.router)
 app.include_router(account.router)
 app.include_router(app_version.router)
 app.include_router(approvals.router)
@@ -671,7 +667,6 @@ app.include_router(fetch.router)
 app.include_router(files.router)
 app.include_router(personal_settings.router)
 app.include_router(imported_sessions.router)
-app.include_router(integrations.router)
 app.include_router(invites.router)
 app.include_router(network.router)
 app.include_router(nodes.router)

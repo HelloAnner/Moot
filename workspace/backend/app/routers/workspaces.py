@@ -59,7 +59,7 @@ router = APIRouter(prefix="/v1/workspaces", tags=["Workspaces"])
 AGENT_TIMEOUT = timedelta(seconds=config.AGENT_TIMEOUT_SECONDS)
 
 PUBLIC_WORKSPACE_SETTINGS = frozenset({
-    "theme", "monitorMode", "services_enabled",
+    "theme", "monitorMode",
     # Beta: one live SSE stream per web-app tab and wake-ups for agent
     # connectors instead of timed polling (see app/services/agent_stream.py).
     "realtime_stream",
@@ -473,8 +473,6 @@ def update_workspace(
         unknown = set(body.settings) - PUBLIC_WORKSPACE_SETTINGS
         if unknown:
             return json_response(ResponseCode.BAD_REQUEST, "Unsupported workspace settings; use the dedicated configuration fields")
-        if "services_enabled" in body.settings and type(body.settings["services_enabled"]) is not bool:
-            return json_response(ResponseCode.BAD_REQUEST, "services_enabled must be a boolean")
         if "realtime_stream" in body.settings and type(body.settings["realtime_stream"]) is not bool:
             return json_response(ResponseCode.BAD_REQUEST, "realtime_stream must be a boolean")
         # Clients only receive public settings. Replacing the entire stored map
@@ -1142,108 +1140,6 @@ def _set_skill_status(skills_data: dict, skill_id: str, state: str,
     return skills_data
 
 
-def _resolve_registry_skill(db: Session, skill_id: str) -> tuple[Optional[object], Optional[object]]:
-    """Resolve a Registry skill from either its UUID or an upstream catalog slug.
-
-    Mirrored UGC is always addressed by UUID. Built-in skills report install
-    state under their historical catalog slug, so fall back to a slug lookup
-    restricted to upstream pointers — an unrelated user skill that happens to
-    share a slug must never match.
-    """
-    from app.models import RegistrySkill, RegistrySkillVersion
-
-    registry_skill = db.get(RegistrySkill, skill_id)
-    if registry_skill is not None:
-        version = db.get(RegistrySkillVersion, registry_skill.latest_published_version_id)
-        return registry_skill, version
-    row = db.execute(
-        select(RegistrySkill, RegistrySkillVersion)
-        .join(
-            RegistrySkillVersion,
-            RegistrySkillVersion.id == RegistrySkill.latest_published_version_id,
-        )
-        .where(
-            RegistrySkill.slug == skill_id,
-            RegistrySkillVersion.source_mode == "upstream_pointer",
-        )
-    ).first()
-    return (row[0], row[1]) if row else (None, None)
-
-
-def _status_skill_id(db: Session, skill_id: str) -> str:
-    """The key a skill's install state is stored under.
-
-    Built-ins live under their catalog slug even when installed or reported
-    by Registry UUID: the static catalogue the Skill Hub falls back to when
-    the Registry is unavailable only knows the slug. Everything else keeps
-    the id it was addressed by.
-    """
-    from app.skill_catalog import find_skill
-
-    if find_skill(skill_id):
-        return skill_id
-    registry_skill, version = _resolve_registry_skill(db, skill_id)
-    if (registry_skill is not None and version is not None
-            and version.source_mode == "upstream_pointer" and find_skill(registry_skill.slug)):
-        return registry_skill.slug
-    return skill_id
-
-
-def _drop_status_aliases(db: Session, skills_data: dict, skill_id: str, member: WorkspaceMember) -> dict:
-    """Remove state stored under a built-in's other id, so one key remains.
-
-    The agent's ``AgentSkillInstallation`` row follows: one under the other id
-    is re-keyed to ``skill_id``, or deleted if ``skill_id`` already has one.
-    """
-    from app.models import AgentSkillInstallation
-
-    aliases, _ = _registry_status_aliases(db, skill_id)
-    stale = aliases - {skill_id}
-    if stale:
-        skills_data["skill_status"] = {
-            k: v for k, v in dict(skills_data.get("skill_status", {})).items() if k not in stale
-        }
-        skills_data["installed"] = [s for s in skills_data.get("installed", []) if s not in stale]
-    for stale_id in sorted(stale):
-        row = db.get(AgentSkillInstallation, (member.workspace_id, member.agent_name, stale_id))
-        if row is None:
-            continue
-        if db.get(AgentSkillInstallation, (member.workspace_id, member.agent_name, skill_id)) is None:
-            row.skill_id = skill_id
-        else:
-            db.delete(row)
-        # Flush so the callers' lookup by skill_id sees the re-keyed row.
-        db.flush()
-    return skills_data
-
-
-def _catalog_required_files(db: Session, skill_id: str) -> list:
-    """Files a catalog skill must ship, looked up by catalog slug or Registry id."""
-    from app.skill_catalog import find_skill, find_skill_by_source
-
-    entry = find_skill(skill_id)
-    if entry is None:
-        _, version = _resolve_registry_skill(db, skill_id)
-        if version is not None and version.source_mode == "upstream_pointer":
-            entry = find_skill_by_source(version.source_repo, version.source_path)
-    return list((entry or {}).get("required_files") or [])
-
-
-def _registry_status_aliases(db: Session, skill_id: str) -> tuple[set[str], Optional[object]]:
-    """Return compatible status keys for an upstream Registry pointer.
-
-    Built-in skills historically used their catalog slug in ``enabled_skills``.
-    One Registry build briefly used the Registry UUID instead. Treat both as
-    aliases for upstream pointers so uninstall can clean either representation;
-    mirrored UGC remains UUID-only to avoid collisions with unrelated slugs.
-    """
-    registry_skill, version = _resolve_registry_skill(db, skill_id)
-    aliases = {skill_id}
-    if registry_skill is not None and version is not None and version.source_mode == "upstream_pointer":
-        aliases.update({registry_skill.id, registry_skill.slug})
-    return aliases, registry_skill
-
-
 @router.post("/{workspace_id}/members/{agent_name}/skills/install")
 def install_skill(
     workspace_id: str,
@@ -1282,15 +1178,11 @@ def install_skill(
     if denied is not None:
         return denied
 
-    # Built-in catalog first; then workspace-private skills, then a public
-    # registry UUID. New clients pin an immutable registry version.
     skill = find_skill(body.skill_id)
     custom = None
-    registry_skill = None
-    registry_version = None
     if not skill:
-        from app.models import RegistrySkill, RegistrySkillVersion, WorkspaceSkill, WorkspaceSkillVersion
-        from app.skill_registry import materialize_legacy_workspace_skills
+        from app.models import WorkspaceSkill, WorkspaceSkillVersion
+        from app.workspace_skills import materialize_legacy_workspace_skills
         materialize_legacy_workspace_skills(db, workspace)
         # Normalized versions are authoritative. Legacy JSON remains only as a
         # fallback for rows that could not yet be materialized (for example a
@@ -1316,20 +1208,7 @@ def install_skill(
                 }
         if not custom:
             custom = _custom_skills_map(workspace).get(body.skill_id)
-        if not custom:
-            registry_skill = db.execute(select(RegistrySkill).where(
-                RegistrySkill.id == body.skill_id,
-                RegistrySkill.visibility == "public",
-                RegistrySkill.status == "active",
-            )).scalar_one_or_none()
-            if registry_skill:
-                target_version_id = body.version_id or registry_skill.latest_published_version_id
-                registry_version = db.execute(select(RegistrySkillVersion).where(
-                    RegistrySkillVersion.id == target_version_id,
-                    RegistrySkillVersion.skill_id == registry_skill.id,
-                    RegistrySkillVersion.status == "published",
-                )).scalar_one_or_none()
-    if not skill and not custom and not registry_version:
+    if not skill and not custom:
         return json_response(ResponseCode.NOT_FOUND, f"Unknown skill: {body.skill_id}")
 
     # For a custom skill, confirm its backing upload still exists and belongs to
@@ -1350,14 +1229,8 @@ def install_skill(
                 "This skill's uploaded file was deleted. Please re-upload the skill.",
             )
 
-    if registry_version and registry_version.source_mode == "mirrored" and (member.agent_type or "").lower() not in {"claude", "cursor", "codex"}:
-        return json_response(
-            ResponseCode.BAD_REQUEST,
-            f"Registry MVP does not yet support agent type '{member.agent_type or 'unknown'}'",
-        )
-
-    status_skill_id = _status_skill_id(db, registry_skill.id if registry_skill else body.skill_id)
-    skills_data = _drop_status_aliases(db, dict(member.enabled_skills or {}), status_skill_id, member)
+    status_skill_id = body.skill_id
+    skills_data = dict(member.enabled_skills or {})
     skills_data = _set_skill_status(skills_data, status_skill_id, "installing")
     member.enabled_skills = skills_data
 
@@ -1378,31 +1251,6 @@ def install_skill(
                 "version_id": custom.get("version_id"),
             },
         })
-    elif registry_version:
-        event_skill = {
-            "id": registry_skill.slug,
-            "registry_skill_id": registry_skill.id,
-            "version_id": registry_version.id,
-            "name": registry_skill.name,
-            "description": registry_skill.summary,
-            "package_type": registry_version.package_type,
-            "content_sha256": registry_version.content_sha256,
-        }
-        if registry_version.source_mode == "mirrored":
-            event_skill["source_type"] = "registry"
-        else:
-            event_skill.update({
-                "source_type": "registry_upstream",
-                "source_repo": registry_version.source_repo,
-                "source_path": registry_version.source_path,
-            })
-            from app.skill_catalog import find_skill_by_source
-            upstream = find_skill_by_source(registry_version.source_repo, registry_version.source_path)
-            if upstream and upstream.get("required_files"):
-                event_skill["required_files"] = list(upstream["required_files"])
-            if upstream and upstream.get("ref"):
-                event_skill["ref"] = upstream["ref"]
-        _emit_agent_control_event(db, workspace, agent_name, "skill.install", {"skill": event_skill})
     else:
         # Carry the catalog metadata the launcher needs to fetch the skill.
         event_skill = {
@@ -1421,11 +1269,7 @@ def install_skill(
             event_skill["ref"] = skill["ref"]
         _emit_agent_control_event(db, workspace, agent_name, "skill.install", {"skill": event_skill})
     from app.models import AgentSkillInstallation
-    selected_version_id = (
-        registry_version.id if registry_version
-        else custom.get("version_id") if custom
-        else None
-    )
+    selected_version_id = custom.get("version_id") if custom else None
     installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, status_skill_id))
     if installation is None:
         installation = AgentSkillInstallation(
@@ -1493,11 +1337,9 @@ def report_skill_status(
     if not member:
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
 
-    # Launchers report built-ins under whichever id the install event named;
-    # store them under one key (the catalog slug) and drop the other alias so
-    # every view reads the same state.
-    body.skill_id = _status_skill_id(db, body.skill_id)
-    skills_data = _drop_status_aliases(db, dict(member.enabled_skills or {}), body.skill_id, member)
+    from app.skill_catalog import find_skill
+
+    skills_data = dict(member.enabled_skills or {})
     incomplete = False
     if body.state == "uninstalled":
         # Drop the status entry entirely on uninstall.
@@ -1515,7 +1357,7 @@ def report_skill_status(
         incomplete = bool(
             (body.state == "installed" and body.partial)
             or (body.state == "failed" and body.kept_previous and body.previous_incomplete)
-        ) and bool(_catalog_required_files(db, body.skill_id))
+        ) and bool((find_skill(body.skill_id) or {}).get("required_files"))
         skills_data = _set_skill_status(
             skills_data, body.skill_id, body.state, body.path, body.error, body.partial,
             kept_previous=body.kept_previous, incomplete=incomplete,
@@ -1524,7 +1366,6 @@ def report_skill_status(
 
     from app.models import AgentSkillInstallation
     installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, body.skill_id))
-    previous_state = installation.state if installation else None
     if body.state == "uninstalled":
         if installation:
             db.delete(installation)
@@ -1545,24 +1386,6 @@ def report_skill_status(
         installation.updated_at = datetime.now(timezone.utc)
         if body.state == "installed":
             installation.installed_at = datetime.now(timezone.utc)
-            if previous_state != "installed" and not incomplete:
-                # Built-ins report under their catalog slug, mirrored UGC under
-                # the Registry UUID — resolve both so popularity is comparable
-                # across the two source modes.
-                registry_skill, _ = _resolve_registry_skill(db, body.skill_id)
-                if registry_skill:
-                    from app.skill_registry import record_skill_activity
-                    event = record_skill_activity(
-                        db, registry_skill, "install",
-                        workspace_id=workspace.id,
-                        agent_name=agent_name,
-                        version_id=body.version_id,
-                    )
-                    # Search orders by install_count, so it needs the same abuse
-                    # rules as the leaderboard: a reinstall loop or an author
-                    # installing their own skill must not move it up the list.
-                    if event is not None and not event.self_authored:
-                        registry_skill.install_count = (registry_skill.install_count or 0) + 1
     db.commit()
 
     if body.state == "failed":
@@ -1650,37 +1473,30 @@ def uninstall_skill(
     if denied is not None:
         return denied
 
-    aliases, alias_registry_skill = _registry_status_aliases(db, body.skill_id)
     skills_data = dict(member.enabled_skills or {})
-    installed = [s for s in skills_data.get("installed", []) if s not in aliases]
+    installed = [s for s in skills_data.get("installed", []) if s != body.skill_id]
     skills_data["installed"] = installed
     status_map = dict(skills_data.get("skill_status", {}))
-    for alias in aliases:
-        status_map.pop(alias, None)
+    status_map.pop(body.skill_id, None)
     skills_data["skill_status"] = status_map
     member.enabled_skills = skills_data
 
     from app.models import AgentSkillInstallation
-    # `_registry_status_aliases` already resolved by UUID first, then by
-    # upstream slug — no second lookup needed here.
-    registry_skill = alias_registry_skill
     skill = find_skill(body.skill_id) or {
-        "id": registry_skill.slug if registry_skill else body.skill_id,
-        "name": registry_skill.name if registry_skill else body.skill_id,
+        "id": body.skill_id,
+        "name": body.skill_id,
     }
     _emit_agent_control_event(db, workspace, agent_name, "skill.uninstall", {
         "skill": {
             "id": skill["id"],
-            "registry_skill_id": registry_skill.id if registry_skill else None,
             "name": skill.get("name", skill["id"]),
             "source_repo": skill.get("source_repo", ""),
             "source_path": skill.get("source_path", ""),
         },
     })
-    for alias in aliases:
-        installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, alias))
-        if installation:
-            db.delete(installation)
+    installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, body.skill_id))
+    if installation:
+        db.delete(installation)
     db.commit()
 
     return success_response({
@@ -1713,7 +1529,7 @@ def list_custom_skills(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid credentials")
 
     from app.models import FileRecord, WorkspaceSkill, WorkspaceSkillVersion
-    from app.skill_registry import materialize_legacy_workspace_skills
+    from app.workspace_skills import materialize_legacy_workspace_skills
 
     materialize_legacy_workspace_skills(db, workspace)
     # Listing is the one lazy-migration call site that has no later write, so
@@ -1725,17 +1541,12 @@ def list_custom_skills(
             WorkspaceSkill.status == "active",
         ).order_by(WorkspaceSkill.created_at.desc())
     ).scalars().all()
-    from app.models import RegistrySkill
 
     payload = []
     for skill in skills:
         version = db.get(WorkspaceSkillVersion, skill.latest_version_id) if skill.latest_version_id else None
         file_rec = db.get(FileRecord, version.file_id) if version else None
-        # An unlisted skill is gone from public search, so the author's own copy
-        # is the only place left that can surface — and undo — that state.
-        published = db.get(RegistrySkill, skill.registry_skill_id) if skill.registry_skill_id else None
         payload.append({
-            "public_visibility": published.visibility if published else None,
             "id": skill.slug,
             "workspace_skill_id": skill.id,
             "name": skill.name,
@@ -1750,8 +1561,6 @@ def list_custom_skills(
             "package_type": version.package_type if version else None,
             "version": version.version if version else None,
             "version_id": version.id if version else None,
-            "registry_skill_id": skill.registry_skill_id,
-            "forked_from_version_id": skill.forked_from_version_id,
             "unavailable": not bool(file_rec and file_rec.status == "active"),
             "created_at": skill.created_at.isoformat() if skill.created_at else None,
         })
@@ -1796,7 +1605,7 @@ def register_custom_skill(
         is_valid_skill_id,
     )
     from app.models import FileRecord, WorkspaceSkill
-    from app.skill_registry import create_workspace_version, materialize_legacy_workspace_skills
+    from app.workspace_skills import create_workspace_version, materialize_legacy_workspace_skills
     from app.skill_catalog import find_skill
     from app.storage import get_file_store
 
@@ -1968,7 +1777,7 @@ def create_custom_skill_version(
     """Create a new immutable private version from an uploaded workspace file."""
     from app.custom_skills import CustomSkillError, inspect_package
     from app.models import FileRecord, WorkspaceSkill
-    from app.skill_registry import create_workspace_version
+    from app.workspace_skills import create_workspace_version
     from app.storage import get_file_store
 
     workspace = db.execute(select(Workspace).where(_workspace_filter(workspace_id))).scalar_one_or_none()

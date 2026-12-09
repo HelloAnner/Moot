@@ -26,7 +26,6 @@ import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
 import { MonitorGrid } from '@/components/monitor/monitor-grid';
 import { IssuesView } from '@/components/issues/issues-view';
 import { InboxView } from '@/components/inbox/inbox-view';
-import { AgentDirectoryView } from '@/components/agents/agent-directory-view';
  // v1.1 M2
 import { useWorkspace } from '@/lib/workspace-context';
 import { dmCounterpart, myAddress } from '@/lib/dm';
@@ -49,13 +48,6 @@ export function Wrapper() {
     filesSection, selectedAgentName, setSelectedAgentName, openView,
   } = useLayout();
 
-  // v1.1 M2: `#?agent=<name>` (where an agent invite lands) opens the agent
-  // directory; the directory itself picks the agent out of the hash.
-  useEffect(() => {
-    const hash = window.location.hash;
-    const q = hash.indexOf('?');
-    if (q >= 0 && new URLSearchParams(hash.slice(q + 1)).has('agent')) openView('agents');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspaceLoadError, retryWorkspace, monitorMode, loading, currentSessionId, currentUser, selectedFileId } = useWorkspace();
   // Resolve a stable identity before writing the URL; never expose DM participants.
   useEffect(() => {
@@ -186,7 +178,6 @@ export function Wrapper() {
               {visitedViews.current.has('connect') && <Activity mode={viewMode === 'connect' ? 'visible' : 'hidden'}><ConnectAgentView /></Activity>}
               {visitedViews.current.has('issues') && <Activity mode={viewMode === 'issues' ? 'visible' : 'hidden'}><IssuesView /></Activity>}
               {visitedViews.current.has('inbox') && <Activity mode={viewMode === 'inbox' ? 'visible' : 'hidden'}><InboxView /></Activity>}
-              {visitedViews.current.has('agents') && <Activity mode={viewMode === 'agents' ? 'visible' : 'hidden'}><AgentDirectoryView /></Activity>}
 
               {/* Agent profile slide-over (non-chat views keep the overlay) */}
               {isAgentPanelOpen && viewMode !== 'threads' && <AgentProfilePanel />}

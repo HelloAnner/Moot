@@ -33,12 +33,9 @@ def no_push(monkeypatch):
     monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
 
 
-    import app.services.integrations as integ_mod
     import app.services.watches as watches_mod
     noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
+    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
 
 
 def _claims(email, name=None):

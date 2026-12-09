@@ -5,14 +5,12 @@ import { expect, it } from 'vitest';
 // The desktop build has no file-system router: every `app/**/page.tsx` the
 // launcher can reach has to be registered by hand in desktop/app.tsx. A page
 // added only on the Next side opens fine on the web and 404s in the launcher
-// (settings/connected-apps did exactly that).
 //
 // Pages that only make sense in a browser are listed here instead.
 const WEB_ONLY = new Set([
   '/login', // the launcher signs in through central login
   '/auth/callback',
   '/auth/desktop',
-  '/oauth/authorize', // third-party OAuth consent
   '/share/artifact/:token', // public links opened by people outside the app
   '/share/file/:token',
 ]);

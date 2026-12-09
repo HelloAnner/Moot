@@ -17,7 +17,7 @@ def request_access(db, workspace_id, channel, member, email):
     principal = Principal("human", email=email, workspace_id=str(workspace_id))
     if explain(db, principal, resource_for_agent(member), "act", str(workspace_id), include_thread_sharing=False).allowed:
         return "yes"
-    if not channel or channel.service_id:
+    if not channel:
         return "no"
     owner = (member.owner_email or "").strip().lower()
     people = channel_participant_emails(db, channel)
@@ -60,7 +60,7 @@ def shared_agent_names(db, workspace_id):
         .join(ChannelAgentSharing, ChannelAgentSharing.channel_id == Channel.id)
         .join(ChannelHumanMember, ChannelHumanMember.channel_id == Channel.id)
         .where(WorkspaceMember.workspace_id == str(workspace_id), Channel.workspace_id == str(workspace_id),
-               WorkspaceMember.status != "removed", Channel.service_id.is_(None),
+               WorkspaceMember.status != "removed",
                ChannelAgentSharing.owner_email == func.lower(WorkspaceMember.owner_email),
                ChannelHumanMember.user_email == ChannelAgentSharing.owner_email,
                or_(ChannelAgentSharing.enabled.is_(True), ChannelAgentSharing.mode == "approval"))

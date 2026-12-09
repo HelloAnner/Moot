@@ -150,23 +150,6 @@ class Config:
     EMAIL_FROM: str = os.environ.get("EMAIL_FROM", "OpenAgents <noreply@openagents.org>")
     INVITE_TTL_DAYS: int = int(os.environ.get("INVITE_TTL_DAYS", "7"))
 
-    # Chat-platform integrations (Slack / Telegram bridges). The public base
-    # URL is what external platforms call back to — Telegram setWebhook and
-    # the Slack Events API URL both derive from it.
-    PUBLIC_API_BASE: str = os.environ.get(
-        "PUBLIC_API_BASE", "https://workspace-endpoint.openagents.org"
-    )
-    # Public origin of the agent hub: the MCP endpoint, its OAuth server and
-    # the hub REST docs. A proxied CNAME to the same backend, so ChatGPT and
-    # Claude see a stable, product-named URL (https://mcp.openagents.org/mcp).
-    HUB_PUBLIC_BASE: str = os.environ.get("HUB_PUBLIC_BASE", "https://mcp.openagents.org")
-    # The official "OpenAgents" Slack app (one-click Add to Slack). All three
-    # come from the app's Basic Information page; when unset, the UI falls
-    # back to the bring-your-own-app flow (docs/slack-app-setup.md).
-    SLACK_CLIENT_ID: str = os.environ.get("SLACK_CLIENT_ID", "")
-    SLACK_CLIENT_SECRET: str = os.environ.get("SLACK_CLIENT_SECRET", "")
-    SLACK_SIGNING_SECRET: str = os.environ.get("SLACK_SIGNING_SECRET", "")
-
     # "Connect a computer" reminder emails 24h/72h after a workspace is created
     # without a device (app/services/onboarding_reminders.py). Off by default:
     # owners found them noisy (2026-11-09). Set to true to send them again.

@@ -257,7 +257,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           </DropdownMenuItem>
 
           {/* Full-page admin dashboard (general / members / security / devices /
-              integrations / preferences). currentRouteSearch() carries an
+              preferences). currentRouteSearch() carries an
               incoming ?token= through so token-link visitors keep access. */}
           <DropdownMenuItem
             onClick={() => {

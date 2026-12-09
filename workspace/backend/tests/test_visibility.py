@@ -27,12 +27,9 @@ def no_push(monkeypatch):
     # Postgres): cloud-agent invocation, Slack relay, watches. Not under test.
 
 
-    import app.services.integrations as integ_mod
     import app.services.watches as watches_mod
     noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
+    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
 
 
 def _claims(email, name=None):

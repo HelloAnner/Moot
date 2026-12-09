@@ -297,16 +297,6 @@ def agent_shared_context(
         or (director is not None and director != owner)
     )
 
-    if channel and ch is not None and ch.service_id:
-        from app.models import AgentService
-        service = db.get(AgentService, ch.service_id)
-        if service and service.agent_name == agent and service.owner_email == member.owner_email:
-            # Reuse the connector's existing shared-context protocol. Service
-            # scope applies for owner requests too, and is selected server-side.
-            apply = True
-            from types import SimpleNamespace
-            member = SimpleNamespace(shared_instructions=service.instructions, allowed_knowledge=service.allowed_knowledge,
-                cost_owner=service.cost_owner, request_approver_email=service.request_approver_email)
     result = {
         "apply": apply,
         "owner_email": owner,

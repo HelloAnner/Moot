@@ -19,7 +19,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { FileSortKey, FileTypeFilter } from '@/components/files/file-utils';
 
-export type ViewMode = 'threads' | 'files' | 'issues' | 'inbox' | 'connect' | 'agents';
+export type ViewMode = 'threads' | 'files' | 'issues' | 'inbox' | 'connect';
 
 /** The Files view has two halves the folder panel switches between. */
 export type FilesSection = 'folders' | 'trash';

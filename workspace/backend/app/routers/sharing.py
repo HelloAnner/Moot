@@ -380,7 +380,7 @@ def list_participants(
             "request_access": request_access(db, ctx.wid, ch, m, ctx.viewer.email),
             "can_request_sharing": bool(m and m.status != "removed" and ctx.viewer.kind == "human"
                 and ctx.viewer.email in people and _norm(m.owner_email) in people
-                and _norm(m.owner_email) != ctx.viewer.email and not ch.service_id),
+                and _norm(m.owner_email) != ctx.viewer.email),
             "sharing_requested": bool(ctx.viewer.email and pending_request(db, ctx.wid, ch.name, name, ctx.viewer.email)),
             "thread_access_requested": bool(ctx.viewer.email and pending_request(db, ctx.wid, ch.name, name, ctx.viewer.email, thread_only=True)),
         })
