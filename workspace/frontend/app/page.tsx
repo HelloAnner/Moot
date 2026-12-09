@@ -1,5 +1,7 @@
 'use client';
 
+import { LOCAL_AUTH } from '@/lib/auth-mode';
+import { goToCentralLogout, redirectToLogin } from '@/lib/auth-redirects';
 import { SelfHostedEntry } from '@/components/self-hosted-entry';
 import { desktopHost, hintTabTitle } from '@/lib/desktop-host';
 
@@ -367,6 +369,7 @@ function MembershipHome({
       destructive: true,
     });
     if (!ok) return;
+    if (LOCAL_AUTH) { await goToCentralLogout(async () => onSignOut()); return; }
     try {
       await onSignOut();
     } catch {
@@ -548,6 +551,7 @@ function SignInGate({ signIn }: { signIn: () => Promise<void> }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (LOCAL_AUTH) { redirectToLogin(); return; }
     if (isLocal) {
       setShowInline(true);
       return;

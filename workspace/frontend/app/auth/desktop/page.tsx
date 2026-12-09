@@ -8,6 +8,7 @@ import {
   parseDesktopHandoff,
   type DesktopHandoff,
 } from '@/lib/desktop-handoff';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { useT, type MessageKey } from '@/lib/i18n';
 import { loadWorkspaceSession } from '@/lib/workspace-session';
 
@@ -60,7 +61,9 @@ function DesktopAuth() {
         setError({ key: 'auth.desktopNoSession' });
         return;
       }
-      window.location.replace(`${CENTRAL}/login?returnTo=${encodeURIComponent(returnUrl(handoff))}`);
+      const returnTo = returnUrl(handoff);
+      const signInOrigin = LOCAL_AUTH ? '' : CENTRAL;
+      window.location.replace(`${signInOrigin}/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
 
@@ -123,7 +126,7 @@ function returnUrl(handoff: DesktopHandoff): string {
   url.searchParams.set('port', String(handoff.port));
   url.searchParams.set('state', handoff.state);
   url.searchParams.set(RETRY_FLAG, '1');
-  return url.href;
+  return LOCAL_AUTH ? url.pathname + url.search : url.href;
 }
 
 export default function DesktopAuthPage() {

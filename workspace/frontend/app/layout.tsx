@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
 import { OpenAgentsAuthProvider } from '@/lib/openagents-auth-context';
@@ -8,8 +7,6 @@ import { I18nProvider } from '@/lib/i18n';
 import { MaintenanceBanner } from '@/components/maintenance/maintenance-banner';
 import { getServerTranslations, resolveLocale } from '@/lib/i18n/server';
 import '@/styles/globals.css';
-
-const inter = Inter({ subsets: ['latin'] });
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getServerTranslations();
@@ -59,14 +56,12 @@ export default async function RootLayout({
           that buries real warnings. Scoped to this element — children still
           report normally. */}
       <body
-        className={`${inter.className} bg-zinc-100 dark:bg-zinc-900`}
+        className="bg-zinc-100 font-sans dark:bg-zinc-900"
         suppressHydrationWarning
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <I18nProvider initialLocale={locale} hasStoredLocale={hasStoredLocale}>
             <MaintenanceBanner />
-            {/* Legacy email/password AuthProvider was removed in v1.0 —
-                Firebase (OpenAgentsAuthProvider) is the sole identity path. */}
             <OpenAgentsAuthProvider>
               <DialogsProvider>
                 {children}

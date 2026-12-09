@@ -19,6 +19,7 @@ class Config:
 
     # Auth mode: "workspace_token" (self-hosted) or "firebase" (hosted)
     AUTH_MODE: str = os.environ.get("AUTH_MODE", "workspace_token")
+    LOCAL_AUTH: bool = os.environ.get("LOCAL_AUTH", "").strip() == "1"
 
     # Firebase (used for user login on workspace.openagents.org).
     #

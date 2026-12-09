@@ -35,11 +35,12 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import Session as SqlaSession
 
+from app.config import config
 from app.firebase_auth import verify_identity_claims
 from app.request_auth import request_cached
 from app.models import Node, User, Workspace, WorkspaceCollaborator, WorkspaceMembership
@@ -376,6 +377,9 @@ def _role_for_email(db: Session, workspace: Workspace, email: str) -> Optional[s
         if membership is not None:
             return membership.role
 
+    if config.LOCAL_AUTH:
+        return None
+
     # Legacy email fallbacks (pre-reconciliation access).
     if workspace.creator_email and workspace.creator_email.strip().lower() == email:
         return "owner"
@@ -386,15 +390,28 @@ def _role_for_email(db: Session, workspace: Workspace, email: str) -> Optional[s
     return None
 
 
+def node_owner_allows_token():
+    """SQL condition for device trust, evaluated against current membership."""
+    if not config.LOCAL_AUTH:
+        return true()
+    email = func.lower(func.trim(Node.owner_email))
+    still_member = (
+        select(WorkspaceMembership.user_id)
+        .join(User, User.id == WorkspaceMembership.user_id)
+        .where(WorkspaceMembership.workspace_id == Node.workspace_id, User.email == email)
+        .correlate(Node)
+        .exists()
+    )
+    return or_(Node.owner_email.is_(None), email == "", still_member)
+
+
 def resolve_machine_token(db: Session, token: str):
     """Map a machine token to (workspace, node) — the single source of truth.
 
     Two credential classes exist: the shared workspace token
     (workspaces.password_hash, legacy + manual connections) and per-node
-    tokens (nodes.token, minted at pairing redeem). This helper is used by
-    BOTH the access check and /v1/token/resolve so the two can never disagree
-    about what a token means (the failure mode behind "agn connect says
-    invalid token while the same token heartbeats fine").
+    tokens (nodes.token, minted at pairing redeem). Both this lookup and
+    verify_workspace_access check the device owner's current membership.
 
     Returns (workspace, node|None), or (None, None) when the token matches
     nothing. `node` is set only for node tokens — callers use it to attribute
@@ -410,7 +427,7 @@ def resolve_machine_token(db: Session, token: str):
     ).scalar_one_or_none()
     if ws is not None:
         return ws, None
-    node = db.execute(select(Node).where(Node.token == token)).scalar_one_or_none()
+    node = db.execute(select(Node).where(Node.token == token, node_owner_allows_token())).scalar_one_or_none()
     if node is not None:
         ws = db.execute(
             select(Workspace).where(
@@ -463,6 +480,7 @@ def verify_workspace_access(
             select(Node).where(
                 Node.token == token,
                 Node.workspace_id == workspace.id,
+                node_owner_allows_token(),
             )
         ).scalar_one_or_none()
         if node is not None:
@@ -477,7 +495,7 @@ def verify_workspace_access(
             return role_at_least(role, min_role)
 
     # 3. Open, non-enforced workspace — grandfathered.
-    if not workspace.password_hash and not workspace.require_login:
+    if not config.LOCAL_AUTH and not workspace.password_hash and not workspace.require_login:
         return True
 
     return False

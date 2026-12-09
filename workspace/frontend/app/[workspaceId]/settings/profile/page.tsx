@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Camera, LogIn, Trash2 } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from 'sonner';
@@ -15,6 +15,8 @@ import {
   getAccountProfile, updateAccountProfile, type AccountProfile,
 } from '@/lib/account-api';
 import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
+import { LocalAuthError, saveWorkspaceSession, submitLocalAuth, workspaceSessionFromResponse } from '@/lib/workspace-session';
 import { goToCentralLogin } from '@/lib/auth-redirects';
 import { useT } from '@/lib/i18n';
 
@@ -47,6 +49,58 @@ function fileToAvatarDataUrl(file: File): Promise<string> {
 }
 
 type Part = 'avatar' | 'name';
+
+function ChangePasswordCard({ idToken }: { idToken: string }) {
+  const t = useT();
+  const { adoptWorkspaceSession } = useOpenAgentsAuth();
+  const [current, setCurrent] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (password !== confirmPassword) {
+      toast.error(t('localAccount.passwordMismatch'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await submitLocalAuth('/v1/auth/password', { current, new: password }, idToken);
+      const session = workspaceSessionFromResponse(data);
+      saveWorkspaceSession(session);
+      adoptWorkspaceSession(session);
+      setCurrent('');
+      setPassword('');
+      setConfirmPassword('');
+      toast.success(t('profile.saved'));
+    } catch (error) {
+      toast.error(t(error instanceof LocalAuthError && error.status === 401
+        ? 'localAccount.invalidPassword' : 'localAccount.unavailable'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsCard title={t('localAccount.changePassword')}>
+      <form onSubmit={save} className="max-w-sm space-y-3">
+        <label className="block space-y-1 text-sm">
+          <span>{t('localAccount.currentPassword')}</span>
+          <Input type="password" autoComplete="current-password" required maxLength={1024} value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>{t('localAccount.newPassword')}</span>
+          <Input type="password" autoComplete="new-password" required minLength={10} maxLength={1024} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>{t('localAccount.confirmPassword')}</span>
+          <Input type="password" autoComplete="new-password" required minLength={10} maxLength={1024} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+        </label>
+        <Button type="submit" size="sm" disabled={busy}>{t('localAccount.changePassword')}</Button>
+      </form>
+    </SettingsCard>
+  );
+}
 
 export default function ProfileSettingsPage() {
   const t = useT();
@@ -214,6 +268,7 @@ export default function ProfileSettingsPage() {
       <SettingsCard title={t('profile.emailTitle')} description={t('profile.emailHint')}>
         <Input aria-label={t('profile.emailTitle')} value={profile.email} readOnly disabled className="max-w-sm" />
       </SettingsCard>
+      {LOCAL_AUTH && idToken && <ChangePasswordCard idToken={idToken} />}
       {idToken && <PublicProfileCard key={profile.email} idToken={idToken} displayName={profile.displayName ?? ''} />}
     </div>
   );

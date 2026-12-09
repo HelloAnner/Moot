@@ -1723,6 +1723,23 @@ export const messages: Messages = {
     emailHint: '用于登录的邮箱，无法在此修改。',
   },
 
+  localAccount: {
+    email: '邮箱',
+    password: '密码',
+    currentPassword: '当前密码',
+    newPassword: '新密码（至少 10 个字符）',
+    confirmPassword: '确认密码',
+    displayName: '显示名称（可选）',
+    registerAndJoin: '创建账号并加入',
+    changePassword: '修改密码',
+    passwordMismatch: '两次输入的密码不一致。',
+    invalidLogin: '邮箱或密码错误。',
+    invalidPassword: '当前密码错误或会话已过期。',
+    rateLimited: '登录尝试过多，请稍后再试。',
+    unavailable: '暂时无法处理账号请求，请重试。',
+    signInExisting: '此账号已设置密码，请登录后加入。',
+    inviteHint: '为指定邮箱创建一次性邀请链接。',
+  },
   invitePage: {
     title: '加入 {workspace}',
     invitedByAs: '{inviter} 邀请你以 {role} 角色加入。',

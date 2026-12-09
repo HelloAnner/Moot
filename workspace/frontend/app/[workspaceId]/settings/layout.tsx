@@ -13,6 +13,7 @@ import { SettingsNav } from '@/components/settings/settings-nav';
 import { workspaceApi } from '@/lib/api';
 import type { Workspace, WorkspaceMe } from '@/lib/types';
 import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { goToCentralLogin, redirectToLogin } from '@/lib/auth-redirects';
 import { roleLabel } from '@/lib/roles';
 import { useT } from '@/lib/i18n';
@@ -33,7 +34,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
   const searchParams = useSearchParams();
   const { user, idToken, loading: authLoading, isOpenAgentsDomain, signIn } = useOpenAgentsAuth();
 
-  const urlToken = searchParams.get('token');
+  const urlToken = LOCAL_AUTH ? null : searchParams.get('token');
   const query = urlToken ? `?token=${encodeURIComponent(urlToken)}` : '';
 
   // ── Credential resolution: ?token= → oa_workspace cookie → account lookup ──
@@ -41,7 +42,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
   const [token, setToken] = useState<string | null>(null);
   useEffect(() => {
     if (urlToken) { setToken(urlToken); return; }
-    const fromCookie = readWorkspaceCookie(workspaceId)?.token;
+    const fromCookie = LOCAL_AUTH ? null : readWorkspaceCookie(workspaceId)?.token;
     if (fromCookie) { setToken(fromCookie); return; }
     if (authLoading) return;
     if (idToken) {

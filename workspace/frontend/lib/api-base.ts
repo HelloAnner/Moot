@@ -1,3 +1,5 @@
+import { LOCAL_AUTH } from './auth-mode';
+
 const HOSTED_API = 'https://workspace-endpoint.openagents.org';
 
 /** Preview CSP permits assets on the backend origin and ticket path. The web
@@ -10,5 +12,5 @@ export function getProjectPreviewUrl(path: string, apiBase = getApiBaseUrl()): s
 
 /** Keep API traffic direct so frequent browser polling bypasses the frontend CDN. */
 export function getApiBaseUrl(configured = process.env.NEXT_PUBLIC_API_URL): string {
-  return (configured || HOSTED_API).replace(/\/+$/, '');
+  return (configured || (LOCAL_AUTH ? '/' : HOSTED_API)).replace(/\/+$/, '');
 }

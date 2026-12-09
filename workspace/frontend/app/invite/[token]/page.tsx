@@ -1,10 +1,13 @@
 'use client';
 
-import { use, useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { LogIn, Mail, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
-import { getInvitePeek, acceptInvite, inviteLandingPath, type InvitePeek } from '@/lib/invite-api';
+import { getInvitePeek, acceptInvite, inviteLandingPath, registerInvite, type InvitePeek } from '@/lib/invite-api';
+import { Input } from '@/components/ui/input';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
+import { LocalAuthError, saveWorkspaceSession, workspaceSessionFromResponse } from '@/lib/workspace-session';
 import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
 import { goToCentralLogin, goToCentralLogout } from '@/lib/auth-redirects';
 import { useT } from '@/lib/i18n';
@@ -20,12 +23,42 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   const { token } = use(params);
   const router = useRouter();
   const t = useT();
-  const { user, idToken, loading: authLoading, signOut } = useOpenAgentsAuth();
+  const { user, idToken, loading: authLoading, signOut, adoptWorkspaceSession } = useOpenAgentsAuth();
 
   const [peek, setPeek] = useState<InvitePeek | null>(null);
   const [peekError, setPeekError] = useState(false);
   const [joining, setJoining] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
+
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const needsPassword = LOCAL_AUTH && peek?.accountState === 'needs_password';
+
+  const register = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (password !== confirmPassword) {
+      setAcceptError(t('localAccount.passwordMismatch'));
+      return;
+    }
+    setJoining(true);
+    setAcceptError(null);
+    try {
+      const data = await registerInvite(token, password, displayName);
+      const session = workspaceSessionFromResponse(data);
+      saveWorkspaceSession(session);
+      adoptWorkspaceSession(session);
+      router.replace(inviteLandingPath(data));
+    } catch (e) {
+      if (e instanceof LocalAuthError && e.status === 409) {
+        setPeek((current) => current && { ...current, accountState: 'has_password' });
+        setAcceptError(t('localAccount.signInExisting'));
+      } else {
+        setAcceptError(t('invitePage.acceptFailed'));
+      }
+      setJoining(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -53,7 +86,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
 
   const autoJoinAttempted = useRef(false);
   useEffect(() => {
-    if (authLoading || !user || !idToken || peek?.status !== 'pending' || autoJoinAttempted.current) return;
+    if (needsPassword || authLoading || !user || !idToken || peek?.status !== 'pending' || autoJoinAttempted.current) return;
     // Clicking “Sign in to accept” already expressed intent to join. Resume
     // only that invitation after the login round trip, once per attempt.
     try {
@@ -62,7 +95,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
     } catch { return; }
     autoJoinAttempted.current = true;
     void join();
-  }, [authLoading, user, idToken, peek?.status, token, join]);
+  }, [needsPassword, authLoading, user, idToken, peek?.status, token, join]);
 
   const card = (children: React.ReactNode) => (
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
@@ -132,7 +165,23 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         </p>
       )}
 
-      {user && idToken ? (
+      {needsPassword ? (
+        <form className="space-y-3 text-left" onSubmit={register}>
+          <label className="block space-y-1 text-sm">
+            <span>{t('localAccount.displayName')}</span>
+            <Input autoComplete="name" maxLength={120} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span>{t('localAccount.newPassword')}</span>
+            <Input type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span>{t('localAccount.confirmPassword')}</span>
+            <Input type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+          </label>
+          <Button type="submit" className="w-full" disabled={joining}>{t('localAccount.registerAndJoin')}</Button>
+        </form>
+      ) : user && idToken ? (
         <div className="space-y-3">
           <Button className="w-full" onClick={join} disabled={joining}>
             {joining ? <Spinner aria-hidden="true" className="size-4" /> : <UserPlus className="size-4" />}
@@ -149,7 +198,6 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
               {t('invitePage.switchAccount')}
             </Button>
           </p>
-          {acceptError && <p className="text-xs text-destructive">{acceptError}</p>}
         </div>
       ) : (
         <div className="space-y-3">
@@ -161,9 +209,10 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
             <LogIn className="size-4" />
             {t('invitePage.signInToAccept')}
           </Button>
-          <p className="text-xs text-muted-foreground">{t('invitePage.signInHint')}</p>
+          {!LOCAL_AUTH && <p className="text-xs text-muted-foreground">{t('invitePage.signInHint')}</p>}
         </div>
       )}
+      {acceptError && <p role="alert" className="text-xs text-destructive">{acceptError}</p>}
     </>,
   );
 }

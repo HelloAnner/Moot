@@ -63,7 +63,7 @@ Optional integrations are enabled by environment variables, e.g. set
 `BROWSERFABRIC_API_KEY` to use the BrowserFabric cloud browser (otherwise a
 local Playwright browser is used).
 
-On a self-hosted host the frontend's `/` shows a workspace token form: paste a
+In workspace token mode, the self-hosted frontend's `/` shows a workspace token form: paste a
 workspace token (or open `/?token=<TOKEN>`) and it opens that workspace and
 remembers it in an `oa_workspace` cookie. If the workspace later rejects the
 saved token, the cookie is cleared and the form comes back; `/?switch=1` forgets
@@ -81,6 +81,60 @@ claim (for example your staff's names), and `GITHUB_API_TOKEN`, which raises
 GitHub's rate limit for the GitHub-username suggestion shown to GitHub accounts
 (without it, GitHub's unauthenticated API is used and suggestions fall back to
 the display name when it is limited).
+
+### Self-hosted Moot accounts
+
+Set these variables in a private Compose environment file. Use the public HTTPS
+origin for a network deployment. The loopback example keeps the test instance
+on your machine.
+
+```dotenv
+LOCAL_AUTH=1
+NEXT_PUBLIC_AUTH_MODE=local
+FRONTEND_BASE_URL=http://127.0.0.1:8080
+CORS_ORIGINS=http://127.0.0.1:8080
+WORKSPACE_HTTP_BIND=127.0.0.1:8080:80
+```
+
+Set `DB_PASSWORD` and generate `WORKSPACE_SESSION_SECRET` with
+`openssl rand -base64 48`. The session secret must be at least 32 bytes and
+must stay the same across restarts. The Compose build defaults to a same-origin
+API. Set both auth switches together.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d db
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml run --rm --entrypoint alembic backend upgrade head
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml exec backend python -m app.scripts.local_auth \
+  bootstrap --email owner@example.com --create-workspace Moot
+```
+
+Open the link printed by the server and set your password. For an existing
+workspace, use `bootstrap --email owner@example.com --workspace <slug>`.
+Owners and admins can invite a specific email from Members and share the
+one-time link privately. People with an account use their email and password
+to accept the invitation.
+
+To reset a password, run this command on the server and share the new link
+privately. Add `--workspace <slug>` if the person belongs to more than one
+workspace. The link expires in 30 minutes and the previous password and
+sessions stop working immediately.
+
+```bash
+docker compose -f docker-compose.prod.yml exec backend python -m app.scripts.local_auth \
+  reset-password --email member@example.com
+```
+
+Use the workspace or node token for machine connections. Human access is
+managed from Members. An owned device token works while its owner is a
+member of that workspace. If the owner accepts a new invitation, the existing
+token works again unless the device itself was unpaired.
+
+Multiple backend workers or replicas require a shared `REDIS_URL` for the
+login rate limit. Without it, each process has a separate counter. If you add
+a load balancer, configure the trusted reverse proxy chain to pass the real
+client IP so the IP limit applies per client.
 
 ### Desktop app Workspace updates
 

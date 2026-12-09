@@ -1,3 +1,4 @@
+import { submitLocalAuth, type WorkspaceSessionResponse } from './workspace-session';
 import { getApiBaseUrl } from '@/lib/api-base';
 // Invitation API — the invitee's side of workspace invites, served by the
 // public /v1/invites/{token} endpoints. Standalone (not workspaceApi): the
@@ -9,7 +10,8 @@ const API_URL = getApiBaseUrl();
 /** What the accept page may show before (and without) login. */
 export interface InvitePeek {
   workspaceName: string;
-  role: 'admin' | 'member' | 'viewer';
+  role: 'owner' | 'admin' | 'member' | 'viewer';
+  accountState?: 'needs_password' | 'has_password' | null;
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
   /** Inviter's display name (or their email's local part) — never the raw
    * email address; this endpoint is unauthenticated. */
@@ -76,6 +78,13 @@ export async function acceptInvite(token: string, idToken: string): Promise<Invi
     throw new Error(body?.message || `API error (${res.status})`);
   }
   return normaliseTargetFields((await res.json()).data as InviteAcceptResult);
+}
+
+export async function registerInvite(token: string, password: string, displayName: string) {
+  const data = await submitLocalAuth<InviteAcceptResult & WorkspaceSessionResponse>(
+    `/v1/invites/${encodeURIComponent(token)}/register`, { password, display_name: displayName },
+  );
+  return normaliseTargetFields(data);
 }
 
 /** Where to send the invitee after accepting. The redirect is a hash the

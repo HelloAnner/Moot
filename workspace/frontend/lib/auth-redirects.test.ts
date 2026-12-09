@@ -55,3 +55,35 @@ it('can bypass inline login even on localhost', () => {
   expect(popup).not.toHaveBeenCalled();
   expect(location.href).toContain('https://openagents.org/login?returnTo=');
 });
+
+it('keeps local login, forced invite login and logout on the Moot origin', async () => {
+  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'local');
+  vi.resetModules();
+  try {
+    const redirects = await import('./auth-redirects');
+    const replace = vi.fn();
+    const desktopSignIn = vi.fn();
+    vi.stubGlobal('window', {
+      location: { pathname: '/invite/example', search: '?token=machine&keep=yes', hash: '', replace },
+      __oaHost__: { signIn: desktopSignIn },
+    });
+    const target = '/login?returnTo=%2Finvite%2Fexample%3Fkeep%3Dyes';
+    redirects.goToCentralLogin(undefined, { forceCentral: true });
+    redirects.redirectToLogin();
+    await redirects.goToCentralLogout(async () => {});
+    expect(replace.mock.calls).toEqual([[target], [target], [target]]);
+    expect(desktopSignIn).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});
+
+it('keeps legitimate return paths and rejects cross-origin or recursive ones', async () => {
+  const { safeLoginReturnPath } = await import('./auth-redirects');
+  expect(safeLoginReturnPath('/invite/abc?x=y#resume')).toBe('/invite/abc?x=y#resume');
+  for (const path of [
+    'https://example.com', '//example.com', '/\\example.com', '/\n/example.com',
+    '/work/..//example.com', '/%2e/login', '/login?returnTo=/',
+  ]) expect(safeLoginReturnPath(path)).toBe('/');
+});

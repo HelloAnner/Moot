@@ -4,6 +4,8 @@ WORKDIR /app
 
 ARG NEXT_PUBLIC_API_URL=https://workspace-endpoint.openagents.org
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG NEXT_PUBLIC_AUTH_MODE=
+ENV NEXT_PUBLIC_AUTH_MODE=${NEXT_PUBLIC_AUTH_MODE}
 # Self-hosted / preview deployments on their own domain (see
 # lib/openagents-auth-context.tsx and lib/auth-redirects.ts).
 ARG NEXT_PUBLIC_FIRST_PARTY_HOSTNAMES=

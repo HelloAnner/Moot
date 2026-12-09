@@ -35,6 +35,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 from sqlalchemy import and_, event, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from app.config import config
 from app.models import (
     AgentService,
     Channel,
@@ -215,10 +216,14 @@ def is_machine_caller(workspace: Optional[Workspace], token: Optional[str], db: 
     if workspace.password_hash and token == workspace.password_hash:
         return True
     if db is not None:
-        row = db.execute(
-            select(Node.id).where(Node.token == token, Node.workspace_id == workspace.id,
-                                  Node.scope_channel.is_(None))
-        ).first()
+        from app.access import node_owner_allows_token
+
+        row = db.execute(select(Node.id).where(
+            Node.token == token,
+            Node.workspace_id == workspace.id,
+            Node.scope_channel.is_(None),
+            node_owner_allows_token(),
+        )).first()
         return row is not None
     return False
 
@@ -425,7 +430,7 @@ def workspace_human_role(db: Session, workspace: Workspace, email: Optional[str]
         .where(WorkspaceMembership.workspace_id == workspace.id, func.lower(User.email) == email)
         .limit(1)
     ).scalar()
-    if role:
+    if role or config.LOCAL_AUTH:
         return role
     for c in (workspace.collaborators or []):
         if _norm(c.email) == email:

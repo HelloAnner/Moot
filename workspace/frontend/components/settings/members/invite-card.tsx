@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { SettingsCard } from '@/components/settings/settings-card';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { roleLabel } from '@/lib/roles';
@@ -68,9 +69,9 @@ export function InviteCard({ onInvited }: { onInvited: () => Promise<void> }) {
   return (
     <SettingsCard
       title={t('admin.inviteTitle')}
-      description={t('admin.inviteHint')}
-      footerHint={t('admin.inviteLinkHint')}
-      footer={(
+      description={t(LOCAL_AUTH ? 'localAccount.inviteHint' : 'admin.inviteHint')}
+      footerHint={LOCAL_AUTH ? undefined : t('admin.inviteLinkHint')}
+      footer={!LOCAL_AUTH && (
         <Button variant="outline" size="sm" onClick={createLink} disabled={linkBusy}>
           {linkBusy ? <Spinner data-icon="inline-start" /> : <Link2 data-icon="inline-start" />}
           {t('admin.createInviteLink')}

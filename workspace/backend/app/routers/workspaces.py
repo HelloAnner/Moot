@@ -25,12 +25,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app import naming
 from app.config import config
 from app.database import get_db
+from app.local_auth import normalize_email
 from app.models import (
     Channel,
     ChannelMember,
@@ -276,6 +277,8 @@ def create_workspace(
     from app.access import resolve_current_user
     from app.services import workspace_limits
     owner = resolve_current_user(db, authorization)
+    if config.LOCAL_AUTH and owner is None:
+        return json_response(ResponseCode.UNAUTHORIZED, "Sign in to create a workspace")
     creator_email = owner.email if owner else body.creator_email
 
     if owner:
@@ -398,12 +401,11 @@ def list_workspaces(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid identity token")
     email = user.email.strip().lower()
     memberships = select(WorkspaceMembership.workspace_id).where(WorkspaceMembership.user_id == user.id)
-    collaborations = select(WorkspaceCollaborator.workspace_id).where(func.lower(WorkspaceCollaborator.email) == email)
-    query = select(Workspace).where(
-        Workspace.status != "deleted",
-        or_(Workspace.id.in_(memberships), func.lower(Workspace.creator_email) == email,
-            Workspace.id.in_(collaborations)),
-    )
+    entitled = Workspace.id.in_(memberships)
+    if not config.LOCAL_AUTH:
+        collaborations = select(WorkspaceCollaborator.workspace_id).where(func.lower(WorkspaceCollaborator.email) == email)
+        entitled = or_(entitled, func.lower(Workspace.creator_email) == email, Workspace.id.in_(collaborations))
+    query = select(Workspace).where(Workspace.status != "deleted", entitled)
 
     if creator_email:
         query = query.where(Workspace.creator_email == creator_email)
@@ -573,6 +575,9 @@ def claim_workspace(
     An unclaimed workspace requires both a verified person and its shared
     workspace credential. Device credentials do not prove workspace ownership.
     """
+    if config.LOCAL_AUTH:
+        return json_response(ResponseCode.NOT_FOUND, "Use the server CLI to set up the workspace owner")
+
     user = resolve_current_user(db, authorization)
     if user is None:
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid or expired token")
@@ -2575,7 +2580,7 @@ def add_team_member(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can add members")
 
     user = get_or_create_user_by_email(db, body.email)
@@ -2606,7 +2611,7 @@ def update_team_member(
     """Change a member's role. Admin+ for admin/member/viewer; owner-only to
     grant or revoke `owner`. The last owner cannot be demoted."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
@@ -2627,7 +2632,7 @@ def update_team_member(
     # Granting or revoking owner is owner-only; other changes are admin+.
     needs_owner = body.role == "owner" or membership.role == "owner"
     min_role = "owner" if needs_owner else "admin"
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role=min_role):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role=min_role):
         return json_response(ResponseCode.FORBIDDEN, "Insufficient role to change this member")
 
     # Don't strand the workspace without an owner.
@@ -2650,7 +2655,7 @@ def remove_team_member(
     """Remove a human member. Admin+; removing an owner is owner-only and the
     last owner cannot be removed."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
@@ -2669,13 +2674,31 @@ def remove_team_member(
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
 
     min_role = "owner" if membership.role == "owner" else "admin"
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role=min_role):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role=min_role):
         return json_response(ResponseCode.FORBIDDEN, "Insufficient role to remove this member")
 
     if membership.role == "owner" and _owner_count(db, workspace.id) <= 1:
         return json_response(ResponseCode.BAD_REQUEST, "Cannot remove the last owner")
 
+    if config.LOCAL_AUTH:
+        db.execute(update(WorkspaceInvite).where(
+            WorkspaceInvite.workspace_id == workspace.id,
+            WorkspaceInvite.email == email_lower,
+            WorkspaceInvite.accepted_at.is_(None),
+            WorkspaceInvite.revoked_at.is_(None),
+        ).values(revoked_at=datetime.now(timezone.utc)))
+
     db.delete(membership)
+    db.execute(delete(WorkspaceCollaborator).where(
+        WorkspaceCollaborator.workspace_id == workspace.id,
+        func.lower(WorkspaceCollaborator.email) == email_lower,
+    ))
+    if (workspace.creator_email or "").strip().lower() == email_lower:
+        from app.services.legacy_ownership import workspace_owner_email
+
+        workspace.creator_email = None
+        db.flush()
+        workspace.creator_email = workspace_owner_email(db, workspace)
     db.commit()
     return success_response({"email": email_lower, "removed": True})
 
@@ -2879,11 +2902,11 @@ def create_invite(
     shareable link anyone can use to join (with the given role) until it
     expires or is revoked."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can create invites")
 
     target_error = _validate_invite_target(db, workspace, body.target_kind, body.target_id)
@@ -2892,6 +2915,12 @@ def create_invite(
 
     inviter = resolve_current_user(db, authorization)
     email = (body.email or "").strip().lower() or None
+    if config.LOCAL_AUTH:
+        try:
+            email = normalize_email(email or "")
+        except ValueError:
+            return json_response(ResponseCode.BAD_REQUEST, "A valid email address is required")
+
     invite = WorkspaceInvite(
         workspace_id=workspace.id,
         token=secrets.token_urlsafe(32),
@@ -2938,7 +2967,7 @@ def list_invites(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can list invites")
 
     invites = db.execute(
@@ -2963,14 +2992,14 @@ def revoke_invite(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None if config.LOCAL_AUTH else x_workspace_token, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can revoke invites")
 
     invite = db.execute(
         select(WorkspaceInvite).where(
             WorkspaceInvite.id == invite_id,
             WorkspaceInvite.workspace_id == workspace.id,
-        )
+        ).with_for_update()
     ).scalar_one_or_none()
     if invite is None:
         return json_response(ResponseCode.NOT_FOUND, "Invite not found")
