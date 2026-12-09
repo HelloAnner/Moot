@@ -15,7 +15,6 @@ import type { WorkspaceFile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { destructiveIconClass } from '@/lib/destructive-icon';
 import { useWorkspace } from '@/lib/workspace-context';
-import { projectDisplayName } from '@/lib/web-projects';
 import { basename, getFileTypeMeta, type FileKind } from './file-utils';
 
 /** An icon-only header action with its label as the tooltip. */
@@ -127,12 +126,11 @@ export function FilePreviewActions({
       <ArtifactSharePopover
         kind="file"
         id={file.id}
-        name={projectDisplayName(basename(filename), contentType)}
+        name={basename(filename)}
         visibility={file.visibility}
         effectiveVisibility={file.effectiveVisibility}
         canManage={file.canManage}
         canInherit={!!file.channelName}
-        contentType={contentType}
         onVisibilityChange={async (v) => {
           await workspaceApi.updateFileVisibility(file.id, v);
           await refreshFiles();

@@ -426,56 +426,6 @@ class User(Base):
     )
 
 
-class PublicProfile(Base):
-    __tablename__ = "public_profiles"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    handle = Column(String(28), nullable=False)
-    bio = Column(String(160), nullable=False, default="", server_default="")
-    is_public = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
-    claimed_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-    # Set when the one allowed handle change is used; the change window closes then.
-    handle_changed_at = Column(DateTime(timezone=True), nullable=True)
-
-    __table_args__ = (
-        UniqueConstraint("handle", name="uq_public_profiles_handle"),
-        CheckConstraint("handle = lower(handle)", name="ck_public_profiles_handle_lowercase"),
-    )
-
-
-class ProfileLink(Base):
-    """An account's profile page at a random address (/u/~<public_id>), shown unless hidden.
-
-    Created the first time the page is needed. Once a handle is claimed the
-    random address redirects to /u/<handle>; hidden applies to both.
-    """
-    __tablename__ = "profile_links"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    public_id = Column(String(16), nullable=False)
-    hidden = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
-    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (UniqueConstraint("public_id", name="uq_profile_links_public_id"),)
-
-
-class ProfileHandlePrompt(Base):
-    """An account that answered "Not now" to the choose-a-handle prompt."""
-    __tablename__ = "profile_handle_prompts"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    dismissed_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-
-
-class ProfileHandleHold(Base):
-    """A handle given up by a change, kept from other accounts until held_until."""
-    __tablename__ = "profile_handle_holds"
-
-    handle = Column(String(28), primary_key=True)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    held_until = Column(DateTime(timezone=True), nullable=False)
-
-
 class WorkspaceMembership(Base):
     """A human user's membership of a workspace, with role.
 
@@ -730,51 +680,6 @@ class FileRecord(Base):
     __table_args__ = (
         Index("idx_files_workspace_status", "workspace_id", "status"),
         Index("idx_files_trash", "workspace_id", "trash_id"),
-    )
-
-
-class PublicShare(Base):
-    """An "anyone with the link" public link to a snapshot of one artifact.
-
-    Opening /share/artifact/<token> needs no sign-in and no workspace
-    membership. What it serves is a copy taken when the link was made (or last
-    refreshed), never the live artifact, so later edits — an agent rewriting
-    the file — do not reach the public until a person shares again.
-
-    ``resource_kind`` is "file" or "knowledge"; a web project is a file. An
-    artifact has at most one live link: refreshing keeps the token and
-    replaces the snapshot; revoking stamps revoked_at, and sharing again mints
-    a new token, so an old link never comes back to life. ``assets`` holds the
-    images a shared markdown document embeds, copied with it.
-    """
-    __tablename__ = "public_shares"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    resource_kind = Column(Text, nullable=False)
-    resource_id = Column(Text, nullable=False)
-    token = Column(Text, unique=True, nullable=False)
-    created_by = Column(Text, nullable=False)          # "human:<email>"
-    approval_id = Column(Text, nullable=True)          # set when an agent asked and a person approved
-    title = Column(Text, nullable=False)
-    content_type = Column(Text, nullable=True)
-    size = Column(BigInteger, nullable=True)
-    storage_key = Column(Text, nullable=False)         # the snapshot, not the artifact's own object
-    assets = Column(JSONB, nullable=True)
-    entrypoint = Column(Text, nullable=True)          # the page an HTML file or web project opens on
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    snapshot_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
-
-    __table_args__ = (
-        Index("idx_public_shares_resource", "resource_kind", "resource_id"),
-        # At most one live link per artifact, even when two creates race.
-        Index(
-            "uq_public_shares_live", "resource_kind", "resource_id", unique=True,
-            postgresql_where=text("revoked_at IS NULL"),
-            sqlite_where=text("revoked_at IS NULL"),
-        ),
     )
 
 
@@ -1230,27 +1135,6 @@ class IntegrationBinding(Base):
 # ---------------------------------------------------------------------------
 # Shared conversation snapshots
 # ---------------------------------------------------------------------------
-
-class ShareSnapshot(Base):
-    """A public snapshot of a conversation thread."""
-    __tablename__ = "share_snapshots"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    channel_name = Column(Text, nullable=False)
-    title = Column(Text, nullable=True)
-    created_by = Column(Text, nullable=False)
-    snapshot_data = Column(JSONB, nullable=False)
-    share_token = Column(Text, unique=True, nullable=False)
-    message_count = Column(Integer, nullable=False, default=0)
-    status = Column(Text, nullable=False, default="active")
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_share_snapshots_workspace", "workspace_id"),
-        Index("idx_share_snapshots_token", "share_token"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Skill authoring + public registry (MVP)
@@ -1760,16 +1644,6 @@ class ReadMarker(Base):
     session_id = Column(Text, primary_key=True)
     read_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
-
-
-class ProjectPreviewTicket(Base):
-    """Short-lived, project-scoped access; never embeds a workspace credential."""
-    __tablename__ = 'project_preview_tickets'
-    id = Column(Text, primary_key=True)
-    file_id = Column(Text, ForeignKey('files.id', ondelete='CASCADE'), nullable=False)
-    storage_key = Column(Text, nullable=False)
-    principal = Column(JSONB, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class PersonalAccessToken(Base):

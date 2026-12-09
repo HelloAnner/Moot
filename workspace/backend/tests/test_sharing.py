@@ -275,7 +275,6 @@ class TestSharePreview:
         assert d["message_count"] == 2
         assert [f["filename"] for f in d["files"]] == ["plan.md"]
         assert d["knowledge_refs"] == ["deploy-runbook", "hyperpod-quotas"]
-        assert d["snapshot_available"] is True
         assert client.get(f"/v1/channels/sp-1/share-preview?network={workspace['id']}", headers=_bearer("adam", workspace)).status_code == 403
 
 

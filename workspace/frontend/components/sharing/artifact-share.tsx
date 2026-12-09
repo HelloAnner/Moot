@@ -28,15 +28,7 @@ import { useFormatters, useT } from '@/lib/i18n';
 import type { ArtifactVisibility } from '@/lib/types';
 import { visibilityBadgeFor, type ArtifactKind } from '@/lib/artifact-access';
 import { ArtifactVisibilityBadge } from './artifact-access-badge';
-import { PublicLinkSection } from './public-link-section';
-import { WEB_PROJECT_TYPE } from '@/lib/web-projects';
-import { LIVE_PREVIEW_TYPE } from '@/lib/live-previews';
 import { destructiveIconClass } from '@/lib/destructive-icon';
-
-/** Pages that render on the separate share domain rather than as a preview. */
-export function isWebPage(contentType: string | undefined, name: string): boolean {
-  return contentType === WEB_PROJECT_TYPE || /html/.test(contentType || '') || /\.html?$/i.test(name);
-}
 
 export interface ArtifactShareProps {
   kind: ArtifactKind;
@@ -49,8 +41,7 @@ export interface ArtifactShareProps {
   /** Files attached to a thread may also inherit (visibility null). */
   canInherit?: boolean;
   onVisibilityChange?: (visibility: ArtifactVisibility | null) => Promise<void> | void;
-  /** Files only: lets the public-link section say how web pages are shown. */
-  contentType?: string;
+
 }
 
 function GranteeIcon({ kind }: { kind: GranteeKind }) {
@@ -59,7 +50,7 @@ function GranteeIcon({ kind }: { kind: GranteeKind }) {
 }
 
 export function ArtifactShareContent({
-  kind, id, name, visibility, effectiveVisibility, canManage, canInherit = false, onVisibilityChange, contentType,
+  kind, id, name, visibility, effectiveVisibility, canManage, canInherit = false, onVisibilityChange,
 }: ArtifactShareProps) {
   const t = useT();
   const { formatDate } = useFormatters();
@@ -164,7 +155,6 @@ export function ArtifactShareContent({
     <div className="flex flex-col gap-4 text-sm">
       {/* Anyone with the link — the one way to reach people outside the workspace */}
       {/* A live preview is the address of a server on someone's machine: no snapshot to publish. */}
-      {contentType !== LIVE_PREVIEW_TYPE && <PublicLinkSection kind={kind} id={id} webPage={isWebPage(contentType, name)} />}
       {/* Visibility */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

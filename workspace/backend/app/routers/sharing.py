@@ -549,7 +549,6 @@ def share_preview(
         "message_count": message_count,
         "files": [{"id": fid, "filename": fname} for fid, fname in files],
         "knowledge_refs": knowledge_refs,
-        "snapshot_available": True,
     })
 
 

@@ -385,15 +385,8 @@ def list_workspaces(
     workspaces = db.execute(query.order_by(Workspace.last_activity_at.desc())).scalars().all()
     now = datetime.now(timezone.utc)
 
-    # A database that once ran the hosted share-link feature can hold
-    # workspaces it made (settings["openagents_share"]). They were never in
-    # this list unless their owner kept them as a workspace; that stays so.
-    def _share_leftover(ws) -> bool:
-        share = (ws.settings or {}).get("openagents_share")
-        return isinstance(share, dict) and not share.get("kept_as_workspace")
-
     results = [_format_workspace(ws, ws.members, now, authorization=authorization)
-               for ws in workspaces if not _share_leftover(ws)]
+               for ws in workspaces]
 
     return success_response(results)
 

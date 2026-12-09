@@ -7,7 +7,6 @@ import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import type { ArtifactVisibility, WorkspaceFile } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace-context';
-import { projectDisplayName } from '@/lib/web-projects';
 import { basename } from './file-utils';
 
 /**
@@ -41,13 +40,12 @@ export function useFileSharing() {
       onOpenChange={(open) => { if (!open) setShareFileId(null); }}
       kind="file"
       id={shareFile.id}
-      name={projectDisplayName(basename(shareFile.filename), shareFile.contentType)}
+      name={basename(shareFile.filename)}
       visibility={shareFile.visibility}
       effectiveVisibility={shareFile.effectiveVisibility}
       canManage={shareFile.canManage}
       canInherit={!!shareFile.channelName}
       onVisibilityChange={(v) => setFileVisibility(shareFile, v)}
-      contentType={shareFile.contentType}
     />
   );
 

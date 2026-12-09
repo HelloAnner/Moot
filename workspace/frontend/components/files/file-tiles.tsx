@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import { Folder } from 'lucide-react';
-import { WEB_PROJECT_TYPE } from '@/lib/web-projects';
 import type { WorkspaceFile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { AuthenticatedImage } from './authenticated-image';
@@ -37,7 +36,6 @@ export function FileTypeTile({
 }) {
   const { icon: Icon, color } = getFileTypeMeta(contentType, filename);
   const extension = getFileExtensionLabel(filename);
-  if (contentType === WEB_PROJECT_TYPE) return <FolderTile className={className} />;
 
   return (
     <div

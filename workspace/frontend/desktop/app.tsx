@@ -22,7 +22,6 @@ import SettingsPrivateThreads from '@/app/[workspaceId]/settings/private-threads
 import SettingsProfile from '@/app/[workspaceId]/settings/profile/page';
 import SettingsSecurity from '@/app/[workspaceId]/settings/security/page';
 import InvitePage from '@/app/invite/[token]/page';
-import SharePage from '@/app/share/[token]/page';
 
 import { DesktopRouter, type RouteTable } from './router';
 import { reportLocale, reportTheme, useHostAppearance, useHostNotices } from './host';
@@ -134,14 +133,6 @@ const ROUTES: RouteTable = [
     render: (params) => (
       <Page params={params}>
         {(promise) => <InvitePage params={promise as Promise<{ token: string }>} />}
-      </Page>
-    ),
-  },
-  {
-    pattern: '/share/:token',
-    render: (params) => (
-      <Page params={params}>
-        {(promise) => <SharePage params={promise as Promise<{ token: string }>} />}
       </Page>
     ),
   },

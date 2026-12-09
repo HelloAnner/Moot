@@ -846,24 +846,6 @@ class WorkspaceClient {
   /**
    * Upload a file via POST /v1/files/base64.
    */
-  async publishWebProject(workspaceId, token, project, projectId) {
-    const body = { ...project, network: workspaceId };
-    const route = '/v1/web-projects' + (projectId ? '/' + encodeURIComponent(projectId) : '');
-    const data = projectId
-      ? await this._put(route, body, this._wsHeaders(token), 60000)
-      : await this._post(route, body, this._wsHeaders(token), 60000);
-    return data.data || data;
-  }
-
-  async shareLivePreview(workspaceId, token, preview, previewId) {
-    const body = { ...preview, network: workspaceId };
-    const route = '/v1/live-previews' + (previewId ? '/' + encodeURIComponent(previewId) : '');
-    const data = previewId
-      ? await this._put(route, body, this._wsHeaders(token), 30000)
-      : await this._post(route, body, this._wsHeaders(token), 30000);
-    return data.data || data;
-  }
-
   async uploadFile(workspaceId, token, filename, contentBase64, {
     contentType = 'application/octet-stream', source = 'human:user', channelName, visibility,
   } = {}) {
@@ -1228,27 +1210,6 @@ class WorkspaceClient {
     if (assignee_email) body.assignee_email = assignee_email;
     if (requester_email) body.requester_email = requester_email;
     const data = await this._post('/v1/approvals', body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /** Ask for a public "anyone with the link" link to an artifact (POST
-   * /v1/public-shares/requests). Nothing is published: the workspace files
-   * an approval in the thread, and a person who can manage the artifact
-   * decides. Returns the approval record (status "pending"). */
-  async requestPublicShare(workspaceId, token, {
-    channel, kind, id, expires_at, reason, source, requester_email,
-  } = {}) {
-    const body = {
-      network: workspaceId,
-      channel,
-      kind: kind || 'file',
-      id,
-      source: source || 'openagents:unknown',
-    };
-    if (expires_at) body.expires_at = expires_at;
-    if (reason) body.reason = String(reason).slice(0, 500);
-    if (requester_email) body.requester_email = requester_email;
-    const data = await this._post('/v1/public-shares/requests', body, this._wsHeaders(token));
     return data.data || data;
   }
 

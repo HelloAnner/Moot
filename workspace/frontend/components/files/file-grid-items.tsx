@@ -9,7 +9,6 @@ import { useFormatters, useT } from '@/lib/i18n';
 import type { ArtifactVisibility, WorkspaceFile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { destructiveIconClass } from '@/lib/destructive-icon';
-import { projectDisplayName } from '@/lib/web-projects';
 import { FileAccessMenu } from './file-access-menu';
 import { FileRowIcon, FileTile, FolderRowIcon, FolderTile, describeFolder, dirname, type FolderEntry } from './file-utils';
 
@@ -87,7 +86,7 @@ export function FileListRow({
 }: FileItemProps) {
   const t = useT();
   const { timeAgo, formatFileSize } = useFormatters();
-  const name = projectDisplayName(displayName, file.contentType);
+  const name = displayName;
   const folder = dirname(file.filename);
   return (
     <TableRow data-state={selected ? 'selected' : undefined} className="cursor-pointer" onClick={onOpen}>
@@ -100,7 +99,7 @@ export function FileListRow({
               aria-current={selected || undefined}
               onClick={(e) => { e.stopPropagation(); onOpen(); }}
               className={cn(NAME_BUTTON, 'line-clamp-2 text-sm leading-5')}
-              title={projectDisplayName(file.filename, file.contentType)}
+              title={file.filename}
             >
               {name}
             </button>
@@ -180,7 +179,7 @@ export function FileGridTile({
 }: FileItemProps) {
   const t = useT();
   const { timeAgo, formatFileSize } = useFormatters();
-  const name = projectDisplayName(displayName, file.contentType);
+  const name = displayName;
   const folder = dirname(file.filename);
   return (
     // The whole tile is a pointer target; the name button is the keyboard one.
@@ -207,7 +206,7 @@ export function FileGridTile({
         aria-current={selected || undefined}
         onClick={(e) => { e.stopPropagation(); onOpen(); }}
         className={cn(NAME_BUTTON, 'line-clamp-2 min-h-10 w-full text-sm leading-5')}
-        title={projectDisplayName(file.filename, file.contentType)}
+        title={file.filename}
       >
         {name}
       </button>

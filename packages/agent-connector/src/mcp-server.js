@@ -77,33 +77,6 @@ function buildToolDefs(disabledModules) {
         },
       },
       {
-        name: 'workspace_publish_project',
-        description: 'Publish a static web project as one previewable artifact. Include its HTML, images, CSS, JavaScript and data using relative paths. No servers or dependencies are installed. Exclude secrets and hidden files. Reuse project_id and expected_revision to update while keeping its link and pins.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            title: { type: 'string' }, entrypoint: { type: 'string', description: 'Relative HTML entry page, usually index.html' },
-            project_id: { type: 'string' }, expected_revision: { type: 'string', description: 'Revision returned by the last publish or preview' },
-            files: { type: 'array', maxItems: 500, items: { type: 'object', properties: {
-              path: { type: 'string' }, content: { type: 'string', description: 'UTF-8 text, or use content_base64 for binary files' },
-              content_base64: { type: 'string' },
-            }, required: ['path'] } },
-          }, required: ['title', 'files'],
-        },
-      },
-      {
-        name: 'workspace_share_live_preview',
-        description: 'Show a running web server (dev server, app with a backend) in the workspace preview panel at full size, instead of opening a browser tab. The url must be https: expose a local server first, e.g. cloudflared tunnel --url http://localhost:3000. Pass preview_id to point an existing preview at a new address (a restarted tunnel) while keeping its link and pins. Static sites: use workspace_publish_project instead.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'https address of the running site' },
-            title: { type: 'string' },
-            preview_id: { type: 'string', description: 'Existing live preview to update' },
-          }, required: ['url'],
-        },
-      },
-      {
         name: 'workspace_write_file',
         description: 'Write/upload a file to shared workspace storage.',
         inputSchema: {
@@ -417,20 +390,6 @@ function buildToolDefs(disabledModules) {
       },
     },
     {
-      name: 'workspace_request_public_link',
-      description: 'Ask a person to publish a public "anyone with the link" page for a workspace file (image, video, HTML page, web project, table, document…) or knowledge entry. Use ONLY when the user asked to share something publicly or with people outside the workspace. You cannot create the link yourself: this files a request in the thread, and a person who can manage the artifact approves or rejects it. The link shows a snapshot of the artifact as it is now — later edits are not visible until someone shares it again. Optionally set an expiry (default: never). Once approved, the link arrives as a message in this thread @mentioning you; until then, do not claim a link exists.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          kind: { type: 'string', enum: ['file', 'knowledge'], description: 'file = a workspace file or web project; knowledge = a knowledge base entry' },
-          id: { type: 'string', description: 'The file id or knowledge entry id' },
-          reason: { type: 'string', description: 'Why it should be public, shown to the approver (e.g. "The user asked to send this report to a client")' },
-          expires_at: { type: 'string', description: 'Optional ISO 8601 date/time after which the link stops working, e.g. "2026-12-31T00:00:00Z". Omit for no expiry.' },
-        },
-        required: ['kind', 'id'],
-      },
-    },
-    {
       name: 'workspace_check_approval',
       description: 'Check the status of an approval request you made earlier (by id). Use after workspace_request_approval returned "pending".',
       inputSchema: {
@@ -707,29 +666,6 @@ class McpServer {
         // Try to decode as text
         const str = Buffer.isBuffer(buf) ? buf.toString('utf-8') : String(buf);
         return text(str);
-      }
-
-      case 'workspace_publish_project': {
-        const channel = this.channelName && !this.channelName.startsWith('dm:') ? this.channelName : undefined;
-        const files = args.files.map(file => {
-          if (typeof file.content_base64 !== 'string' && typeof file.content !== 'string') throw new Error('Each file needs content or content_base64');
-          return { path:file.path, content_base64:file.content_base64 ?? Buffer.from(file.content,'utf8').toString('base64') };
-        });
-        const result = await this.ws.publishWebProject(this.workspaceId, this.token, {
-          title:args.title, entrypoint:args.entrypoint || 'index.html', files,
-          channel_name:channel, visibility:channel ? 'inherit' : 'private',
-          source:`openagents:${this.agentName}`, expected_revision:args.expected_revision,
-        }, args.project_id);
-        return text(`Project published (id: ${result.id}, revision: ${result.revision}). Link it in your reply: [${args.title}](/v1/files/${encodeURIComponent(result.id)})`);
-      }
-
-      case 'workspace_share_live_preview': {
-        const channel = this.channelName && !this.channelName.startsWith('dm:') ? this.channelName : undefined;
-        const result = await this.ws.shareLivePreview(this.workspaceId, this.token, {
-          url:args.url, title:args.title, channel_name:channel, visibility:channel ? 'inherit' : 'private',
-          source:`openagents:${this.agentName}`,
-        }, args.preview_id);
-        return text(`Live preview shared (id: ${result.id}). It works only while your server and tunnel keep running. Link it in your reply: [${result.title}](/v1/files/${encodeURIComponent(result.id)})`);
       }
 
       case 'workspace_write_file': {
@@ -1084,23 +1020,6 @@ class McpServer {
           }
         }
         return text(formatApproval(approval));
-      }
-
-      case 'workspace_request_public_link': {
-        const approval = await this.ws.requestPublicShare(this.workspaceId, this.token, {
-          channel: this.channelName,
-          kind: args.kind || 'file',
-          id: args.id,
-          reason: args.reason,
-          expires_at: args.expires_at,
-          source: `openagents:${this.agentName}`,
-        });
-        return text(
-          `Public link request filed (approval id: ${approval.id}, status: ${approval.status || 'pending'}). ` +
-          'No link exists yet: a person who can manage the artifact must approve it in this thread. ' +
-          'Stop here and tell the user it is waiting for their approval; when approved, the link arrives ' +
-          'as a message @mentioning you. Check later with workspace_check_approval.'
-        );
       }
 
       case 'workspace_check_approval': {

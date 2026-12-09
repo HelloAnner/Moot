@@ -1,12 +1,8 @@
 import { normalizePolicyRequirements } from './approvals';
-import { getApiBaseUrl, getProjectPreviewUrl } from '@/lib/api-base';
-import type { ProjectPreview, ProjectUpload } from './web-projects';
-import type { LivePreview, LivePreviewStatus } from './live-previews';
+import { getApiBaseUrl } from '@/lib/api-base';
 import type { ArtifactReference, ThreadArtifactSetting } from './thread-artifacts';
 import type {
   AgentCatalogDetail,
-  PublicShareKind,
-  PublicShareState,
   AgentCatalogEntry,
   ApiResponse,
   DMConversation,
@@ -33,7 +29,6 @@ import type {
   RoutineDraft,
   RoutineItem,
   RoutineRun,
-  ShareSummary,
   TimerItem,
   TodoItem,
   TeamInvite,
@@ -2162,36 +2157,6 @@ class WorkspaceApi {
   }
 
   // ---------------------------------------------------------------------------
-  // Shares (conversation snapshots)
-  // ---------------------------------------------------------------------------
-
-  async createShare(channelName: string, createdBy?: string): Promise<ShareSummary> {
-    const raw = await this.request<Record<string, unknown>>('/v1/shares', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        channel: channelName,
-        created_by: createdBy || 'human:user',
-      }),
-    });
-    return {
-      id: raw.id as string,
-      workspaceId: (raw.workspace_id || '') as string,
-      channelName: (raw.channel_name || '') as string,
-      title: (raw.title || null) as string | null,
-      shareToken: raw.share_token as string,
-      messageCount: (raw.message_count || 0) as number,
-      status: (raw.status || 'active') as string,
-      createdAt: (raw.created_at || null) as string | null,
-    };
-  }
-
-  async deleteShare(shareId: string): Promise<void> {
-    await this.request<unknown>(`/v1/shares/${shareId}?network=${this.workspaceId}`, {
-      method: 'DELETE',
-    });
-  }
-
   async cancelChannelTodos(channel: string, source: string): Promise<void> {
     const params = new URLSearchParams({ network: this.workspaceId, channel, source });
     const raw = await this.request<{ todos: Record<string, unknown>[] }>(`/v1/todos?${params}`);
@@ -2492,27 +2457,6 @@ class WorkspaceApi {
     return this.request(`/v1/thread-links/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`, { signal: AbortSignal.timeout(8_000) });
   }
 
-  async publishWebProject(body: ProjectUpload, id?: string): Promise<{id: string; revision: string}> {
-    return this.request(`/v1/web-projects${id ? '/' + encodeURIComponent(id) : ''}`, {method:id ? 'PUT' : 'POST',body:JSON.stringify({...body,network:this.requireWorkspace()})});
-  }
-  async getWebProjectRevision(id: string): Promise<{revision: string}> {
-    return this.request(`/v1/web-projects/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`);
-  }
-  async previewWebProject(id: string): Promise<ProjectPreview> {
-    const result = await this.request<ProjectPreview>(`/v1/web-projects/${encodeURIComponent(id)}/preview?network=${encodeURIComponent(this.requireWorkspace())}`, {method:'POST'});
-    return {...result,preview_path:getProjectPreviewUrl(result.preview_path, API_URL)};
-  }
-
-  async createLivePreview(body: { url: string; title?: string; channel_name?: string; visibility: 'private' | 'inherit' }): Promise<{ id: string; title: string; url: string }> {
-    return this.request('/v1/live-previews', { method: 'POST', body: JSON.stringify({ ...body, network: this.requireWorkspace() }) });
-  }
-  async getLivePreview(id: string): Promise<LivePreview> {
-    return this.request(`/v1/live-previews/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`);
-  }
-  async getLivePreviewStatus(id: string): Promise<LivePreviewStatus> {
-    return this.request(`/v1/live-previews/${encodeURIComponent(id)}/status?network=${encodeURIComponent(this.requireWorkspace())}`, { signal: AbortSignal.timeout(15_000) });
-  }
-
   async getThreadArtifact(channel: string): Promise<ThreadArtifactSetting> {
     return this.request(`/v1/channels/${encodeURIComponent(channel)}/artifact?network=${this.workspaceId}`);
   }
@@ -2577,27 +2521,6 @@ class WorkspaceApi {
       body: JSON.stringify({ network: this.requireWorkspace(), visibility }),
     });
     return mapFileResponse(raw);
-  }
-
-  /** The artifact's "anyone with the link" public link (a snapshot).
-   *  `token` and `url` only come back to people who can manage it. */
-  async getPublicShare(kind: PublicShareKind, id: string): Promise<PublicShareState> {
-    const params = new URLSearchParams({ network: this.requireWorkspace(), kind, id });
-    return this.request<PublicShareState>(`/v1/public-shares?${params}`);
-  }
-
-  /** Create the link, or refresh the live one: same token, a new snapshot
-   *  of the artifact as it is now, and this expiry (null = never). */
-  async createPublicShare(kind: PublicShareKind, id: string, expiresAt: string | null): Promise<PublicShareState> {
-    return this.request<PublicShareState>('/v1/public-shares', {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), kind, id, expires_at: expiresAt }),
-    });
-  }
-
-  async revokePublicShare(kind: PublicShareKind, id: string): Promise<PublicShareState> {
-    const params = new URLSearchParams({ network: this.requireWorkspace(), kind, id });
-    return this.request<PublicShareState>(`/v1/public-shares?${params}`, { method: 'DELETE' });
   }
 
   /** Save an edited markdown file in place. `baseSha256` is the hash of the

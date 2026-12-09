@@ -8,10 +8,6 @@ import { useLayout } from '@/components/layout/layout-context';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { ARTIFACT_PIN_EVENT, isDocumentFile, sameArtifact, type ArtifactReference, type ThreadArtifactSetting } from '@/lib/thread-artifacts';
-import { WEB_PROJECT_TYPE, projectDisplayName } from '@/lib/web-projects';
-import { LIVE_PREVIEW_TYPE } from '@/lib/live-previews';
-import { ProjectUpload } from './project-upload';
-import { OpenWebPage } from './open-web-page';
 import { ArtifactContent } from './artifact-content';
 import { ArtifactFileActions } from './artifact-file-actions';
 import { ArtifactShareButton, type ShareableArtifact } from './artifact-share-button';
@@ -35,11 +31,10 @@ export function ArtifactPanel() {
     return () => { active = false; };
   }, [currentSessionId]);
   const entries = useMemo<Entry[]>(() => [
-    ...files.filter(isDocumentFile).map(file => ({ ref: {kind:'file' as const,id:file.id}, title:projectDisplayName(basename(file.filename),file.contentType), detail:file.filename.includes('/') ? file.filename.slice(0,file.filename.lastIndexOf('/')) : undefined, kind: (file.contentType === LIVE_PREVIEW_TYPE ? 'live' : file.contentType === WEB_PROJECT_TYPE ? 'project' : /html/.test(file.contentType) || /\.html?$/i.test(file.filename) ? 'html' : 'document') as Entry['kind'], here:file.channelName === currentSessionId })),
+    ...files.filter(isDocumentFile).map(file => ({ ref: {kind:'file' as const,id:file.id}, title:basename(file.filename), detail:file.filename.includes('/') ? file.filename.slice(0,file.filename.lastIndexOf('/')) : undefined, kind: (/html/.test(file.contentType) || /\.html?$/i.test(file.filename) ? 'html' : 'document') as Entry['kind'], here:file.channelName === currentSessionId })),
   ], [files, currentSessionId]);
   const selected = entries.find(entry => sameArtifact(entry.ref,selectedArtifact));
-  // What the Share button offers: the thread's files and documents (and the
-  // pinned one). Browser tabs have no link outside the workspace.
+  // What the Share button offers: the thread's files and documents and the pinned one.
   const shareable = useMemo<ShareableArtifact[]>(() => entries
     .filter(entry => entry.here || sameArtifact(entry.ref,setting?.artifact || null))
     .map(entry => ({ ref: entry.ref as ShareableArtifact['ref'], title: entry.title })), [entries, setting]);
@@ -70,8 +65,6 @@ export function ArtifactPanel() {
     {selectedArtifact ? <div className="min-h-0 flex-1"><ArtifactContent artifact={selectedArtifact} revision={revision} /></div> : <div className="min-h-0 flex-1 overflow-auto p-4">
       {setting?.unavailable && <p className="mb-4 rounded-md border p-3 text-xs text-muted-foreground">{t('artifactPanel.unavailable')}</p>}
       <p className="mb-4 text-sm text-muted-foreground">{t('artifactPanel.intro')}</p>
-      <div className="mb-3"><OpenWebPage /></div>
-      <div className="mb-4"><ProjectUpload /></div>
       <ArtifactBrowseList entries={filtered} pinned={setting?.artifact || null} query={query} onQueryChange={setQuery} all={all} onAllChange={setAll} />
       {setting?.can_pin && <p className="mt-6 text-xs leading-5 text-muted-foreground">{t('artifactPanel.ownerHint')}</p>}
     </div>}

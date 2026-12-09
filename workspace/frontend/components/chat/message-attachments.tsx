@@ -3,8 +3,6 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { Download, Eye, FileIcon, Folder } from 'lucide-react';
 import { toast } from 'sonner';
-import { isWebProject, projectDisplayName } from '@/lib/web-projects';
-import { isLivePreview } from '@/lib/live-previews';
 import { openArtifactPreview } from '@/lib/thread-artifacts';
 import { AuthenticatedImage } from '@/components/files/authenticated-image';
 import { Attachment, AttachmentContent, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from '@/components/ui/attachment';
@@ -20,7 +18,7 @@ export interface MessageAttachment {
 }
 
 function isPreviewable(contentType: string, filename: string): boolean {
-  if (isWebProject(contentType, filename) || isLivePreview(contentType, filename) || /\.docx$/i.test(filename)) return true;
+  if (/\.docx$/i.test(filename)) return true;
   if (contentType?.startsWith('image/')) return true;
   if (contentType === 'text/html' || /\.html?$/i.test(filename)) return true;
   if (contentType === 'text/markdown' || /\.mdx?$/i.test(filename)) return true;
@@ -112,7 +110,7 @@ export function MessageAttachments({ items, senderAgentName = null, source }: { 
       {files.length > 0 && (
         <AttachmentGroup>
           {files.map((file) => {
-            const name = projectDisplayName(file.filename, file.contentType);
+            const name = file.filename;
             const previewable = isPreviewable(file.contentType, file.filename);
             const download = source ? () => source.download(file) : () => void workspaceApi.downloadFile(file.fileId, file.filename)
               .catch(error => toast.error(error instanceof Error ? error.message : 'Download failed'));
@@ -121,7 +119,7 @@ export function MessageAttachments({ items, senderAgentName = null, source }: { 
                 <AttachmentTrigger aria-label={name} onClick={previewable ? () => openPreview(file.fileId) : download} />
                 <AttachmentMedia>
                   {previewable
-                    ? (isWebProject(file.contentType, file.filename) ? <Folder /> : <Eye />)
+                    ? <Eye />
                     : <FileIcon />}
                 </AttachmentMedia>
                 <AttachmentContent>
