@@ -389,9 +389,6 @@ class User(Base):
     # Profile picture: a user-set photo or the verified provider's default.
     # Uploaded images are downscaled client-side to a small data:image URL.
     avatar_url = Column(Text, nullable=True)
-    # Has this account dismissed the first-run welcome? Per-account (not
-    # per-device) so mobile onboarding shows exactly once across devices.
-    welcome_seen = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
     # Stamped the first time a verified identity token is seen (Google/Apple
     # sign-in, or an email/password account that confirmed its address).
     # Gates API-credit minting/grants — never cleared once set.
@@ -678,48 +675,6 @@ class FileRecord(Base):
 # ---------------------------------------------------------------------------
 # Push-notification device registration
 # ---------------------------------------------------------------------------
-
-class DeviceToken(Base):
-    """A mobile device's FCM registration token, scoped to a workspace.
-
-    Created by `POST /v1/devices/register` from the OpenAgents mobile apps.
-    Used by `services/push.py` to fan out notifications through Firebase
-    Cloud Messaging when relevant workspace events fire — iOS and Android
-    alike; `device_type` is descriptive, not a transport selector.
-
-    Tied to a workspace via `workspace_id` — the same auth model as every
-    other table here. We do not link to a specific human user because the
-    workspace token is the only identity the iOS client carries today.
-    """
-
-    __tablename__ = "device_tokens"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    fcm_token = Column(Text, nullable=False)
-    device_type = Column(Text, nullable=False)            # "ios" | future: "android" | "macos"
-    bundle_id = Column(Text, nullable=True)               # e.g. "com.openagents.go"
-    # Google email of the signed-in user on the device that registered.
-    # NULL for older clients without a user identity; populated by builds
-    # that started sending `userEmail` with /v1/devices/register. The push
-    # fan-out filters by this column when a @-mention resolves to a human
-    # collaborator so only that specific human's devices get woken up.
-    user_email = Column(Text, nullable=True)
-    # Notification switches as set on the device's Notifications screen —
-    # {approvals, mentions, agentErrors, taskCompletions, allMessages,
-    # quietHours}, all booleans. Mirrored server-side because a banner the
-    # OS draws while the app is dead can only be stopped by not sending it.
-    # NULL means "registered before this existed" and is treated as all-on.
-    prefs = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_seen_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "fcm_token", name="uq_device_token_workspace_fcm"),
-        Index("idx_device_tokens_workspace", "workspace_id"),
-        Index("idx_device_tokens_workspace_user", "workspace_id", "user_email"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Planning: To-dos & Timers
@@ -1151,27 +1106,6 @@ class Agent(Base):
     agent_name = Column(Text, primary_key=True)
     display_name = Column(Text, nullable=True)
     agent_type = Column(Text, nullable=True)         # "claude", "codex", "gemini", etc.
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class Feedback(Base):
-    """In-app user feedback — bug reports and feature requests.
-
-    Stored first (queryable, can't get lost), then best-effort forwarded by
-    email (FEEDBACK_EMAIL_TO). workspace_id is advisory context, not an access
-    grant, so it carries no FK; user_email is denormalized so feedback stays
-    readable if the account is later deleted.
-    """
-    __tablename__ = "feedback"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    user_email = Column(Text, nullable=True)
-    workspace_id = Column(Text, nullable=True)
-    kind = Column(Text, nullable=False)                 # bug | feature | other
-    message = Column(Text, nullable=False)
-    context = Column(JSONB, nullable=True)              # {url, userAgent, locale, ...}
-    status = Column(Text, nullable=False, default="new", server_default=text("'new'"))  # new | triaged | closed
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
 

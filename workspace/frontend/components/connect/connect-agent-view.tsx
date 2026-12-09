@@ -8,7 +8,6 @@ import { useT } from '@/lib/i18n';
 import { workspaceApi } from '@/lib/api';
 import { desktopHost } from '@/lib/desktop-host';
 import { OnboardingPairingPanel } from './onboarding-pairing-panel';
-import { SetupEmailButton } from './setup-email-button';
 import { OnboardingConnectionHero } from './onboarding-connection-hero';
 import { withWorkspaceAgentInfo } from '@/lib/node-agent-labels';
 import { toast } from 'sonner';
@@ -264,7 +263,6 @@ export function ConnectAgentView({
               ) : (
                 <Button className="self-start" onClick={handleGeneratePairingCode}>{t('onboarding.newPairingCode')}</Button>
               )}
-              <SetupEmailButton />
               {footer}
             </div>
           </>

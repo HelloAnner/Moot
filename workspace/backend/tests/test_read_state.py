@@ -16,7 +16,6 @@ from tests.test_people_messaging import (  # noqa: F401  (fixtures)
     _thread,
     _tok,
     people,
-    pushes,
     quiet_side_effects,
 )
 

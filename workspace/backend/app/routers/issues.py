@@ -414,9 +414,7 @@ def _signal_people(db, workspace, issue, actor, emails, kind, title, message):
             channel_name=issue_signal_channel(issue.id),
             title=title,
             message=message,
-            reason="mention",
             # Phones open `channel` as a thread; an issue id would not resolve.
-            push=False,
         )
     return sent
 

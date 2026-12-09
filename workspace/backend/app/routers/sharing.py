@@ -872,7 +872,7 @@ def _request_title(title: Optional[str], content: str) -> str:
 
 def _after_message_hooks(background_tasks: BackgroundTasks, workspace_id: str, result: Event) -> None:
     """The post-commit fan-out POST /v1/events performs for a posted message:
-    device push, poll-cache invalidation, live stream publish and watchers."""
+    poll-cache invalidation, live stream publish and watchers."""
     snapshot = {
         "id": result.id,
         "type": result.type,
@@ -882,8 +882,6 @@ def _after_message_hooks(background_tasks: BackgroundTasks, workspace_id: str, r
         "metadata": result.metadata,
         "timestamp": result.timestamp,
     }
-    from app.services.push import fanout_for_event
-    background_tasks.add_task(fanout_for_event, workspace_id, snapshot)
     try:
         import json as _json
 

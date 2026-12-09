@@ -106,14 +106,3 @@ class TestAliases:
         assert r.status_code == 200
         assert r.json()["data"] == {"nodeId": data["device_id"], "device_id": data["device_id"], "removed": True}
         assert client.get(f"/v1/nodes?network={workspace['id']}", headers=_bearer("adam", workspace)).json()["data"] == []
-
-    def test_push_device_registration_still_owned_by_devices_router(self, client, workspace):
-        # routers/devices.py owns the literal /v1/devices/register path; the
-        # alias router's /{node_id} must not shadow it.
-        r = client.delete("/v1/devices/register", headers=_bearer("adam", workspace))
-        assert r.status_code != 404 or "Device not found" not in r.text
-        # Validation belongs to the literal push-registration route, not the
-        # dynamic /devices/{id} connection route.
-        assert r.status_code == 422
-        created = client.post('/v1/devices/register', headers=_bearer('adam', workspace), json={})
-        assert created.status_code == 422

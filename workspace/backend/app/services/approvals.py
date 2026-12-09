@@ -36,7 +36,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import ApprovalPolicy, ApprovalRequest, KanbanTask, Workspace, WorkspaceMember, WorkspaceMembership, User
-from app.services.notify import REASON_APPROVAL, notify
+from app.services.notify import notify
 from openagents.core.onm_events import Event
 
 logger = logging.getLogger(__name__)
@@ -581,7 +581,7 @@ def create_request(
                 message=message,
                 priority="high",
                 channel_name=channel_name,
-                reason=REASON_APPROVAL,
+
                 recipient_email=recipient,
                 kind=kind_class(kind),
                 action_ref=a.id,

@@ -34,7 +34,7 @@ from app.models import (
     Workspace,
     WorkspaceCollaborator,
 )
-from app.services.notify import REASON_APPROVAL, REASON_TASK_COMPLETED, notify
+from app.services.notify import notify
 from openagents.core.onm_events import Event
 
 logger = logging.getLogger(__name__)
@@ -452,7 +452,7 @@ def _deliver_step(db, workspace, run: WorkflowRun, step: dict, prev_output: str,
             message=(f"{human}: " if human else "") + f"“{(run.snapshot or {}).get('name', 'Workflow')}” — {name}",
             priority="high",
             channel_name=run.channel_name,
-            reason=REASON_APPROVAL,
+
         )
         db.flush()
 
@@ -476,7 +476,7 @@ def _complete(db, workspace, run: WorkflowRun) -> None:
         title="Workflow complete",
         message=f"“{name or 'Workflow'}” finished.",
         channel_name=run.channel_name,
-        reason=REASON_TASK_COMPLETED,
+
     )
 
 
@@ -493,7 +493,7 @@ def _stall(db, workspace, run: WorkflowRun) -> None:
         message=f"“{(run.snapshot or {}).get('name', 'Workflow')}” hit its max iterations and paused for review.",
         priority="high",
         channel_name=run.channel_name,
-        reason=REASON_APPROVAL,
+
     )
     db.flush()
     _emit(db, workspace, run.channel_name,

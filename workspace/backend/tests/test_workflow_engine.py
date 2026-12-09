@@ -436,15 +436,6 @@ class TestHumanRevisionLoop:
     the channel while it runs — dropping that feedback deadlocked threads.
     """
 
-    @pytest.fixture(autouse=True)
-    def no_push_dispatch(self, monkeypatch):
-        # The post-commit push fan-out opens its own session on the shared
-        # test connection; a stray ROLLBACK from it can wipe an advance that
-        # is still uncommitted. Pushing is not what these tests exercise.
-        from app.services import notify as notify_mod
-
-        monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-
     def _review_workflow(self, client, workspace, steps, **extra):
         body = {"network": workspace["id"], "name": "WF", "steps": steps}
         body.update(extra)

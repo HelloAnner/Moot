@@ -663,10 +663,6 @@ export const messages = {
     waitingComputerHint: "Waiting for your computer to connect",
     nextAgentTitle: "Next: choose your agent",
     nextAgentBody: "Agent setup will open automatically once it connects.",
-    setupEmailCta: 'Email me the setup link',
-    setupEmailSending: 'Sending…',
-    setupEmailSent: 'Sent! It’ll be waiting in your inbox when you’re at your computer.',
-    setupEmailFailed: 'Couldn’t send the email — try again in a moment.',
     stepperChoose: 'Choose',
     stepperConnect: 'Connect a device',
     stepperStart: 'Add an agent',
@@ -1273,7 +1269,6 @@ export const messages = {
     tokenCopyFailed: 'Failed to copy token',
     switchWorkspace: 'Switch workspace',
     inviteMembers: 'Invite members',
-    sendFeedback: 'Send feedback',
     docs: 'User guide',
     tour: 'Feature tour',
     workspaceSettings: 'Workspace settings',
@@ -2474,18 +2469,6 @@ export const messages = {
   },
 
   // In-app feedback dialog
-  feedback: {
-    title: 'Send feedback',
-    body: 'Found a bug or have an idea? It goes straight to the team.',
-    kindFeature: 'Request a feature',
-    kindBug: 'Report an issue',
-    placeholderFeature: 'What would make OpenAgents better for you?',
-    placeholderBug: 'What went wrong? What did you expect to happen?',
-    messageLabel: 'Message',
-    contextNote: 'Your page and workspace are attached automatically.',
-    submit: 'Send',
-    thanks: 'Thank you — feedback sent!',
-  },
 
   // First-run welcome film on the connect page (components/connect/welcome-film.tsx).
   // Agent ids, product names, people's names, code and timestamps stay inline.

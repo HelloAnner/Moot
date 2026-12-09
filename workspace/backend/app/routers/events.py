@@ -499,11 +499,6 @@ def send_event(
 
     db.commit()
 
-    # Fan out push notifications for relevant events. Runs after the
-    # response is sent (FastAPI BackgroundTasks); never blocks event
-    # creation; failures are logged but never raised. The service opens
-    # its own short-lived DB session because `db` here is request-scoped.
-    from app.services.push import fanout_for_event
     event_snapshot = {
         "id": result.id,
         "type": result.type,
@@ -515,12 +510,16 @@ def send_event(
         "visibility": getattr(getattr(result, "visibility", None), "value", None)
         or str(getattr(result, "visibility", None) or body.visibility or "channel"),
     }
-    background_tasks.add_task(fanout_for_event, str(workspace.id), event_snapshot)
 
-    # Slack-like person notifications: a DM to a person, or an @mention of a
-    # person in a thread, files an inbox notification addressed to them (and
-    # pushes to their devices). Best-effort — never breaks event creation.
     if result.type == "workspace.message.posted":
+        from app.services.issue_notifications import notify_issue_completion
+        if result.source.startswith("openagents:"):
+            try:
+                if notify_issue_completion(db, str(workspace.id), event_snapshot):
+                    db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("events: issue notification failed")
         try:
             from app.services.people_notify import notify_people_for_event
             notify_people_for_event(db, workspace, event_snapshot)
@@ -764,8 +763,6 @@ def resolve_routing_choice(
         )
     except Exception:
         pass
-    from app.services.push import fanout_for_event
-    background_tasks.add_task(fanout_for_event, str(workspace.id), snapshot)
     return success_response(updated)
 
 

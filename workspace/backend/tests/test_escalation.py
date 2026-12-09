@@ -26,10 +26,6 @@ def configured_review_policy(db, workspace):
 
 @pytest.fixture(autouse=True)
 def no_background(monkeypatch):
-    import app.services.notify as notify_mod
-    import app.services.push as push_mod
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-    monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
 
 
     import app.services.watches as watches_mod

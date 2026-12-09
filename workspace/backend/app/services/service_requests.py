@@ -6,7 +6,7 @@ from openagents.core.onm_events import Event
 from openagents.core.onm_mods import PipelineContext
 from app.models import ApprovalRequest, WorkspaceMember, Channel
 from app.services import approvals
-from app.services.notify import notify, REASON_APPROVAL
+from app.services.notify import notify
 from app.services.people_notify import dm_session_id
 
 KIND = "service_request"
@@ -82,7 +82,7 @@ async def gate_requests(event, context):
             task.status = "need_input"
         notify(db, str(workspace.id), source="system:approval", title=request.action,
             message=f"Approval from {reviewer} is required before {member.display_name or member.agent_name} starts this request.",
-            priority="high", channel_name=channel, reason=REASON_APPROVAL,
+            priority="high", channel_name=channel,
             recipient_email=reviewer, kind="approval", action_ref=request.id)
         targets = [target for target in targets if target != member.agent_name]
     event.metadata["target_agents"] = targets or ["__no_response__"]

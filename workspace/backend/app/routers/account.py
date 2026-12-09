@@ -39,7 +39,6 @@ from app.firebase_auth import verify_identity_token
 from app.models import (
     ChannelHumanMember,
     EventRecord,
-    DeviceToken,
     User,
     Workspace,
     WorkspaceCollaborator,
@@ -165,14 +164,13 @@ MAX_AVATAR_URL_LENGTH = 200_000
 
 
 class ProfileUpdateRequest(BaseModel):
-    # Accept both the wire name ("welcomeSeen") and the field name.
+    # Accept both the wire name ("displayName") and the field name.
     model_config = ConfigDict(populate_by_name=True)
 
     display_name: Optional[str] = Field(default=None, max_length=120)
     # "" clears the avatar; None leaves it untouched.
     avatar_url: Optional[str] = None
     # First-run welcome dismissed on this account; None leaves it untouched.
-    welcome_seen: Optional[bool] = Field(default=None, alias="welcomeSeen")
 
 
 def _profile_row(user) -> dict:
@@ -180,7 +178,6 @@ def _profile_row(user) -> dict:
         "email": user.email,
         "displayName": user.display_name,
         "avatarUrl": user.avatar_url,
-        "welcomeSeen": bool(user.welcome_seen),
     }
 
 
@@ -229,8 +226,6 @@ def update_profile(
                 return json_response(ResponseCode.BAD_REQUEST, "Avatar image is too large")
             user.avatar_url = avatar
 
-    if body.welcome_seen is not None:
-        user.welcome_seen = body.welcome_seen
 
     db.commit()
     return success_response(_profile_row(user))
@@ -265,15 +260,11 @@ def delete_account(
         ChannelHumanMember.user_email == email_lower
     ).delete(synchronize_session=False)
 
-    devices_deleted = db.query(DeviceToken).filter(
-        DeviceToken.user_email == email_lower
-    ).delete(synchronize_session=False)
-
     db.commit()
 
     logger.info(
-        "account: deleted account for %s (collaborators=%s channel_members=%s devices=%s)",
-        email_lower, collaborators_deleted, channel_memberships_deleted, devices_deleted,
+        "account: deleted account for %s (collaborators=%s channel_members=%s)",
+        email_lower, collaborators_deleted, channel_memberships_deleted,
     )
 
     return success_response({
@@ -281,6 +272,5 @@ def delete_account(
         "deleted": {
             "collaborators": collaborators_deleted,
             "channel_memberships": channel_memberships_deleted,
-            "devices": devices_deleted,
         },
     })

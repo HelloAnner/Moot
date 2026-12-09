@@ -25,12 +25,6 @@ from sqlalchemy import select
 # Fixtures / helpers
 # ---------------------------------------------------------------------------
 
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-    import app.services.notify as notify_mod
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-
-
 def _claims(email, name=None):
     return {"provider": "firebase", "email": email, "firebase_uid": email,
             "apple_sub": None, "display_name": name or email.split("@")[0]}

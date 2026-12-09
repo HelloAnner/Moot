@@ -24,7 +24,7 @@ from app.services.routine_backoff import ROUTINE_STUCK_MS
 # Registers the commit hooks that invalidate cached permission results; it must
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
-from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, app_version, approvals, auth, briefs, devices, events, feedback, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, routines, search, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, approvals, auth, briefs, events, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, read_state, routines, search, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -117,26 +117,6 @@ def _run_maintenance():
             logger.info("Auto-archived %d stale thread(s)", len(archived))
 
         db.commit()
-    finally:
-        db.close()
-
-
-def _run_onboarding_reminders():
-    """Send due onboarding reminder emails (24h/72h after workspace creation).
-
-    Same dispatch shape as ``_run_maintenance``: synchronous DB work in its
-    own short-lived session, invoked via ``asyncio.to_thread`` on the
-    maintenance cadence. Fully self-contained — any failure is logged and
-    must never disturb the timer loop.
-    """
-    from app.database import SessionLocal
-    from app.services.onboarding_reminders import run_onboarding_reminders
-
-    db = SessionLocal()
-    try:
-        run_onboarding_reminders(db)
-    except Exception:
-        logger.exception("Onboarding reminders failed")
     finally:
         db.close()
 
@@ -549,12 +529,7 @@ app.add_middleware(NoTransformCompressionHeadersMiddleware)
 
 
 class UserAgentLogMiddleware:
-    """Log User-Agent on every POST so we can tell which client (iPhone
-    URLSession vs Mac vs Chrome) is calling each mutating endpoint.
-    GETs are excluded because /v1/events polling would drown the logs.
-    Temporary: paired with the validation logger to chase a missing
-    /v1/devices/register call from the iPhone.
-    """
+    """Log the client and status of mutating requests without logging invite tokens."""
 
     def __init__(self, app):
         self.app = app
@@ -651,7 +626,6 @@ async def _log_validation_errors(request: Request, exc: RequestValidationError):
 # Routers
 app.include_router(reactions.router)
 app.include_router(account.router)
-app.include_router(app_version.router)
 app.include_router(approvals.router)
 app.include_router(sharing.router)
 app.include_router(groups.router)
@@ -660,9 +634,7 @@ app.include_router(thread_access.router)
 app.include_router(agent_profile.router)
 app.include_router(briefs.router)
 app.include_router(auth.router)
-app.include_router(devices.router)
 app.include_router(events.router)
-app.include_router(feedback.router)
 app.include_router(fetch.router)
 app.include_router(files.router)
 app.include_router(personal_settings.router)

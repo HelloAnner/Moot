@@ -809,10 +809,10 @@ async def _handle_channel_leave(event: Event, ctx: PipelineContext) -> Optional[
 
 def _is_failure_report(event: Event) -> bool:
     """Whether an agent message reports a failed turn (status_kind or type)."""
-    from app.services.push import _FAILED_STATUS_KINDS, _structured_status_kind
+    from app.services.status_messages import FAILED_STATUS_KINDS, structured_status_kind
     payload = event.payload or {}
-    kind = _structured_status_kind({"payload": payload, "metadata": event.metadata})
-    return kind in _FAILED_STATUS_KINDS or payload.get("message_type") == "error"
+    kind = structured_status_kind({"payload": payload, "metadata": event.metadata})
+    return kind in FAILED_STATUS_KINDS or payload.get("message_type") == "error"
 
 
 def _extract_mentions(content: str, known_agents: List[str]) -> List[str]:
@@ -1921,19 +1921,17 @@ def _notify_task_transition(task, new_status: str, db, workspace) -> None:
     both reach the phone as well as the inbox. Need Input travels under
     `approval`: it is the state that literally blocks on a human.
     """
-    from app.services.notify import REASON_APPROVAL, REASON_TASK_COMPLETED, notify
+    from app.services.notify import notify
 
     if new_status == "need_input":
         title = "Task needs your input"
         message = f"“{task.title}” is blocked and needs your input."
         priority = "high"
-        reason = REASON_APPROVAL
     elif new_status == "done":
         title = "Task completed"
         who = task.assignee or "an agent"
         message = f"“{task.title}” was completed by {who}."
         priority = "normal"
-        reason = REASON_TASK_COMPLETED
     else:
         return
 
@@ -1945,7 +1943,6 @@ def _notify_task_transition(task, new_status: str, db, workspace) -> None:
         message=message,
         priority=priority,
         channel_name=task.channel_name,
-        reason=reason,
     )
 
 

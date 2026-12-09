@@ -655,10 +655,6 @@ export const messages: Messages = {
     waitingComputerHint: "正在等待你的电脑连接",
     nextAgentTitle: "下一步：选择智能体",
     nextAgentBody: "连接成功后将自动打开智能体设置。",
-    setupEmailCta: '把设置链接发到我的邮箱',
-    setupEmailSending: '发送中…',
-    setupEmailSent: '已发送！等你在电脑前时，它就在收件箱里。',
-    setupEmailFailed: '邮件发送失败——请稍后再试。',
     stepperChoose: '选择',
     stepperConnect: '连接设备',
     stepperStart: '添加智能体',
@@ -1258,7 +1254,6 @@ export const messages: Messages = {
     tokenCopyFailed: '复制令牌失败',
     switchWorkspace: '切换工作区',
     inviteMembers: '邀请成员',
-    sendFeedback: '意见反馈',
     docs: '使用文档',
     tour: '功能引导',
     workspaceSettings: '工作区设置',
@@ -2437,18 +2432,6 @@ export const messages: Messages = {
   // API 额度活动（官方部署；关闭时隐藏）
 
   // 应用内反馈弹窗
-  feedback: {
-    title: '意见反馈',
-    body: '发现了 Bug 或有新想法？直接告诉我们团队。',
-    kindFeature: '功能建议',
-    kindBug: '问题反馈',
-    placeholderFeature: '你希望 OpenAgents 增加或改进什么？',
-    placeholderBug: '出了什么问题？你期望的结果是什么？',
-    messageLabel: '内容',
-    contextNote: '页面和工作区信息会自动附上。',
-    submit: '发送',
-    thanks: '感谢反馈，已发送！',
-  },
 
   welcomeFilm: {
     controls: {

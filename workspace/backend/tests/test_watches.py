@@ -26,13 +26,11 @@ def _patch_service_db(monkeypatch):
 @pytest.fixture
 def quiet_background(monkeypatch):
     """Stub the other post-event hooks that need a real DATABASE_URL."""
-    import app.services.push as push
     import app.services.workflow as workflow
 
     def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(push, "fanout_for_event", noop)
     monkeypatch.setattr(workflow, "advance_workflow", noop)
 
 

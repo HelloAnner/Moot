@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import {
-  BookOpen, Check, EllipsisVertical, KeyRound, LayoutGrid, LogIn, LogOut, Monitor, Moon, Settings, Shield, Sun, User, UserPlus, MessageSquarePlus } from 'lucide-react';
+  BookOpen, Check, EllipsisVertical, KeyRound, LayoutGrid, LogIn, LogOut, Monitor, Moon, Settings, Shield, Sun, User, UserPlus } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import {
@@ -33,7 +33,6 @@ import { docsUrl } from '@/lib/docs-links';
 import { currentRouteSearch } from '@/lib/route-search';
 import { LanguageMenuSub } from './language-menu';
 import { HumanAvatar } from '@/components/chat/human-avatar';
-import { FeedbackDialog } from '@/components/feedback/feedback-dialog';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 
@@ -58,7 +57,6 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
   const { user, isOpenAgentsDomain, signIn, signOut } = useOpenAgentsAuth();
   const me = useMe(workspace?.slug || workspace?.workspaceId);
   const isAdmin = canAdminister(me);
-  const [showFeedback, setShowFeedback] = useState(false);
   const { theme, setTheme } = useTheme();
   const confirm = useConfirm();
   const router = useRouter();
@@ -240,13 +238,6 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
             </DropdownMenuItem>
           )}
 
-          {/* Feedback goes to POST /v1/feedback (stored + forwarded to the
-              team) — the cheapest possible path from an annoyed user to us. */}
-          <DropdownMenuItem onClick={() => setShowFeedback(true)}>
-            <MessageSquarePlus />
-            {t('userMenu.sendFeedback')}
-          </DropdownMenuItem>
-
           {/* The user guide, opened outside the app (the desktop app hands
               new windows to the system browser), and the guided tour again. */}
           <DropdownMenuItem asChild>
@@ -299,7 +290,6 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           <SidebarMenuItem>{menu}</SidebarMenuItem>
         </SidebarMenu>
       ) : menu}
-      {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
     </>
   );
 }

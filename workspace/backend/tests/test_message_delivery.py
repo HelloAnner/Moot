@@ -19,12 +19,13 @@ def message(workspace, **changes):
 def test_retry_returns_original_receipt_without_side_effects(client, workspace, db):
     body = message(workspace)
     headers = {'X-Workspace-Token': workspace['token']}
-    with patch('app.services.push.fanout_for_event') as push:
+    with patch('app.routers.events.cache.publish_event') as publish:
         first = client.post('/v1/events', json=body, headers=headers)
         second = client.post('/v1/events', json=body, headers=headers)
     assert first.status_code == second.status_code == 200
     assert first.json()['data'] == second.json()['data']
-    assert push.call_count == 1
+    event_channel = f"ws:{workspace['id']}:events"
+    assert sum(call.args[0] == event_channel for call in publish.call_args_list) == 1
     records = db.execute(select(EventRecord).where(EventRecord.id == first.json()['data']['id'])).scalars().all()
     assert len(records) == 1
 

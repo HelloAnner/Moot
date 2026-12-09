@@ -46,9 +46,7 @@ router = APIRouter(prefix="/v1/nodes", tags=["Nodes"])
 # Permission model v1.1: "node" is called a "device" in the product. Every
 # handler below is registered on BOTH prefixes (same function, no duplicated
 # logic) so /v1/devices/... is a strict alias of /v1/nodes/... and responses
-# carry `device_id` next to the legacy `nodeId`. main.py includes
-# `devices_router` AFTER routers/devices.py (push registration, which owns the
-# literal /v1/devices/register + /test-push paths) so those keep winning.
+# carry `device_id` next to the legacy `nodeId`.
 devices_router = APIRouter(prefix="/v1/devices", tags=["Devices"])
 
 
