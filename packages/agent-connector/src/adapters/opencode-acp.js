@@ -260,7 +260,6 @@ class OpenCodeAcpRunner {
     const secrets = a._knownSecrets();
     const env = this._env();
     const mcpServers = mcp ? [this._workspaceMcpServer(channel)] : [];
-    const browserEnabled = typeof a.getBrowserEnabled === 'function' ? await a.getBrowserEnabled() : false;
     const briefing = buildOpenCodeSystemPrompt({
       agentName: a.agentName,
       workspaceId: a.workspaceId,
@@ -270,7 +269,6 @@ class OpenCodeAcpRunner {
       mode: a._mode,
       model: wanted || null,
       disabledModules: a.disabledModules,
-      browserEnabled,
       workspaceMcp: mcp,
       ...a.pinnedPromptOpts(channel),
     });

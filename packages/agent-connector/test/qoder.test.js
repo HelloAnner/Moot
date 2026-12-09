@@ -327,7 +327,7 @@ describe('QoderAdapter — headless invocation', () => {
     const run = lastRun(a);
     assert.equal(JSON.parse(argAfter(run, '--settings')).general.enableAutoUpdate, false);
     const denied = argAfter(run, '--disallowed-tools').split(',');
-    for (const t of ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'WebFetch']) assert.ok(denied.includes(t), t);
+    for (const t of ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup']) assert.ok(denied.includes(t), t);
   });
 
   it('sends the workspace briefing', async () => {

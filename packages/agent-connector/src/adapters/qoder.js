@@ -448,7 +448,6 @@ class QoderAdapter extends BaseAdapter {
         '--endpoint', this.endpoint,
       ];
       if (this.disabledModules.has('files')) mcpArgs.push('--disable-files');
-      if (this.disabledModules.has('browser')) mcpArgs.push('--disable-browser');
       if (this.disabledModules.has('knowledge')) mcpArgs.push('--disable-knowledge');
 
       const resolved = this._resolveMcpServerCmd(mcpArgs);
@@ -815,7 +814,6 @@ class QoderAdapter extends BaseAdapter {
     await this.sendStatus(channel, 'thinking...');
 
     const auth = resolveQoderAuth(this.agentEnv, this.edition, this.workspaceModel);
-    const browserEnabled = await this.getBrowserEnabled();
 
     // The Claude builder is reused verbatim: Qoder takes the same
     // --append-system-prompt hook and names MCP tools the same way, so the
@@ -826,7 +824,6 @@ class QoderAdapter extends BaseAdapter {
       channelName: channel,
       mode: this._mode,
       model: this.modelLabel(),
-      browserEnabled,
       toolMode: 'mcp',
       ...this.pinnedPromptOpts(channel),
     });
@@ -859,7 +856,6 @@ class QoderAdapter extends BaseAdapter {
         planMode: this._mode === 'plan',
         // The native fetch can't render JS and bypasses the workspace browser,
         // as in the Claude adapter.
-        extraDisallowedTools: browserEnabled ? ['WebFetch'] : [],
       });
 
       let run;

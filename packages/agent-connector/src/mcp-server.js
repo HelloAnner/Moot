@@ -166,140 +166,18 @@ function buildToolDefs(disabledModules) {
     );
   }
 
-  // -- Browser module --
-  if (!disabledModules.has('browser')) {
-    tools.push(
-      {
-        name: 'workspace_fetch_url',
-        description:
-          'Read a web page as text WITHOUT opening a shared browser tab. Preferred way to read any URL: ' +
-          'tries a fast static fetch first, and automatically renders JavaScript-heavy pages (Notion, SPAs) ' +
-          'using BrowserFabric. Only open a shared browser tab (workspace_browser_open) when you ' +
-          'need to interact with the page (click/type/login) or the result says AUTH_REQUIRED.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'URL to fetch (http/https)' },
-            mode: {
-              type: 'string',
-              enum: ['auto', 'static', 'render'],
-              description: 'auto (default): static first, browser render if needed. static: never use a browser. render: force browser rendering.',
-            },
-            max_chars: { type: 'number', description: 'Max characters of content to return (default 20000)' },
-          },
-          required: ['url'],
-        },
+  tools.push({
+    name: 'workspace_fetch_url',
+    description: 'Read the text of a public web page over static HTTP.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Public URL (http/https)' },
+        max_chars: { type: 'number', description: 'Maximum characters to return (default 20000)' },
       },
-      {
-        name: 'workspace_browser_open',
-        description:
-          'Open a new saved shared browser tab. Reuse existing tabs first. Use context_name to reuse a saved browser context ' +
-          '(preserves cookies/login sessions). List contexts with workspace_browser_list_contexts.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'URL to open (default: about:blank)' },
-            context_name: { type: 'string', description: 'Name of a persistent browser context (e.g. "Hackernews"). Preserves login cookies across sessions.' },
-          },
-        },
-      },
-      {
-        name: 'workspace_browser_navigate',
-        description: 'Navigate a browser tab to a URL.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            url: { type: 'string', description: 'URL to navigate to' },
-          },
-          required: ['tab_id', 'url'],
-        },
-      },
-      {
-        name: 'workspace_browser_click',
-        description: 'Click an element in a browser tab by CSS selector.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            selector: { type: 'string', description: 'CSS selector of element to click' },
-          },
-          required: ['tab_id', 'selector'],
-        },
-      },
-      {
-        name: 'workspace_browser_type',
-        description: 'Type text into an element in a browser tab.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            selector: { type: 'string', description: 'CSS selector of input element' },
-            text: { type: 'string', description: 'Text to type' },
-          },
-          required: ['tab_id', 'selector', 'text'],
-        },
-      },
-      {
-        name: 'workspace_browser_upload',
-        description: 'Upload a file or image into a page\'s file input (no file dialog needed). Open the site\'s upload UI first (e.g. Medium "+" → Image) so the input exists. Give a local file path, or a workspace file_id. Max 5 files / 10 MiB. The site may upload immediately; check the page afterwards.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            path: { type: 'string', description: 'Path of a local file on this machine to upload' },
-            file_id: { type: 'string', description: 'ID of a workspace shared file to upload (alternative to path)' },
-            selector: { type: 'string', description: 'CSS selector of the file input (default input[type=file])' },
-            frame_selector: { type: 'string', description: 'Optional CSS selector of an iframe containing the input' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_screenshot',
-        description: 'Take a screenshot of a browser tab. Returns a base64 PNG image.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_snapshot',
-        description: 'Get the accessibility tree (DOM structure) of a browser tab as text.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_list_tabs',
-        description: 'List all open shared browser tabs.',
-        inputSchema: { type: 'object', properties: {} },
-      },
-      {
-        name: 'workspace_browser_close',
-        description: 'Close a shared browser tab only when the user requests it. Do not close after finishing a task; saved tabs are reusable.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID to close' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_list_contexts',
-        description: 'List available persistent browser contexts (saved login sessions).',
-        inputSchema: { type: 'object', properties: {} },
-      },
-    );
-  }
+      required: ['url'],
+    },
+  });
 
   // -- Tunnel module --
   if (!disabledModules.has('tunnel')) {
@@ -932,102 +810,6 @@ class McpServer {
           ? ' and posted to the channel'
           : '';
         return text(`Saved ${result.filename} (${result.content_type}, ${result.size} bytes, id: ${result.id})${posted}.`);
-      }
-
-      case 'workspace_browser_open': {
-        const opts = {
-          url: args.url || 'about:blank',
-          source: `openagents:${this.agentName}`,
-          channel: this.channelName,
-        };
-        // Resolve context_name to context_id
-        if (args.context_name) {
-          const ctxData = await this.ws.browserListContexts(this.workspaceId, this.token);
-          const contexts = (ctxData && ctxData.contexts) || [];
-          const match = contexts.find(
-            (c) => c.name.toLowerCase() === args.context_name.toLowerCase(),
-          );
-          if (match) {
-            opts.context_id = match.id;
-          } else {
-            const names = contexts.map((c) => c.name).join(', ') || '(none)';
-            return text(`Context "${args.context_name}" not found. Available: ${names}`);
-          }
-        }
-        const result = await this.ws.browserOpenTab(this.workspaceId, this.token, opts);
-        const tabId = result.tab_id || result.id || 'unknown';
-        const persistent = result.persistent ? ' (persistent)' : '';
-        return text(`Browser tab opened${persistent}: ${tabId} → ${args.url || 'about:blank'}`);
-      }
-
-      case 'workspace_browser_navigate': {
-        const result = await this.ws.browserNavigate(this.workspaceId, this.token, args.tab_id, args.url, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        const title = result.title || '';
-        return text(`Navigated to: ${args.url}${title ? ` (title: ${title})` : ''}`);
-      }
-
-      case 'workspace_browser_click': {
-        const result = await this.ws.browserClick(this.workspaceId, this.token, args.tab_id, args.selector, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(`Clicked: ${args.selector}${result.url ? ` (url now: ${result.url})` : ''}`);
-      }
-
-      case 'workspace_browser_type': {
-        await this.ws.browserType(this.workspaceId, this.token, args.tab_id, args.selector, args.text, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(`Typed into ${args.selector}: ${args.text.slice(0, 50)}${args.text.length > 50 ? '...' : ''}`);
-      }
-
-      case 'workspace_browser_upload': {
-        let file;
-        if (args.path) {
-          const fs = require('fs');
-          const pathMod = require('path');
-          file = { name: pathMod.basename(args.path), data_base64: fs.readFileSync(args.path).toString('base64') };
-        } else if (args.file_id) {
-          file = { file_id: args.file_id };
-        } else {
-          return text('Provide either path (local file) or file_id (workspace file).');
-        }
-        const r = await this.ws.browserUpload(this.workspaceId, this.token, args.tab_id, [file], {
-          selector: args.selector || 'input[type=file]', frame_selector: args.frame_selector,
-          source: `openagents:${this.agentName}`, channel: this.channelName,
-        });
-        return text(`Attached ${(r.files || []).join(', ') || 'file'} to ${args.selector || 'input[type=file]'} (${r.status || 'attached'}). Check the page to confirm the site accepted it.`);
-      }
-
-      case 'workspace_browser_screenshot': {
-        const buf = await this.ws.browserScreenshot(this.workspaceId, this.token, args.tab_id, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        const b64 = Buffer.isBuffer(buf) ? buf.toString('base64') : buf;
-        return image(b64, 'image/png');
-      }
-
-      case 'workspace_browser_snapshot': {
-        const snapshot = await this.ws.browserSnapshot(this.workspaceId, this.token, args.tab_id, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot));
-      }
-
-      case 'workspace_browser_list_tabs': {
-        const data = await this.ws.browserListTabs(this.workspaceId, this.token);
-        const tabs = data.tabs || data || [];
-        if (!tabs.length) return text('No browser tabs open.');
-        const lines = tabs.map((t) =>
-          `- ${t.id || t.tab_id}: ${t.label || t.title || 'untitled'}\n  URL: ${t.url || 'N/A'} | by ${t.created_by || 'unknown'}`
-        );
-        return text(lines.join('\n'));
-      }
-
-      case 'workspace_browser_close': {
-        await this.ws.browserCloseTab(this.workspaceId, this.token, args.tab_id);
-        return text(`Browser tab closed: ${args.tab_id}`);
-      }
-
-      case 'workspace_browser_list_contexts': {
-        const data = await this.ws.browserListContexts(this.workspaceId, this.token);
-        const contexts = (data && data.contexts) || [];
-        if (!contexts.length) return text('No persistent browser contexts.');
-        const lines = contexts.map((c) =>
-          `- ${c.name} (domain: ${c.domain || 'any'}, id: ${c.id})`
-        );
-        return text(lines.join('\n'));
       }
 
       // ── Tunnel ──

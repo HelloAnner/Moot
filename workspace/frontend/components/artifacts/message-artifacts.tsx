@@ -15,7 +15,7 @@ export function MessageArtifacts({ content, attachedIds }: { content: string; at
   const cards = [];
   const references = [...text.matchAll(/(?<!!)\[([^\]\n]+)\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)/g)].map(match => ({ href: match[2] || match[3], label: match[1] }));
   for (const match of references) {
-    const artifact = artifactFromLink(match.href, files, [], workspace?.slug || workspace?.workspaceId || '');
+    const artifact = artifactFromLink(match.href, files, workspace?.slug || workspace?.workspaceId || '');
     if (!artifact || artifact.kind !== 'file' || seen.has(`${artifact.kind}:${artifact.id}`)) continue;
     seen.add(`${artifact.kind}:${artifact.id}`);
     const file = files.find(item => item.id === artifact.id) || null;

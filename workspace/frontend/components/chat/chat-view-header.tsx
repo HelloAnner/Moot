@@ -39,7 +39,7 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
 }) {
   const t = useT();
   const { agents, activeSessionIds, stoppingSessionIds, stopAllAgents, setSessionOrchestration } = useWorkspace();
-  const { isMobile, openMobileList, splitBrowser, setSplitBrowser, showBrowserPreview, setShowBrowserPreview } = useLayout();
+  const { isMobile, openMobileList, showArtifactPreview, setShowArtifactPreview } = useLayout();
   const { isDM } = dm;
   const channel = !isDM && threadPrivacyApplies(sessionId) && session;
   const participants = session?.participants || [];
@@ -49,7 +49,7 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
   const leader = session?.master ? sessionAgents.find((a) => a.agentName === session.master) : null;
   const modelAgent = isDM ? null : leader || (sessionAgents.length === 1 ? sessionAgents[0] : null);
   const stopping = stoppingSessionIds.has(sessionId);
-  const previewOpen = splitBrowser && showBrowserPreview;
+  const previewOpen = showArtifactPreview;
 
   return (
     <DetailHeader
@@ -115,8 +115,7 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
           size="sm"
           pressed={previewOpen}
           onPressedChange={(open) => {
-            if (!splitBrowser) setSplitBrowser(true);
-            setShowBrowserPreview(open);
+            setShowArtifactPreview(open);
           }}
           aria-label={previewOpen ? t('artifactPanel.close') : t('artifactPanel.open')}
         >

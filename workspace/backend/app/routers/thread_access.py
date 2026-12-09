@@ -402,7 +402,7 @@ def _request_agent_sharing(channel, agent, body, db, x_workspace_token, authoriz
 
 
 class ArtifactReference(BaseModel):
-    kind: Literal["file", "knowledge", "browser"]
+    kind: Literal["file", "knowledge"]
     id: str
 
 
@@ -412,21 +412,18 @@ class ThreadArtifactPatch(BaseModel):
 
 
 def _readable_artifact(db, ctx, reference):
-    from app.models import FileRecord, KnowledgeEntry, BrowserTab
+    from app.models import FileRecord, KnowledgeEntry
     from app.services.access_model import can_read_file, can_read_knowledge
-    if not reference or reference.get("kind") not in ("file", "knowledge", "browser"):
+    if not reference or reference.get("kind") not in ("file", "knowledge"):
         return False
     kind = reference["kind"]
-    model = {"file": FileRecord, "knowledge": KnowledgeEntry, "browser": BrowserTab}[kind]
+    model = {"file": FileRecord, "knowledge": KnowledgeEntry}[kind]
     row = db.get(model, reference.get("id"))
     if row is None or str(row.workspace_id) != ctx.wid or row.status != "active":
         return False
     if kind == "file":
         return can_read_file(db, ctx.wid, ctx.viewer, row)
-    if kind == "knowledge":
-        return can_read_knowledge(db, ctx.wid, ctx.viewer, row)
-    # Browser tabs use workspace access, as their existing read/live-view routes do.
-    return True
+    return can_read_knowledge(db, ctx.wid, ctx.viewer, row)
 
 
 def _artifact_summary(db, ctx, channel):

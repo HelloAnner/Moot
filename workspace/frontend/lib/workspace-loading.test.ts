@@ -8,7 +8,7 @@ import { clearWorkspaceSnapshots } from './workspace-snapshot';
 
 const api = vi.hoisted(() => Object.fromEntries([
   'configure', 'getWorkspace', 'discover', 'listFiles', 'listTrash',
-  'listBrowserTabs', 'listBrowserContexts', 'listTodos', 'listTasks',
+  'listTodos', 'listTasks',
   'listWorkflows', 'listRoutines', 'listKnowledge', 'listNotifications',
   'listConversations', 'latestPerChannel', 'listApprovals',
 ].map((name) => [name, vi.fn()])));
@@ -87,8 +87,8 @@ afterEach(async () => {
 describe('workspace initial loading', () => {
   it('shows the workspace, agents and threads while optional requests and previews are still pending', async () => {
     essentials();
-    const tabs = deferred<{ tabs: unknown[] }>();
-    api.listBrowserTabs.mockReturnValue(tabs.promise);
+    const todos = deferred<{ todos: unknown[] }>();
+    api.listTodos.mockReturnValue(todos.promise);
     await render();
 
     expect(container.textContent).toBe('Workspace one');
@@ -96,16 +96,16 @@ describe('workspace initial loading', () => {
     expect(state?.agents[0].agentName).toBe('helper');
     expect(state?.sessions[0].sessionId).toBe('general');
     expect(api.latestPerChannel).toHaveBeenCalledOnce();
-    expect(state?.browserTabs).toEqual([]);
+    expect(state?.todos).toEqual([]);
 
-    await act(async () => tabs.resolve({ tabs: [{ id: 'tab-one', title: 'Browser' }] }));
-    expect(state?.browserTabs[0].id).toBe('tab-one');
+    await act(async () => todos.resolve({ todos: [{ id: 'todo-one' }] }));
+    expect(state?.todos[0].id).toBe('todo-one');
     expect(state?.loading).toBe(false);
   });
 
   it('keeps optional failures out of the workspace error state', async () => {
     essentials();
-    api.listBrowserTabs.mockRejectedValue(new Error('Browser unavailable'));
+    api.listTodos.mockRejectedValue(new Error('Todos unavailable'));
     api.latestPerChannel.mockRejectedValue(new Error('Previews unavailable'));
     await render();
     expect(container.textContent).toBe('Workspace one');
@@ -118,7 +118,7 @@ describe('workspace initial loading', () => {
     api.discover.mockReturnValue(discovery.promise);
     await render();
     expect(container.textContent).toBe('Loading');
-    expect(api.listBrowserTabs).not.toHaveBeenCalled();
+    expect(api.listTodos).not.toHaveBeenCalled();
     await act(async () => discovery.reject(new Error('Access denied')));
     expect(container.textContent).toBe('Access denied');
     essentials('Workspace two');
@@ -186,9 +186,7 @@ describe('workspace initial loading', () => {
 
   it('clears old optional data and ignores late responses after switching workspaces', async () => {
     essentials();
-    const oldTabs = deferred<{ tabs: unknown[] }>();
     const oldPreviews = deferred<unknown>();
-    api.listBrowserTabs.mockReturnValueOnce(oldTabs.promise);
     api.latestPerChannel.mockReturnValueOnce(oldPreviews.promise);
     api.listTodos.mockResolvedValueOnce({ todos: [{ id: 'old-todo' }] });
     await render();
@@ -198,11 +196,10 @@ describe('workspace initial loading', () => {
     await render('two');
     expect(state?.todos).toEqual([]);
     await act(async () => {
-      oldTabs.resolve({ tabs: [{ id: 'old-tab' }] });
       oldPreviews.resolve({ channels: { general: { source: 'openagents:old', payload: { content: 'Old preview' } } } });
     });
     expect(container.textContent).toBe('Workspace two');
-    expect(state?.browserTabs).toEqual([]);
+    expect(state?.todos).toEqual([]);
     expect(state?.lastMessageBySession).toEqual({});
     expect(localStorage.getItem('previews:one')).toBeNull();
   });

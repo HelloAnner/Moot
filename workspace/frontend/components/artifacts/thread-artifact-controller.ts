@@ -27,7 +27,7 @@ export function freshAgentPreview(files: WorkspaceFile[], sessionId: string, see
 
 /** Personal choices win; the owner's pin is only the first-visit default for documents. */
 export function useThreadArtifactPreview() {
-  const { workspace, currentSessionId, currentUser, loading, files, browserTabs } = useWorkspace();
+  const { workspace, currentSessionId, currentUser, loading, files } = useWorkspace();
   const { viewMode, openArtifact, hasSavedThreadView, applyThreadArtifactDefault } = useLayout();
   const manual = useRef(0);
   useEffect(() => {
@@ -38,7 +38,6 @@ export function useThreadArtifactPreview() {
     if (currentSessionId && !currentSessionId.startsWith('dm:')) {
       void workspaceApi.getThreadArtifact(currentSessionId).then(setting => {
         if (!active || manual.current !== revision) return;
-        // A pinned browser is ignored here: it never opens the overlay on arrival.
         if (setting.artifact) applyThreadArtifactDefault(setting.artifact);
         else if (setting.unavailable) applyThreadArtifactDefault(null, true);
       }).catch(() => {});
@@ -63,24 +62,23 @@ export function useThreadArtifactPreview() {
     if (pick) { ++manual.current; openArtifact({ kind: 'file', id: pick.id }); }
   }, [files, currentSessionId, loading, viewMode, openArtifact]);
 
-  // Agent browser activity is shown by the thread's compact live preview.
   // The large artifact panel opens only for pinned or explicitly selected items.
   useEffect(() => {
     const show = (event: Event) => {
       const artifact = (event as CustomEvent<ArtifactReference>).detail;
-      if (!artifact || !['file','knowledge','browser'].includes(artifact.kind) || !artifact.id) return;
+      if (!artifact || !['file','knowledge'].includes(artifact.kind) || !artifact.id) return;
       ++manual.current; openArtifact(artifact);
     };
     const click = (event: MouseEvent) => {
       if (viewMode !== 'threads' || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const anchor = (event.target as Element).closest?.('a[href]');
       if (!(anchor instanceof HTMLAnchorElement) || !anchor.closest('[data-thread-conversation], [data-artifact-preview]')) return;
-      const artifact = artifactFromLink(anchor.getAttribute('href') || '', files, browserTabs, workspace?.slug || workspace?.workspaceId || '');
+      const artifact = artifactFromLink(anchor.getAttribute('href') || '', files, workspace?.slug || workspace?.workspaceId || '');
       if (!artifact) return;
       event.preventDefault(); event.stopPropagation(); ++manual.current; openArtifact(artifact);
     };
     window.addEventListener(ARTIFACT_OPEN_EVENT, show);
     document.addEventListener('click', click, true);
     return () => { window.removeEventListener(ARTIFACT_OPEN_EVENT, show); document.removeEventListener('click', click, true); };
-  }, [viewMode, files, browserTabs, workspace?.slug, workspace?.workspaceId, openArtifact]);
+  }, [viewMode, files, workspace?.slug, workspace?.workspaceId, openArtifact]);
 }

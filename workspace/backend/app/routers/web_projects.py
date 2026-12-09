@@ -14,17 +14,16 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Channel, FileRecord, ProjectPreviewTicket, Workspace, WorkspaceMember
+from app.models import EventRecord, Channel, FileRecord, ProjectPreviewTicket, Workspace, WorkspaceMember
 from app.response import success_response
 from app.routers.sharing import _load
 from app.routers.network import _emit_event_blocking
 from openagents.core.onm_events import Event
 from app.routers.files import _owner_for, _viewer_for
-from app.routers.browser import _browser_conversation
 from app.services.access_model import Principal, allowed, can_read_file, can_view_channel, resource_for_file, workspace_human_roles
 from app.storage import get_file_store
 
@@ -55,6 +54,30 @@ class PublishProject(BaseModel):
 # sessionStorage throws and stops the page's script; generated pages use them
 # for scores and progress. Give such pages an in-memory stand-in for the view.
 STORAGE_SHIM = b'<script>(function(){function M(){var d=Object.create(null);return Object.create(Storage.prototype,{length:{get:function(){return Object.keys(d).length}},key:{value:function(i){var k=Object.keys(d);return i<k.length?k[i]:null}},getItem:{value:function(k){k=String(k);return k in d?d[k]:null}},setItem:{value:function(k,v){d[String(k)]=String(v)}},removeItem:{value:function(k){delete d[String(k)]}},clear:{value:function(){d=Object.create(null)}}})}["localStorage","sessionStorage"].forEach(function(n){try{window[n]}catch(e){try{Object.defineProperty(window,n,{value:M(),configurable:true})}catch(_){}}})})();</script>'
+
+
+def _resolve_project_dm(db, workspace_id, actor, channel):
+    """Resolve a project destination shared by two DM participants."""
+    # Connectors use dm:<counterpart>; the UI uses the sorted full pair.
+    addresses = channel[3:].split(",")
+    if len(addresses) == 1:
+        addresses.append(actor)
+    if len(addresses) != 2 or actor not in addresses or len(set(addresses)) != 2:
+        return None
+    counterpart = next(address for address in addresses if address != actor)
+    if not counterpart.startswith(("human:", "openagents:")) or not counterpart.split(":", 1)[1]:
+        return None
+    # A tab must refer to a real conversation in this workspace. Merely
+    # claiming another person's address cannot announce work in their DM.
+    exists = db.execute(select(EventRecord.id).where(
+        EventRecord.network_id == str(workspace_id),
+        EventRecord.type == "workspace.message.posted",
+        or_((EventRecord.source == actor) & (EventRecord.target == counterpart),
+            (EventRecord.source == counterpart) & (EventRecord.target == actor)),
+    ).limit(1)).first()
+    if not exists:
+        return None
+    return "dm:" + ",".join(sorted(addresses)), counterpart
 
 
 def with_storage_shim(html):
@@ -138,8 +161,8 @@ def target_channel(db, ctx, channel_name):
     """The thread a new artifact is published into, checked like a file upload."""
     if channel_name.startswith('dm:'):
         # A DM has no Channel row. Accept it when the caller is one of its two
-        # participants and the conversation exists, as the shared browser does.
-        conversation = _browser_conversation(db, ctx.wid, ctx.viewer.label, channel_name)
+        # participants and the conversation exists, in this workspace.
+        conversation = _resolve_project_dm(db, ctx.wid, ctx.viewer.label, channel_name)
         if not conversation:
             raise HTTPException(404, 'Thread not available.')
         return conversation[0]

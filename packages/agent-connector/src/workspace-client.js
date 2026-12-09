@@ -713,7 +713,7 @@ class WorkspaceClient {
    * Get the workspace's top-level metadata via GET /v1/workspaces/{id}.
    *
    * Returns the full data block from the backend — adapters care about
-   * `browserEnabled` today, but more keys may be surfaced over time. On
+   * The response includes workspace settings. On
    * error, returns null so callers can fall back to defaults rather than
    * crashing.
    */
@@ -961,94 +961,8 @@ class WorkspaceClient {
   // ── Browser methods ──
 
   /**
-   * Open a new browser tab via POST /v1/browser/tabs.
-   */
-  async browserOpenTab(workspaceId, token, { url = 'about:blank', source = 'human:user', context_id, channel } = {}) {
-    const body = { url, network: workspaceId, source, channel };
-    if (context_id) body.context_id = context_id;
-    const data = await this._post('/v1/browser/tabs', body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * List browser tabs via GET /v1/browser/tabs.
-   */
-  async browserListTabs(workspaceId, token) {
-    const params = new URLSearchParams({ network: workspaceId });
-    const data = await this._get(`/v1/browser/tabs?${params}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Navigate a browser tab via POST /v1/browser/tabs/{tabId}/navigate.
-   */
-  async browserNavigate(workspaceId, token, tabId, url, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/navigate`, { url, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Click an element via POST /v1/browser/tabs/{tabId}/click.
-   */
-  async browserClick(workspaceId, token, tabId, selector, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/click`, { selector, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Type text via POST /v1/browser/tabs/{tabId}/type.
-   */
-  async browserType(workspaceId, token, tabId, selector, text, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/type`, { selector, text, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Get screenshot via GET /v1/browser/tabs/{tabId}/screenshot.
-   * @returns {Buffer}
-   */
-  /**
-   * Attach files to a file input via POST /v1/browser/tabs/{tabId}/upload.
-   * @param {Array<{file_id?: string, name?: string, mime_type?: string, data_base64?: string}>} files
-   */
-  async browserUpload(workspaceId, token, tabId, files, { selector = 'input[type=file]', frame_selector, source, channel } = {}) {
-    const body = { selector, files, source, channel };
-    if (frame_selector) body.frame_selector = frame_selector;
-    const data = await this._post(`/v1/browser/tabs/${tabId}/upload`, body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  async browserScreenshot(workspaceId, token, tabId, { source, channel } = {}) {
-    const query = new URLSearchParams();
-    if (source) query.set('source', source);
-    if (channel) query.set('channel', channel);
-    return this._getRaw(`/v1/browser/tabs/${tabId}/screenshot?${query}`, this._wsHeaders(token), 30000);
-  }
-
-  /**
-   * Get accessibility snapshot via GET /v1/browser/tabs/{tabId}/snapshot.
-   * @returns {string}
-   */
-  async browserSnapshot(workspaceId, token, tabId, { source, channel } = {}) {
-    const query = new URLSearchParams();
-    if (source) query.set('source', source);
-    if (channel) query.set('channel', channel);
-    const buf = await this._getRaw(`/v1/browser/tabs/${tabId}/snapshot?${query}`, this._wsHeaders(token));
-    return buf.toString('utf-8');
-  }
-
-  /**
-   * Close a browser tab via DELETE /v1/browser/tabs/{tabId}.
-   */
-  async browserCloseTab(workspaceId, token, tabId) {
-    const data = await this._delete(`/v1/browser/tabs/${tabId}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
    * Server-side fetch chain via POST /v1/fetch — reads a page WITHOUT
-   * holding a shared browser tab. Static HTTP first; JS-heavy pages are
-   * rendered in an ephemeral browser session that is closed immediately.
+   * running a browser.
    */
   async fetchUrl(workspaceId, token, url, { mode = 'auto', maxChars, source } = {}) {
     const body = { url, network: workspaceId, mode };
@@ -1058,14 +972,7 @@ class WorkspaceClient {
     return data.data || data;
   }
 
-  /**
-   * List persistent browser contexts via GET /v1/browser/contexts.
-   */
-  async browserListContexts(workspaceId, token) {
-    const params = new URLSearchParams({ network: workspaceId });
-    const data = await this._get(`/v1/browser/contexts?${params}`, this._wsHeaders(token));
-    return data.data || data;
-  }
+
 
   // ── Todos & Timers ──
 

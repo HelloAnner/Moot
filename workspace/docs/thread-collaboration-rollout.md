@@ -11,14 +11,6 @@ Prepared October 15, 2026. Production has **not** been changed. Preview and prod
 - Proactive routing keeps the existing choice card for ambiguous requests. Missing role descriptions do not instruct the model to silently stop on a question or greeting addressed to the agents. Explicit human conversations, incidental attachments and test messages can still remain ordinary chat.
 - Legacy Yumi rows with provider `openagents` use the server-managed assistant runtime even if their stored category is `chat`. This avoids obsolete row credentials without modifying existing data. A minimal request using preview's server-managed configuration returned HTTP 200; the affected workspace has a legacy chat row.
 
-## Browser preview follow-up (October 16)
-
-The compact frontend preview is deployed, but DM browser association needs the backend patch in this branch. The previous handler looked up every conversation as a `Channel`, silently skipping connector DM addresses (`dm:<counterpart>`). It now accepts that address or the UI's full pair, verifies a prior direct exchange in the same workspace, saves the canonical pair, and posts the browser artifact directly to the counterpart. It never infers a thread from an agent's presence. Existing channel behavior is preserved.
-
-This patch is staged, not deployed. Include it in the compatible backend release; no migration or backfill is needed. The reported XE tab is already closed and has no association, so the patch does not restore that old live session. Validate a new explicit DM browser request after deployment. Closed sessions retain their new artifact message; live thumbnails only show while the associated tab is awake.
-
-Thread-only access remains staged at the user's latest request. Deploying the browser association fix does not require enabling any thread-access or collaboration flags.
-
 ## Completion-driven orchestration (October 16)
 
 Implemented on `codex/preview`, **not enabled on preview or production**. `COMPLETION_ROUTING_ENABLED` defaults to false; `COMPLETION_ROUTING_MAX_HANDOFFS` defaults to 6 (bounded 1–20). This feature is independent of thread-only access, which remains staged.
@@ -54,7 +46,3 @@ Disable `COMPLETION_ROUTING_ENABLED` to stop new contextual handoffs; keep the l
 ## Validation and remaining release checks
 
 Targeted backend checks cover thread isolation, editing permissions, spoofed settings events, same-millisecond saves, grants, revocation, routing, review deduplication and legacy Yumi dispatch. Frontend checks cover agent grouping, replies, resources, DOCX sanitization/conversion, authenticated downloads and local keyboard composition. Connector instruction application has a unit regression test. TypeScript checks pass.
-
-Two broader Yumi tests fail identically on the unmodified baseline: `TestYumiTools.test_pairing_redeem_nodes_and_commands` (device pairing now requires a signed-in member) and `TestManagerTools.test_add_agent_set_leader_read_post` (old leader-setting request is rejected). They are not caused by this patch; release QA should update those old fixtures separately. No interactive browser tests or Docker builds were run.
-
-The separate BrowserFabric branch `codex/shared-browser-keyboard` contains the live-view textarea/IME/paste fix, Unicode-safe CDP text insertion and corrected active-session capacity wording. Its backend must deploy before or alongside the viewer. It is staged, not deployed. The OpenAgents frontend can deploy independently: it adds focus on takeover, local screenshot IME support, fullscreen, a simpler new-tab dialog and readable capacity errors.

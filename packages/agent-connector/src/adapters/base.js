@@ -286,11 +286,6 @@ class BaseAdapter {
     // Channels being torn down by a stop. Adapters read it from their exit
     // handlers to tell a user stop from a crash.
     this._stoppingChannels = new Set();
-    // Cached workspace.browser_enabled. Populated lazily on first read so we
-    // don't pay an HTTP roundtrip per message — adapters that toggle the
-    // workspace flag must reconnect/restart to pick up the change (matches
-    // the Python adapter behavior in workspace_prompt.py).
-    this._browserEnabledCache = null;
     // ── Knowledge pinning (glossary) ──
     // Entry-id caches make the steady state a single GET per pinned entry;
     // reads happen on EVERY message, so they get a hard short deadline
@@ -2390,24 +2385,7 @@ class BaseAdapter {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * Return whether the workspace has the Browser Fabric viewer toggle on.
-   * Cached for the lifetime of the adapter — restart to pick up a flip.
-   * Falls back to false on error so the prompt builders don't accidentally
-   * inject the strong directive against an older backend that can't route
-   * to Browser Fabric.
-   */
-  async getBrowserEnabled() {
-    if (this._browserEnabledCache === null) {
-      try {
-        const meta = await this.client.getWorkspaceMetadata(this.workspaceId, this.token);
-        this._browserEnabledCache = !!(meta && meta.browserEnabled);
-      } catch (e) {
-        this._browserEnabledCache = false;
-      }
-    }
-    return this._browserEnabledCache;
-  }
+
 }
 
 module.exports = BaseAdapter;

@@ -49,8 +49,8 @@ export function ArtifactShareButton({ choices, selected }: { choices: ShareableA
   };
   // Its public link state is read ahead (the panel opening it, a hover on
   // Share), so the menu opens complete instead of on "Loading…".
-  const warm = () => { if (first && first.kind !== 'browser') prefetchPublicShare(first.kind, first.id); };
-  useEffect(() => { if (opened && opened.kind !== 'browser') prefetchPublicShare(opened.kind, opened.id); }, [opened?.kind, opened?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const warm = () => { if (first) prefetchPublicShare(first.kind, first.id); };
+  useEffect(() => { if (opened) prefetchPublicShare(opened.kind, opened.id); }, [opened?.kind, opened?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = options.find(o => key(o.ref) === pick) || null;
   const file = current?.ref.kind === 'file' ? files.find(f => f.id === current.ref.id) : undefined;

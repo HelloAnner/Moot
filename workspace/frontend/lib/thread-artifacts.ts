@@ -1,8 +1,8 @@
 import { WEB_PROJECT_TYPE } from './web-projects';
 import { LIVE_PREVIEW_TYPE } from './live-previews';
 import { shareOrigin } from './share-origin';
-import type { BrowserTab, WorkspaceFile } from './types';
-export type ArtifactReference = { kind: 'file' | 'knowledge' | 'browser'; id: string };
+import type { WorkspaceFile } from './types';
+export type ArtifactReference = { kind: 'file' | 'knowledge'; id: string };
 export type ThreadArtifactSetting = { artifact: ArtifactReference | null; unavailable: boolean; can_pin: boolean };
 export const sameArtifact = (a: ArtifactReference | null, b: ArtifactReference | null) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 export const ARTIFACT_OPEN_EVENT = 'workspace:open-artifact';
@@ -18,7 +18,7 @@ export function isDocumentFile(file: Pick<WorkspaceFile,'filename'|'contentType'
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isFileReference = (id: string, files: WorkspaceFile[]) => FILE_ID.test(id) || files.some(file => file.id === id);
 /** Resolve workspace resource links; the preview fetch enforces access. */
-export function artifactFromLink(href: string, files: WorkspaceFile[], _tabs: BrowserTab[], workspace: string): ArtifactReference | null {
+export function artifactFromLink(href: string, files: WorkspaceFile[], workspace: string): ArtifactReference | null {
   try {
     const url = new URL(href, window.location.href);
     // In the desktop app, links to the web workspace point at this same workspace.

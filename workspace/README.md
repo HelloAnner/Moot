@@ -51,10 +51,6 @@ Build the self-hosted stack from this repository with
 `docker compose -f docker-compose.prod.yml build`. Configure its database and
 account settings below before starting the app.
 
-Optional integrations are enabled by environment variables, e.g. set
-`BROWSERFABRIC_API_KEY` to use the BrowserFabric cloud browser (otherwise a
-local Playwright browser is used).
-
 In workspace token mode, the self-hosted frontend's `/` shows a workspace token form: paste a
 workspace token (or open `/?token=<TOKEN>`) and it opens that workspace and
 remembers it in an `oa_workspace` cookie. If the workspace later rejects the

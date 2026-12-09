@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 RIGHTS = ("read", "act", "share")
 DEFAULT_RIGHTS = ["read", "act"]
-RESOURCE_KINDS = ("service", "channel", "agent", "file", "knowledge", "browser_context")
+RESOURCE_KINDS = ("service", "channel", "agent", "file", "knowledge")
 GRANTEE_KINDS = ("human", "agent", "group")
 PRINCIPAL_KINDS = ("human", "agent")
 BUILTIN_GROUPS = (("everyone", "Everyone"), ("guest", "Guests"))
@@ -618,8 +618,6 @@ def load_resource(db: Session, workspace_id: str, kind: str, resource_id: str) -
         k = db.execute(select(KnowledgeEntry).where(KnowledgeEntry.workspace_id == wid,
                                                     KnowledgeEntry.id == resource_id)).scalar_one_or_none()
         return resource_for_knowledge(k) if k else None
-    if kind == "browser_context":
-        return Resource("browser_context", resource_id, None, "public")
     return None
 
 

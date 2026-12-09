@@ -25,7 +25,7 @@ from app.services.routine_backoff import ROUTINE_STUCK_MS
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
 from app.routers import public_profiles
-from app.routers import imported_sessions, live_previews, personal_settings, hub, mcp, oauth, public_shares, web_projects, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, browser, devices, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, registry, routines, search, shares, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.routers import imported_sessions, live_previews, personal_settings, hub, mcp, oauth, public_shares, web_projects, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, devices, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, network, nodes, notifications, onboarding, read_state, registry, routines, search, shares, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -790,7 +790,7 @@ async def network_manifest():
             "methods": ["token"],
         },
         "capabilities": ["channels", "files", "events", "presence"],
-        "mods": ["messaging", "file_storage", "browser"],
+        "mods": ["messaging", "file_storage"],
     }
 
 

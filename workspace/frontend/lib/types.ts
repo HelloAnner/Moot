@@ -8,7 +8,6 @@ export interface Workspace {
   creatorEmail: string | null;
   requireLogin: boolean;
   settings: Record<string, unknown>;
-  browserfabricApiKey: string | null;
   status: string;
   createdAt: string | null;
   lastActivityAt: string | null;
@@ -475,71 +474,6 @@ export interface KnowledgeEntry {
   visibility: ArtifactVisibility | null;
   effectiveVisibility: ArtifactVisibility | null;
   canManage: boolean;
-}
-
-/**
- * The two kinds of shared-browser tab. A *permanent* tab is backed by a saved
- * BrowserFabric context: its login state survives, it stays in the tab strip
- * while its session sleeps, and it counts against the persistent quota. A
- * *temporary* tab is a plain session: it counts against the (smaller)
- * temporary quota and is closed by the backend after a period of inactivity.
- */
-export type BrowserTabKind = 'permanent' | 'temporary';
-
-/** What an agent last did in a tab — a short-lived signal (seconds), not history. */
-export interface BrowserTabActivity {
-  action: string;
-  actor: string;
-  at: string;
-  /** Thread or DM the action was explicitly made for, verified by the backend.
-   * Absent for unattributed (legacy) calls, which never open a preview on their own. */
-  channel?: string | null;
-}
-
-export interface BrowserTab {
-  artifactChannels?: string[];
-  id: string;
-  url: string;
-  title: string | null;
-  status: string;
-  createdBy: string;
-  sharedWith: string[];
-  liveUrl: string | null;
-  sessionId: string | null;
-  contextId: string | null;
-  contextName: string | null;
-  kind: BrowserTabKind;
-  activity: BrowserTabActivity | null;
-  createdAt: string | null;
-  lastActiveAt: string | null;
-  /** BrowserFabric has put this tab to sleep (idle); it wakes on the next action. */
-  asleep?: boolean;
-  connectionStatus?: 'alive' | 'dead' | 'unknown';
-}
-
-/** Live-tab quota, as enforced by BrowserFabric for the workspace's key. */
-export interface BrowserTabLimits {
-  /** The one real limit: tabs currently AWAKE vs the per-key cap. */
-  concurrent: { used: number; max: number };
-  /** Idle tabs sleep (permanent) or close (temporary) after this many minutes. */
-  idleMinutes: number;
-  /** @deprecated per-kind counts; `max` equals the concurrent cap. */
-  permanent: { used: number; max: number };
-  /** @deprecated per-kind counts; `max` equals the concurrent cap. */
-  temporary: { used: number; max: number };
-  /** @deprecated same value as idleMinutes. */
-  temporaryIdleMinutes: number;
-}
-
-export interface BrowserPersistentContext {
-  id: string;
-  name: string;
-  domain: string | null;
-  status: string;
-  createdBy: string;
-  sharedWith: string[];
-  createdAt: string | null;
-  lastUsedAt: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1324,7 +1258,7 @@ export interface GroupDeleteImpact {
   members: number;
 }
 
-export type ResourceKind = 'service' | 'channel' | 'agent' | 'file' | 'knowledge' | 'browser_context';
+export type ResourceKind = 'service' | 'channel' | 'agent' | 'file' | 'knowledge';
 export type GrantRight = 'read' | 'act' | 'share';
 
 /** GET/POST/DELETE /v1/files/{id}/public-link — an "anyone with the link"

@@ -27,7 +27,7 @@ import { LiveStreamContext } from '@/lib/live-stream-context';
 import { forgetWorkspaceSnapshot, readWorkspaceSnapshot, snapshotKey, writeWorkspaceSnapshot, type WorkspaceSnapshot } from './workspace-snapshot';
 import { groupSignals, withoutLocallyRead, type UnreadSignals } from './signals';
 import type { PendingUpload } from '@/hooks/use-upload-queue';
-import type { ApprovalRequest, BrowserPersistentContext, BrowserTab, BrowserTabLimits, DMConversation, KanbanTask, Workflow, WorkflowStep, KnowledgeEntry, NotificationItem, OnlineUser, RoutineDraft, RoutineItem, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
+import type { ApprovalRequest, DMConversation, KanbanTask, Workflow, WorkflowStep, KnowledgeEntry, NotificationItem, OnlineUser, RoutineDraft, RoutineItem, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
 
 /** Background polls refetch lists that rarely change. A new-but-equal array
  *  re-renders every consumer of this (unmemoized) context, hidden views
@@ -233,28 +233,6 @@ interface WorkspaceContextValue {
   /** Destroy entries — bytes included. Not undoable. */
   purgeTrash: (trashIds: string[]) => Promise<void>;
   emptyTrash: () => Promise<void>;
-  browserTabs: BrowserTab[];
-  /** Per-kind quota from the last tab listing; null until the first load. */
-  browserTabLimits: BrowserTabLimits | null;
-  selectedBrowserTabId: string | null;
-  setSelectedBrowserTabId: (id: string | null) => void;
-  /**
-   * A permanent tab picked while asleep (no live session). The browser view
-   * shows its wake-up state; cleared as soon as a live tab is selected.
-   */
-  selectedBrowserContextId: string | null;
-  setSelectedBrowserContextId: (id: string | null) => void;
-  refreshBrowserTabs: () => Promise<void>;
-  openBrowserTab: (url?: string, opts?: { persistent?: boolean; name?: string }) => Promise<BrowserTab>;
-  closeBrowserTab: (tabId: string) => Promise<void>;
-  navigateBrowserTab: (tabId: string, url: string) => Promise<BrowserTab>;
-  reconnectBrowserTab: (tabId: string) => Promise<BrowserTab>;
-  browserContexts: BrowserPersistentContext[];
-  refreshBrowserContexts: () => Promise<void>;
-  persistBrowserTab: (tabId: string, name: string) => Promise<BrowserPersistentContext>;
-  unpersistBrowserTab: (tabId: string) => Promise<void>;
-  deleteBrowserContext: (contextId: string) => Promise<void>;
-  openBrowserTabWithContext: (contextId: string, url?: string) => Promise<BrowserTab>;
   dmConversations: DMConversation[];
   refreshDMConversations: () => Promise<void>;
   todos: TodoItem[];
@@ -543,11 +521,6 @@ export function WorkspaceProvider({
     if (resource?.view === 'files') setSelectedFileId(resource.id);
   }, []);
   const [currentFilePath, setCurrentFilePath] = useState('');
-  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
-  const [browserTabLimits, setBrowserTabLimits] = useState<BrowserTabLimits | null>(null);
-  const [selectedBrowserTabId, setSelectedBrowserTabId] = useState<string | null>(null);
-  const [selectedBrowserContextId, setSelectedBrowserContextId] = useState<string | null>(null);
-  const [browserContexts, setBrowserContexts] = useState<BrowserPersistentContext[]>([]);
   const [dmConversations, setDMConversations] = useState<DMConversation[]>([]);
   const receiveDMConversations = useCallback((conversations: DMConversation[]) => {
     adoptRemoteReads(conversations.map((c) => [`dm:${c.agents[0]},${c.agents[1]}`, c.readAt] as const));
@@ -569,35 +542,6 @@ export function WorkspaceProvider({
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
   const [pendingApprovalsByAgent, setPendingApprovalsByAgent] = useState<Record<string, number>>({});
   const [manuallyRenamedSessions, setManuallyRenamedSessions] = useState<Set<string>>(new Set());
-
-  // Auto-select browser tabs for split browser view:
-  // - On first load: select the most recently created agent tab (if any)
-  // - On subsequent polls: select any newly appearing tab
-  const prevTabIdsRef = useRef<Set<string>>(new Set());
-  const initialSelectDoneRef = useRef(false);
-  useEffect(() => {
-    if (browserTabs.length === 0) return;
-    const currentIds = new Set(browserTabs.map(t => t.id));
-    const prevIds = prevTabIdsRef.current;
-
-    if (!initialSelectDoneRef.current) {
-      // First load — pick the most recent agent-opened tab if nothing is selected
-      initialSelectDoneRef.current = true;
-      if (!selectedBrowserTabId) {
-        const agentTabs = browserTabs.filter(t => t.createdBy?.startsWith('openagents:'));
-        if (agentTabs.length > 0) {
-          setSelectedBrowserTabId(agentTabs[agentTabs.length - 1].id);
-        }
-      }
-    } else {
-      // Subsequent polls — auto-select any newly appearing tab
-      const newTabs = browserTabs.filter(t => !prevIds.has(t.id));
-      if (newTabs.length > 0) {
-        setSelectedBrowserTabId(newTabs[newTabs.length - 1].id);
-      }
-    }
-    prevTabIdsRef.current = currentIds;
-  }, [browserTabs]);
 
   // Notification sound — client-side preference stored in localStorage
   const [notificationSound, _setNotificationSound] = useState(true);
@@ -1521,82 +1465,6 @@ export function WorkspaceProvider({
     return map;
   }, [pendingFolderOps]);
 
-  const refreshBrowserTabs = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserTabs();
-      setBrowserTabs(result.tabs);
-      if (result.limits) setBrowserTabLimits(result.limits);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const openBrowserTab = useCallback(async (url = 'about:blank', opts: { persistent?: boolean; name?: string } = {}) => {
-    const tab = await workspaceApi.openBrowserTab(url, opts);
-    await refreshBrowserTabs();
-    if (opts.persistent) {
-      try { setBrowserContexts((await workspaceApi.listBrowserContexts()).contexts); } catch { /* the next poll catches up */ }
-    }
-    return tab;
-  }, [refreshBrowserTabs]);
-
-  const closeBrowserTab = useCallback(async (tabId: string) => {
-    await workspaceApi.closeBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.filter((t) => t.id !== tabId));
-    if (selectedBrowserTabId === tabId) setSelectedBrowserTabId(null);
-  }, [selectedBrowserTabId]);
-
-  const navigateBrowserTab = useCallback(async (tabId: string, url: string) => {
-    const tab = await workspaceApi.navigateBrowserTab(tabId, url);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const reconnectBrowserTab = useCallback(async (tabId: string) => {
-    const tab = await workspaceApi.reconnectBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const refreshBrowserContexts = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserContexts();
-      setBrowserContexts(result.contexts);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const persistBrowserTab = useCallback(async (tabId: string, name: string) => {
-    const result = await workspaceApi.persistBrowserTab(tabId, name);
-    // Update the tab in state with the new context_id
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? result.tab : t)));
-    // Add the new context to state
-    setBrowserContexts((prev) => [result.context, ...prev]);
-    return result.context;
-  }, []);
-
-  const unpersistBrowserTab = useCallback(async (tabId: string) => {
-    const updatedTab = await workspaceApi.unpersistBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? updatedTab : t)));
-    // Refresh contexts to remove the deleted one
-    await refreshBrowserContexts();
-  }, [refreshBrowserContexts]);
-
-  const deleteBrowserContext = useCallback(async (contextId: string) => {
-    await workspaceApi.deleteBrowserContext(contextId);
-    setBrowserContexts((prev) => prev.filter((c) => c.id !== contextId));
-    // Clear context_id from any tabs that referenced it
-    setBrowserTabs((prev) => prev.map((t) => (t.contextId === contextId ? { ...t, contextId: null } : t)));
-  }, []);
-
-  const openBrowserTabWithContext = useCallback(async (contextId: string, url = 'about:blank') => {
-    const tab = await workspaceApi.openBrowserTab(url, { contextId });
-    await refreshBrowserTabs();
-    setSelectedBrowserTabId(tab.id);
-    return tab;
-  }, [refreshBrowserTabs]);
-
   const refreshDMConversations = useCallback(async () => {
     try {
       const convos = await workspaceApi.listConversations(undefined, lastReadRef.current);
@@ -1628,11 +1496,6 @@ export function WorkspaceProvider({
       setFiles([]);
       setFileStorage(null);
       setTrashEntries([]);
-      setBrowserTabs([]);
-      setSelectedBrowserTabId(null);
-      prevTabIdsRef.current = new Set();
-      initialSelectDoneRef.current = false;
-      setBrowserContexts([]);
       setTodos([]);
       setTasks([]);
       setWorkflows([]);
@@ -2002,8 +1865,6 @@ export function WorkspaceProvider({
     notifications: refreshNotifications,
     approvals: refreshApprovals,
     files: refreshFiles,
-    browser_tabs: refreshBrowserTabs,
-    browser_contexts: refreshBrowserContexts,
   };
   useEffect(() => {
     if (!liveStream) return;
@@ -2359,23 +2220,6 @@ export function WorkspaceProvider({
         restoreFromTrash,
         purgeTrash,
         emptyTrash,
-        browserTabs,
-        browserTabLimits,
-        selectedBrowserContextId,
-        setSelectedBrowserContextId,
-        selectedBrowserTabId,
-        setSelectedBrowserTabId,
-        refreshBrowserTabs,
-        openBrowserTab,
-        closeBrowserTab,
-        navigateBrowserTab,
-        reconnectBrowserTab,
-        browserContexts,
-        refreshBrowserContexts,
-        persistBrowserTab,
-        unpersistBrowserTab,
-        deleteBrowserContext,
-        openBrowserTabWithContext,
         dmConversations,
         refreshDMConversations,
         todos,

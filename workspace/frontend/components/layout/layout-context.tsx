@@ -12,7 +12,7 @@ import {
   useTransition
 } from 'react';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useThreadViewState, type BrowserView } from './use-thread-view-state';
+import { useThreadViewState } from './use-thread-view-state';
 import type { ArtifactReference } from '@/lib/thread-artifacts';
 import { requestedResource, requestedView, withoutRequestedView } from '@/lib/resource-link';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -130,12 +130,6 @@ export interface EditAgentRequest {
 }
 
 interface LayoutState {
-  selectedBrowser: ArtifactReference | null;
-  browserView: BrowserView | null;
-  browserWatchOnly: boolean;
-  /** `browser: null` clears the selection; `watchOnly` marks a preview that
-   * opened on its own and stays bound to the thread's activity. */
-  setBrowserView: (view: BrowserView, browser?: ArtifactReference | null, watchOnly?: boolean) => void;
   hasSavedThreadView: boolean;
   applyThreadArtifactDefault: (artifact: ArtifactReference | null, unavailable?: boolean) => void;
   conversationWidth: number;
@@ -192,12 +186,9 @@ interface LayoutState {
   isRailExpanded: boolean;
   toggleRail: () => void;
   setRailExpanded: (expanded: boolean) => void;
-  /** Show an artifact side-by-side with chat */
-  splitBrowser: boolean;
-  setSplitBrowser: (v: boolean) => void;
   /** Whether the artifact preview panel is currently showing */
-  showBrowserPreview: boolean;
-  setShowBrowserPreview: (v: boolean) => void;
+  showArtifactPreview: boolean;
+  setShowArtifactPreview: (v: boolean) => void;
   /** Whether the New Thread dialog (agent picker) is open */
   newThreadOpen: boolean;
   setNewThreadOpen: (v: boolean) => void;
@@ -231,10 +222,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   const { workspace, currentUser, currentSessionId } = useWorkspace();
   const threadView = useThreadViewState(workspace?.workspaceId || '', currentUser.id, currentSessionId || '');
-  const { selectedArtifact, selectedBrowser, browserView, browserWatchOnly, previewOpen: showBrowserPreview, conversationWidth } = threadView.state;
+  const { selectedArtifact, previewOpen: showArtifactPreview, conversationWidth } = threadView.state;
   const setSelectedArtifact = useCallback((artifact: ArtifactReference | null) => threadView.update({ selectedArtifact: artifact }), [threadView.update]);
-  const setShowBrowserPreview = useCallback((open: boolean) => threadView.update({ previewOpen: open }), [threadView.update]);
-  const setBrowserView = useCallback((view: BrowserView, browser?: ArtifactReference | null, watchOnly = false) => threadView.update({ browserView: view, browserWatchOnly: watchOnly, ...(view === 'closed' || browser === null ? { selectedBrowser: null } : browser ? { selectedBrowser: browser } : {}) }), [threadView.update]);
+  const setShowArtifactPreview = useCallback((open: boolean) => threadView.update({ previewOpen: open }), [threadView.update]);
   const setConversationWidth = useCallback((width: number) => threadView.update({ conversationWidth: width }), [threadView.update]);
   const [threadFilter, setThreadFilter] = useState<'all' | 'channels' | 'starred' | 'archived' | 'dms'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('threads');
@@ -261,12 +251,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (requestedResource(window.location.href)?.id || /\/threads\//.test(window.location.pathname) || new URLSearchParams(window.location.search).has('thread')) setMobilePane('detail');
   }, []);
-  const splitBrowser = true;
-  const handleSetSplitBrowser = (v: boolean) => { if (!v) setShowBrowserPreview(false); };
   const [isRailExpanded, setIsRailExpanded] = useState(false);
   const openArtifact = useCallback((artifact: ArtifactReference) => {
-    if (artifact.kind === 'browser') threadView.update({ selectedBrowser: artifact, browserView: 'compact', browserWatchOnly: false });
-    else threadView.update({ selectedArtifact: artifact, previewOpen: true });
+    threadView.update({ selectedArtifact: artifact, previewOpen: true });
     setMobilePane('detail');
   }, [threadView.update]);
   const [newThreadOpen, setNewThreadOpen] = useState(false);
@@ -423,15 +410,12 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       isRailExpanded,
       toggleRail,
       setRailExpanded,
-      splitBrowser,
-      setSplitBrowser: handleSetSplitBrowser,
       selectedArtifact, setSelectedArtifact, openArtifact,
-      selectedBrowser, browserView, browserWatchOnly, setBrowserView,
       hasSavedThreadView: threadView.hasSavedView,
       applyThreadArtifactDefault: threadView.applyDefault,
       conversationWidth, setConversationWidth,
-      showBrowserPreview,
-      setShowBrowserPreview,
+      showArtifactPreview,
+      setShowArtifactPreview,
       newThreadOpen,
       setNewThreadOpen,
       openNewThread,

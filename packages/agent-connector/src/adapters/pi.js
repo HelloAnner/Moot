@@ -1462,8 +1462,6 @@ class PiAdapter extends BaseAdapter {
 
     await this.sendStatus(channel, 'thinking...');
 
-    let browserEnabled = false;
-    try { browserEnabled = await this.getBrowserEnabled(); } catch {}
     const systemPrompt = '\n' + buildPiSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
@@ -1473,7 +1471,6 @@ class PiAdapter extends BaseAdapter {
       mode: this._mode,
       model: this.modelLabel(),
       disabledModules: this.disabledModules,
-      browserEnabled,
     });
 
     // Stopped while this turn was being prepared: start nothing (no tokens).

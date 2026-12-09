@@ -28,7 +28,7 @@ vi.mock('@/hooks/use-composing-signal', () => ({
   useComposingSignal: () => ({ notifyFocus: () => {}, notifyBlur: () => {}, notifyTyping: () => {} }),
 }));
 vi.mock('@/components/layout/layout-context', () => ({
-  useLayout: () => ({ openView: h.openView, isMobile: false, viewMode: 'threads', splitBrowser: false, showBrowserPreview: false }),
+  useLayout: () => ({ openView: h.openView, isMobile: false, viewMode: 'threads', splitBrowser: false, showArtifactPreview: false }),
 }));
 vi.mock('@/lib/api', () => ({
   workspaceApi: {

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from sqlalchemy.pool import QueuePool
 
 from app.database import get_db
-from app.routers import browser, events, knowledge, notifications, shares, workspaces
+from app.routers import events, knowledge, notifications, shares, workspaces
 
 
 @pytest.mark.parametrize("method,path,body", [
@@ -25,7 +25,6 @@ from app.routers import browser, events, knowledge, notifications, shares, works
     ("GET", "/v1/knowledge?network=missing", None),
     ("GET", "/v1/knowledge/missing", None),
     ("GET", "/v1/knowledge/by-slug/missing?network=missing", None),
-    ("GET", "/v1/browser/tabs?network=missing", None),
     ("GET", "/v1/events/stream?network=missing", None),
     ("POST", "/v1/workspaces/missing/presence", {"senderEmail": "test@example.com"}),
 ])
@@ -61,7 +60,7 @@ def test_pool_contention_allows_health_and_connection_release(method, path, body
 
     monkeypatch.setattr(events, "SessionLocal", MissingRowSession)
     app = FastAPI()
-    for router in (notifications.router, knowledge.router, browser.router, events.router, shares.router, workspaces.router):
+    for router in (notifications.router, knowledge.router, events.router, shares.router, workspaces.router):
         app.include_router(router)
 
     def session():

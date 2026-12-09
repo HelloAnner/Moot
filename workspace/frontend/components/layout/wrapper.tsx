@@ -45,7 +45,7 @@ export function Wrapper() {
   useLandingNote();
   const {
     isMobile, viewMode, isAgentPanelOpen, isSidebarOpen, setSidebarOpen,
-    hasListPanel, splitBrowser, showBrowserPreview, isRailExpanded, conversationWidth, setConversationWidth,
+    hasListPanel, showArtifactPreview, isRailExpanded, conversationWidth, setConversationWidth,
     filesSection, selectedAgentName, setSelectedAgentName, openView,
   } = useLayout();
 
@@ -156,7 +156,7 @@ export function Wrapper() {
               <MonitorGrid />
               {isAgentPanelOpen && <AgentProfilePanel />}
             </div>
-          ) : viewMode === 'threads' && splitBrowser && showBrowserPreview ? (
+          ) : viewMode === 'threads' && showArtifactPreview ? (
             /* Split view: conversation + artifact side by side */
             <ArtifactSplitView width={conversationWidth} onResize={setConversationWidth} conversation={
               <>

@@ -344,7 +344,6 @@ class MiMoCodeAdapter extends OpenCodeAdapter {
       channelName,
       mode: this._mode,
       model: this.modelLabel(),
-      browserEnabled: !!this._browserEnabledCache,
       toolMode: 'mcp',
       ...this.pinnedPromptOpts(channelName),
     });
@@ -445,7 +444,6 @@ class MiMoCodeAdapter extends OpenCodeAdapter {
    * binding is dropped and the turn runs once more in a new session.
    */
   async _runOpencode(content, msgChannel) {
-    await this.getBrowserEnabled();
     await this._ensureFallbackModel(msgChannel);
     this._writeInstructions(msgChannel);
     try {

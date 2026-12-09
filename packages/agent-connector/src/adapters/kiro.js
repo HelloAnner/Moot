@@ -681,14 +681,12 @@ class KiroAdapter extends BaseAdapter {
     await this.sendStatus(channel, 'thinking...');
 
     const settings = resolveKiroSettings(this.agentEnv, this.workspaceModel);
-    const browserEnabled = await this.getBrowserEnabled();
     const briefing = buildClaudeSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
       channelName: channel,
       mode: this._mode,
       model: this.modelLabel(),
-      browserEnabled,
       toolMode: 'mcp',
       ...this.pinnedPromptOpts(channel),
     });

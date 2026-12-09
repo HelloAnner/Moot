@@ -621,7 +621,6 @@ class QwenCodeAdapter extends BaseAdapter {
         '--endpoint', this.endpoint,
       ];
       if (this.disabledModules.has('files')) mcpArgs.push('--disable-files');
-      if (this.disabledModules.has('browser')) mcpArgs.push('--disable-browser');
       if (this.disabledModules.has('knowledge')) mcpArgs.push('--disable-knowledge');
 
       const resolved = this._resolveMcpServerCmd(mcpArgs);
@@ -1000,7 +999,6 @@ class QwenCodeAdapter extends BaseAdapter {
       channelName: channel,
       mode: this._mode,
       model: creds.model || null,
-      browserEnabled: await this.getBrowserEnabled(),
       toolMode: 'mcp',
       ...this.pinnedPromptOpts(channel),
     });

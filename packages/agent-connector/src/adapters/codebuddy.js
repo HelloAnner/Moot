@@ -482,7 +482,6 @@ class CodeBuddyAdapter extends BaseAdapter {
         '--endpoint', this.endpoint,
       ];
       if (this.disabledModules.has('files')) mcpArgs.push('--disable-files');
-      if (this.disabledModules.has('browser')) mcpArgs.push('--disable-browser');
       if (this.disabledModules.has('knowledge')) mcpArgs.push('--disable-knowledge');
 
       const resolved = this._resolveMcpServerCmd(mcpArgs);
@@ -827,7 +826,6 @@ class CodeBuddyAdapter extends BaseAdapter {
       channelName: channel,
       mode: this._mode,
       model: this.modelLabel(),
-      browserEnabled: await this.getBrowserEnabled(),
       toolMode: 'mcp',
     });
 

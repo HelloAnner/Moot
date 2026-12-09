@@ -476,7 +476,7 @@ class CommandCodeAdapter extends BaseAdapter {
     const skillName = workspaceSkillName(this.agentName);
     const lines = [
       `[OpenAgents workspace] You are "${this.agentName}", a coding agent in workspace channel "${channel}".`,
-      `Workspace collaboration (sharing files, the shared browser, other agents) is documented in the "${skillName}" skill — activate it when a request needs the workspace rather than the local project.`,
+      `Workspace collaboration (sharing files and collaborating with other agents) is documented in the "${skillName}" skill — activate it when a request needs the workspace rather than the local project.`,
     ];
     if (this._mode === 'plan') {
       lines.push('You are in PLAN mode: investigate and propose a plan; do not modify files.');

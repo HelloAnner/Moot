@@ -20,7 +20,7 @@ import { MobileHeader } from './mobile-header';
  * the desktop shell.
  */
 export function MobileShell() {
-  const { viewMode, isAgentPanelOpen, mobilePane, showBrowserPreview, filesSection } = useLayout();
+  const { viewMode, isAgentPanelOpen, mobilePane, showArtifactPreview, filesSection } = useLayout();
   return (
     <div className="flex flex-col h-[calc(100vh-var(--oa-banner-h,0px))] w-full [&_.container-fluid]:px-5">
       <MobileHeader />
@@ -40,7 +40,7 @@ export function MobileShell() {
           <div className="h-full bg-background overflow-hidden">
             <AgentDirectoryView />
           </div>
-        ) : viewMode === 'threads' && showBrowserPreview ? (
+        ) : viewMode === 'threads' && showArtifactPreview ? (
           <div className="h-full overflow-hidden bg-background"><ArtifactPanel /></div>
         ) : mobilePane === 'list' ? (
           /* List pane — full width */

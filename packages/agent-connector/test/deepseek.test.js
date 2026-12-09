@@ -439,14 +439,6 @@ describe('DeepSeek adapter — stop before the process exists', () => {
     assert.equal(adapter._sent.response.length, 0);
   });
 
-  it('drops a stop that arrives during the browser lookup', async () => {
-    const { adapter, spawned } = await stopDuring((a) => {
-      a.getBrowserEnabled = async () => { await a._onControlAction('stop'); return false; };
-    });
-    assert.equal(spawned, false);
-    assert.equal(adapter._sent.response.length, 0);
-  });
-
   it('marks the channel cancelled even with nothing to kill', async () => {
     const adapter = makeAdapter();
     adapter._bootstrap = async () => {
@@ -901,23 +893,6 @@ describe('DeepSeek adapter — recap ordering', () => {
   });
 });
 
-describe('DeepSeek adapter — browser directive', () => {
-  it('loads the workspace browser setting instead of assuming it is off', async () => {
-    const adapter = makeAdapter();
-    let asked = false;
-    adapter.getBrowserEnabled = async () => { asked = true; return true; };
-    const log = await run(adapter, 'hello');
-    assert.equal(asked, true, 'the adapter actually loaded the setting');
-    assert.match(log.taskBody, /Browser Use \(MANDATORY\)/);
-  });
-
-  it('omits the directive when the workspace has it off', async () => {
-    const adapter = makeAdapter();
-    adapter.getBrowserEnabled = async () => false;
-    const log = await run(adapter, 'hello');
-    assert.ok(!log.taskBody.includes('Browser Use (MANDATORY)'));
-  });
-});
 
 describe('DeepSeek adapter — bootstrap safety', () => {
   it('times out a wedged dump-config instead of hanging every channel', async () => {

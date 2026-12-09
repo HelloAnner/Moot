@@ -782,95 +782,13 @@ class PublicShare(Base):
 # Shared browser
 # ---------------------------------------------------------------------------
 
-class BrowserTab(Base):
-    """A shared browser tab in the workspace."""
-    __tablename__ = "browser_tabs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    url = Column(Text, nullable=False, default="about:blank")
-    title = Column(Text, nullable=True)
-    status = Column(Text, nullable=False, default="active")       # active | closed
-    created_by = Column(Text, nullable=False)                      # "human:user" or "openagents:agent-name"
-    shared_with = Column(JSONB, default=[])                        # list of agent names with access
-    artifact_channels = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))  # threads with a live preview card
-    context_id = Column(Text, ForeignKey("browser_contexts.id", ondelete="SET NULL"), nullable=True)  # persistent context
-    session_id = Column(Text, nullable=True)                       # Browserbase session ID
-    live_url = Column(Text, nullable=True)                         # Browserbase live view URL
-    control_owner = Column(Text, nullable=True)
-    control_token = Column(Text, nullable=True)
-    control_expires_at = Column(DateTime(timezone=True), nullable=True)
-    # --- BF credential reference (never the key itself; see app/browser_creds.py) ---
-    bf_key_source = Column(Text, nullable=True)                    # 'workspace' | 'global' | NULL (local/legacy)
-    bf_key_fingerprint = Column(Text, nullable=True)               # SHA-256 hex of the creating key
-    # --- Remote session release tracking ---
-    session_closed = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))  # BF session confirmed released
-    close_status = Column(Text, nullable=False, default="none", server_default=text("'none'"))  # none|open|closing|closed|close_failed|retry_exhausted
-    close_attempts = Column(Integer, nullable=False, default=0, server_default=text("0"))
-    last_close_attempt_at = Column(DateTime(timezone=True), nullable=True)
-    last_close_error = Column(Text, nullable=True)                 # redacted — never contains key material
-    last_error = Column(Text, nullable=True)                       # last init/navigation error (redacted)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_active_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_browser_tabs_workspace_status", "workspace_id", "status"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Persistent browser contexts (BrowserBase contexts for session persistence)
 # ---------------------------------------------------------------------------
 
-class BrowserContext(Base):
-    """A persistent browser context that preserves cookies/storage across sessions.
-
-    Users mark a tab as persistent by giving it a name (e.g. "LinkedIn Account").
-    A BrowserBase context is created and reused across tab open/close cycles,
-    so the logged-in state survives indefinitely.
-    """
-    __tablename__ = "browser_contexts"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    name = Column(Text, nullable=False)                          # user-provided label, e.g. "LinkedIn Account"
-    bb_context_id = Column(Text, nullable=True)                  # BrowserBase context ID (null in local mode)
-    domain = Column(Text, nullable=True)                         # auto-captured from tab URL, e.g. "linkedin.com"
-    status = Column(Text, nullable=False, default="active")      # active | expired
-    created_by = Column(Text, nullable=False)                    # "human:user" or "openagents:agent-name"
-    shared_with = Column(JSONB, default=[])                      # list of agent names that can use this context
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_used_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "name", name="uq_browser_context_workspace_name"),
-        Index("idx_browser_contexts_workspace_status", "workspace_id", "status"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Browser usage tracking
 # ---------------------------------------------------------------------------
-
-class BrowserUsage(Base):
-    """Tracks browser session duration for billing/monitoring."""
-    __tablename__ = "browser_usage"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    tab_id = Column(Text, nullable=False)
-    session_id = Column(Text, nullable=True)             # Browserbase session ID
-    opened_by = Column(Text, nullable=False)               # source: "human:user" or "openagents:agent-name"
-    started_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-    ended_at = Column(DateTime(timezone=True), nullable=True)
-    duration_seconds = Column(Integer, nullable=True)     # computed on close
-
-    __table_args__ = (
-        Index("idx_browser_usage_workspace", "workspace_id"),
-        Index("idx_browser_usage_opened_by", "opened_by"),
-        Index("idx_browser_usage_started", "started_at"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Push-notification device registration

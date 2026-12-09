@@ -589,7 +589,6 @@ class OpenWorkerAdapter extends BaseAdapter {
    * still has it in context.
    */
   async _seedPrompt(channel) {
-    const browserEnabled = await this.getBrowserEnabled();
     return buildOpenWorkerSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
@@ -599,7 +598,6 @@ class OpenWorkerAdapter extends BaseAdapter {
       mode: this._mode,
       model: this.modelLabel(),
       disabledModules: this.disabledModules,
-      browserEnabled,
     });
   }
 

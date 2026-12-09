@@ -185,9 +185,6 @@ class DeepSeekAdapter extends BaseAdapter {
 
     // Channels currently inside _handleMessage, whether or not a child exists
     // yet. A run spends real time before it spawns anything — bootstrap, the
-    // status post, the recap fetch, the browser-setting lookup — and a `/stop`
-    // arriving in that window has no process to kill. Without this set the stop
-    // would be silently dropped and the task would start anyway.
     this._busyChannels = new Set();
     this._stopFailedMessage = STOP_FAILED_STATUS;
     // Channels cancelled while busy. Checked at every await boundary and once
@@ -1093,12 +1090,6 @@ class DeepSeekAdapter extends BaseAdapter {
       { tokenExpr: this._tokenExpr(), endpoint: this.endpoint },
     ) || '';
 
-    // `_browserEnabledCache` starts null and is populated lazily by this call.
-    // Reading the field directly (as claude.js does, where another code path
-    // has already warmed it) would leave the browser directive permanently off
-    // here, because nothing else in this adapter ever loads it.
-    let browserEnabled = false;
-    try { browserEnabled = await this.getBrowserEnabled(); } catch { /* default off */ }
     if (this._cancelled(msgChannel)) return { text: '', error: null };
 
     const taskText = buildDeepSeekTaskFile({
@@ -1109,7 +1100,6 @@ class DeepSeekAdapter extends BaseAdapter {
       tokenExpr: this._tokenExpr(),
       mode: this._mode,
       disabledModules: this.disabledModules,
-      browserEnabled,
       recap,
       request: content,
       attachments: attachmentText,

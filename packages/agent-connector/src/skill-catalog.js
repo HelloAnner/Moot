@@ -29,16 +29,6 @@ const SKILL_CATALOG = [
     toggleable: true,
   },
   {
-    id: 'browser',
-    name: 'Shared Browser',
-    description: 'Browse websites through the workspace\'s shared browser session',
-    category: 'collaboration',
-    icon: 'globe',
-    moduleKey: 'browser',
-    defaultEnabled: true,
-    toggleable: true,
-  },
-  {
     id: 'tunnel',
     name: 'Cloudflare Tunnel',
     description: 'Expose local services to the internet via secure tunnels',

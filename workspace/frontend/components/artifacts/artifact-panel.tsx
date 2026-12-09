@@ -23,7 +23,7 @@ type Entry = ArtifactEntry;
 export function ArtifactPanel() {
   const t = useT();
   const { files, currentSessionId, refreshFiles } = useWorkspace();
-  const { selectedArtifact, setSelectedArtifact, setShowBrowserPreview } = useLayout();
+  const { selectedArtifact, setSelectedArtifact, setShowArtifactPreview } = useLayout();
   const [setting, setSetting] = useState<ThreadArtifactSetting | null>(null);
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
@@ -41,7 +41,7 @@ export function ArtifactPanel() {
   // What the Share button offers: the thread's files and documents (and the
   // pinned one). Browser tabs have no link outside the workspace.
   const shareable = useMemo<ShareableArtifact[]>(() => entries
-    .filter(entry => entry.ref.kind !== 'browser' && (entry.here || sameArtifact(entry.ref,setting?.artifact || null)))
+    .filter(entry => entry.here || sameArtifact(entry.ref,setting?.artifact || null))
     .map(entry => ({ ref: entry.ref as ShareableArtifact['ref'], title: entry.title })), [entries, setting]);
   const pinned = sameArtifact(setting?.artifact || null, selectedArtifact);
   const filtered = entries.filter(entry => (all || query || entry.here || sameArtifact(entry.ref,setting?.artifact || null)) && `${entry.title} ${entry.detail || ''}`.toLowerCase().includes(query.toLowerCase()));
@@ -64,7 +64,7 @@ export function ArtifactPanel() {
       {selectedArtifact && <ArtifactFileActions artifact={selectedArtifact} />}
       <Button variant="ghost" size="icon-sm" aria-label={t('artifactPanel.refresh')} onClick={()=>void refresh()}><RefreshCw className="size-3.5" /></Button>
       <ArtifactShareButton choices={shareable} selected={selectedArtifact} />
-      <Button variant="ghost" size="icon-sm" aria-label={t('artifactPanel.close')} onClick={()=>setShowBrowserPreview(false)}><X className="size-4" /></Button>
+      <Button variant="ghost" size="icon-sm" aria-label={t('artifactPanel.close')} onClick={()=>setShowArtifactPreview(false)}><X className="size-4" /></Button>
     </header>
     {pinned && <div className="flex items-center gap-1.5 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground"><Pin className="size-3" />{t('artifactPanel.pinnedHint')}</div>}
     {selectedArtifact ? <div className="min-h-0 flex-1"><ArtifactContent artifact={selectedArtifact} revision={revision} /></div> : <div className="min-h-0 flex-1 overflow-auto p-4">

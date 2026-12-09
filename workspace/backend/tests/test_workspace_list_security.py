@@ -8,7 +8,7 @@ SECRET = "SYNTHETIC_BROWSERFABRIC_KEY_NOT_A_REAL_SECRET"
 
 def _configure(db, workspace):
     ws = db.execute(select(Workspace).where(Workspace.id == workspace['id'])).scalar_one()
-    ws.settings = {'browserfabric_api_key': SECRET, 'theme': 'dark', 'monitorMode': True,
+    ws.settings = {'theme': 'dark', 'monitorMode': True,
                    'future_service_token': SECRET, 'private_metadata': {'nested_key': SECRET}}
     db.commit()
     return ws
@@ -55,14 +55,13 @@ def test_get_and_patch_never_return_raw_secret_and_preserve_stored_keys(client, 
     assert changed.status_code == 200
     assert SECRET not in changed.text
     db.expire_all()
-    assert db.get(Workspace, ws.id).settings['browserfabric_api_key'] == SECRET
     assert db.get(Workspace, ws.id).settings['future_service_token'] == SECRET
     assert changed.json()['data']['settings']['theme'] == 'light'
 
 
 def test_generic_settings_reject_secret_writes(client, workspace, db):
     ws = _configure(db, workspace)
-    r = client.patch(f"/v1/workspaces/{workspace['id']}", headers={'X-Workspace-Token': workspace['token']}, json={'settings': {'browserfabric_api_key': 'replacement'}})
+    r = client.patch(f"/v1/workspaces/{workspace['id']}", headers={'X-Workspace-Token': workspace['token']}, json={'settings': {'future_service_token': 'replacement'}})
     assert r.status_code == 400
     db.expire_all()
-    assert db.get(Workspace, ws.id).settings['browserfabric_api_key'] == SECRET
+    assert db.get(Workspace, ws.id).settings['future_service_token'] == SECRET
