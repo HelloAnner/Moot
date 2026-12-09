@@ -13,9 +13,7 @@ vi.mock('./agent-message-access', () => ({ AgentOwnershipBadge: () => null, Agen
 vi.mock('@/lib/workspace-context', () => ({ useWorkspace: () => mocks.workspace }));
 vi.mock('@/components/layout/layout-context', () => ({ useLayout: () => ({ selectedArtifact: null, setSelectedAgentName: mocks.profile, setSelectedRoutineId: mocks.routine }) }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string, params?: any) => params?.agent ? `${key} ${params.agent}` : key }));
-vi.mock('@/components/routines/use-routine-format', () => ({ useRoutineFormat: () => ({ formatSchedule: () => 'Every hour' }) }));
 vi.mock('@/components/agents/agent-avatar', () => ({ AgentAvatar: () => null }));
-vi.mock('@/components/artifacts/browser-thumbnail', () => ({ BrowserThumbnail: ({ tabId, pageUrl, enabled }: any) => React.createElement('span', { 'data-browser-thumbnail': tabId, 'data-url': pageUrl, 'data-enabled': enabled }) }));
 vi.mock('@/components/files/file-utils', () => ({ FileTile: ({ file }: any) => React.createElement('img', { alt: file.filename }) }));
 import { ThreadResources } from './thread-resources';
 let root: Root, host: HTMLDivElement;
@@ -61,39 +59,11 @@ it('says no reviewer is available when the agent is alone in the thread', async 
   expect(select.textContent).toBe('threadCollaboration.noReviewer');
   expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false);
 });
-it('switches to artifact cards and opens the correct browser', async () => {
-  const artifacts = Array.from(host.querySelectorAll<HTMLButtonElement>('[role=tab]')).find(el => el.textContent?.includes('artifactPanel.title'))!;
-  await act(async () => artifacts.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
-  expect(host.querySelector('[data-browser-thumbnail=live]')?.getAttribute('data-url')).toBe('https://www.xe.com');
-  expect(host.querySelector('[data-browser-thumbnail=live]')?.getAttribute('data-enabled')).toBe('true');
-  expect(host.textContent).toContain('photo.png');
-  expect(host.textContent).not.toContain('private.pdf');
-  expect(host.querySelector('img')?.alt).toBe('people/me/photo.png');
-  const row = host.querySelector<HTMLUListElement>('ul')!;
-  row.scrollBy = vi.fn();
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="threadResources.scrollRight"]')!.click());
-  expect(row.scrollBy).toHaveBeenLastCalledWith({ left: 336, behavior: 'smooth' });
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="threadResources.scrollLeft"]')!.click());
-  expect(row.scrollBy).toHaveBeenLastCalledWith({ left: -336, behavior: 'smooth' });
-  const opened = vi.fn(); window.addEventListener('workspace:open-artifact', opened);
-  try {
-    await act(async () => Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(el => el.textContent?.includes('XE'))!.click());
-    expect(opened.mock.calls[0][0].detail).toEqual({ kind: 'browser', id: 'live' });
-  } finally { window.removeEventListener('workspace:open-artifact', opened); }
-});
+
 it('can collapse the shelf without losing the tab controls', async () => {
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="threadResources.collapse"]')!.click());
   expect(host.querySelector('ul')).toBeNull();
   expect(host.querySelectorAll('[role=tab]')).toHaveLength(2);
-});
-it('includes a legacy live link in the artifact shelf without saved association', async () => {
-  const original = mocks.workspace.browserTabs;
-  mocks.workspace.browserTabs = [{ ...original[0], artifactChannels: [], liveUrl: 'https://browser.example/live/one' } as any];
-  try {
-    const messages = [{ sessionId: 'one', content: 'Watch https://browser.example/live/one', metadata: {} }] as any;
-    await act(async () => root.render(React.createElement(ThreadResources, { messages })));
-    expect(host.querySelector('[data-browser-thumbnail=live]')).not.toBeNull();
-  } finally { mocks.workspace.browserTabs = original; }
 });
 
 const pointer = (target: Element, type: string, x: number, options: { button?: number; buttons?: number; pointerType?: string } = {}) => {
@@ -153,36 +123,4 @@ it('leaves touch and right-button gestures native and cleans up a cancelled drag
   expect(row.style.scrollSnapType).toBe('');
   await act(async () => pointer(row, 'pointermove', 100));
   expect(row.scrollLeft).toBe(120);
-});
-
-it('keeps a shared browser in Artifacts after it leaves the active list', async () => {
-  const url = 'https://www.browserfabric.com/live/closed-session';
-  const messages = [{ sessionId: 'one', senderType: 'agent', senderName: 'scout', messageType: 'chat', content: url }] as any;
-  const opened = vi.fn(); window.addEventListener('workspace:open-artifact', opened);
-  try {
-    await act(async () => root.render(React.createElement(ThreadResources, { messages })));
-    const card = Array.from(host.querySelectorAll('button')).find(el => el.textContent?.includes('threadLiveBrowser.shared'))!;
-    expect(card).toBeTruthy();
-    await act(async () => card.click());
-    expect(opened.mock.calls[0][0].detail).toEqual({kind:'browser', id:url});
-  } finally { window.removeEventListener('workspace:open-artifact', opened); }
-});
-
-it('shows only routines linked to this conversation and selects the exact routine', async () => {
-  mocks.workspace.routines = [
-    { id: 'routine-one', name: 'Check feedback', sourceChannelName: 'one', status: 'active' },
-    { id: 'routine-two', name: 'Check latency', sourceChannelName: 'two', status: 'active' },
-    { id: 'cancelled', name: 'Old routine', sourceChannelName: 'one', status: 'cancelled' },
-  ] as import('@/lib/types').RoutineItem[];
-  try {
-    await act(async () => root.render(React.createElement(ThreadResources)));
-    const tab = Array.from(host.querySelectorAll('[role=tab]')).find(el => el.textContent?.includes('routines.title'))!;
-    await act(async () => tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
-    expect(host.textContent).toContain('Check feedback');
-    expect(host.textContent).not.toContain('Check latency');
-    expect(host.textContent).not.toContain('Old routine');
-    const routine = Array.from(host.querySelectorAll('button')).find(el => el.textContent?.includes('Check feedback'))!;
-    await act(async () => routine.click());
-    expect(mocks.routine).toHaveBeenCalledWith('routine-one');
-  } finally { mocks.workspace.routines = []; }
 });

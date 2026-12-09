@@ -42,6 +42,6 @@ it('keeps a working thread active after the user leaves it', async () => {
 
 it('marks the open thread idle once the agent replies', async () => {
   await render('A', [msg()]);
-  await render('A', [msg(), msg({ id: 'r', messageType: 'chat', content: 'done' })]);
+  await render('A', [msg(), msg({ messageType: 'chat', content: 'done' })]);
   expect(ws.setSessionActive).toHaveBeenLastCalledWith('A', false);
 });
