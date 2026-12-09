@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app import cache
 from app.models import (
-    Channel, ChannelHumanMember, ChannelMember, CloudAgentConfig, ResourceGrant,
+    Channel, ChannelHumanMember, ChannelMember, ResourceGrant,
     SecurityGroup, SecurityGroupMember, Workspace, WorkspaceCollaborator,
     WorkspaceMember, WorkspaceMembership,
 )
@@ -44,7 +44,7 @@ _RELEVANT_COLUMNS = {
     WorkspaceMember: {"workspace_id", "agent_name", "agent_type", "owner_email"},
 }
 # Any change to these models matters.
-_ALWAYS = (ChannelHumanMember, ChannelMember, CloudAgentConfig, ResourceGrant,
+_ALWAYS = (ChannelHumanMember, ChannelMember, ResourceGrant,
            SecurityGroup, SecurityGroupMember, WorkspaceCollaborator, WorkspaceMembership)
 _TABLES = {m.__tablename__: m for m in (*_RELEVANT_COLUMNS, *_ALWAYS)}
 _RAW_WRITE = re.compile(r"^\s*(update|delete|insert|truncate|alter|drop)\b", re.I)

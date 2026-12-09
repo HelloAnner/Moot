@@ -20,18 +20,6 @@ const desktop = {
 } as never;
 const button = (label: string) => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
 
-it('offers this computer, another device and a cloud agent', async () => {
-  const onOtherDevice = vi.fn(), onCloudAgent = vi.fn();
-  await act(async () => root.render(React.createElement(DesktopComputerStep, {
-    host: desktop, workspaceId: 'w1', workspaceName: 'Team', onConnected: vi.fn(), onOtherDevice, onCloudAgent,
-  })));
-  expect(button('onboarding.connectComputerToWorkspace')).toBeDefined();
-  await act(async () => button('onboarding.connectOtherDevice')!.click());
-  await act(async () => button('onboarding.useCloudAgent')!.click());
-  expect(onOtherDevice).toHaveBeenCalledOnce();
-  expect(onCloudAgent).toHaveBeenCalledOnce();
-});
-
 it('leaves the cloud option out when no handler is given', async () => {
   await act(async () => root.render(React.createElement(DesktopComputerStep, {
     host: desktop, workspaceId: 'w1', workspaceName: 'Team', onConnected: vi.fn(), onOtherDevice: vi.fn(),

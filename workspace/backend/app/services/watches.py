@@ -3,32 +3,14 @@
 Agent watches — bounded subscriptions that bring news from elsewhere back to
 the thread where a human asked.
 
-The problem this solves: the built-in assistant (Yumi) can hand work off to
-another thread with ``post_to_thread``, but it is not a participant there and
-is only ever invoked by messages that target it — so the outcome never comes
-back unless the human asks "any update?". A watch closes that loop:
-
-    1. Right after handing off, the assistant creates a watch (``thread`` or
-       ``agent`` subject) with a note to itself ("Li Lei on Feishu asked for
-       the report; relay the result") and an expiry.
-    2. :func:`notify_watchers` runs as a background hook on every posted
-       message (``routers/events.send_event`` and the cloud agent's reply
-       path, same pattern as push fan-out / integration relay). When a
-       matching agent message lands, it posts a ``system:watch`` wake-up into
-       the watcher's ORIGIN thread, targeted at the watcher only, carrying an
-       excerpt + the note — and invokes cloud agents so the assistant runs.
-    3. The watcher (already a participant of its origin thread) answers there
-       — for a bridged ``ext-…`` thread that answer is relayed to Slack/Feishu
-       by ``services/integrations``.
-    4. :func:`expire_due` (timer loop) closes watches at their expiry; a watch
-       that never fired gets one final wake so the human can be told.
+A watcher can subscribe to a thread or agent and receive a targeted message
+in its origin thread. On expiry, a watch that never fired gets a final wake-up.
 
 What fires a watch: a final ``chat`` (or ``error``) message from an agent
 other than the watcher, posted outside the origin thread, in the watched
 thread / by the watched agent. Status, thinking and todo events never do.
 Wake-ups themselves carry ``metadata.watch`` and are never re-matched, and
-the watcher's own messages are ignored, so watches cannot chain into loops
-(the cloud-agent depth limit is a second guard).
+the watcher's own messages are ignored, so watches cannot chain into loops.
 """
 
 import asyncio
@@ -56,10 +38,6 @@ EXCERPT_CHARS = 700
 
 _COMPLETED = frozenset({"completed", "complete", "succeeded", "success", "finished"})
 _FAILED = frozenset({"failed", "error", "errored", "cancelled", "canceled"})
-
-# Keep references to fire-and-forget invoke tasks so they aren't GC'd mid-run.
-_background_tasks: set = set()
-
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -176,31 +154,16 @@ def _wake_text(sender: str, channel_name: str, title: str, kind: str,
 
 async def _emit_wake(
     db, workspace, watcher: str, origin_channel: str, content: str,
-    watch_meta: dict, depth: int, invoke_inline: bool,
+    watch_meta: dict,
 ) -> None:
     """Post the wake-up into the origin thread and make it reach the watcher.
 
-    Mirrors what ``POST /v1/events`` does after the pipeline (commit, poll
-    cache, Redis publish, cloud-agent invoke). ``invoke_inline`` awaits the
-    cloud-agent run (background-thread callers); the timer loop passes False
-    so a multi-second LLM call never blocks timer firing.
+    Mirrors the event endpoint: commits, invalidates the poll cache and publishes to Redis.
     """
     from app.pipeline_factory import pipeline
     from app.routers.events import _invalidate_poll_cache
-    from app.services import cloud_agent
     from openagents.core.onm_events import Event
     from openagents.core.onm_mods import EventRejected, PipelineContext
-
-    # A wake-up in someone's personal conversation is the assistant working for
-    # that person, so its tools keep that person's access (and no more).
-    from app.services.personal_assistant import ACTING_FOR, is_personal_channel
-    origin = db.execute(select(Channel).where(
-        Channel.workspace_id == str(workspace.id), Channel.name == origin_channel,
-    )).scalar_one_or_none()
-    if origin is not None and is_personal_channel(db, origin):
-        acting = {ACTING_FOR: origin.owner_email.strip().lower()}
-    else:
-        acting = {}
 
     event = Event(
         type="workspace.message.posted",
@@ -212,8 +175,6 @@ async def _emit_wake(
         metadata={
             "target_agents": [watcher],
             "watch": watch_meta,
-            "cloud_agent_depth": depth,
-            **acting,
         },
         visibility="channel",
         network=str(workspace.id),
@@ -255,19 +216,6 @@ async def _emit_wake(
     except Exception:
         pass
 
-    # Node agents poll and will see the targeted message; cloud agents (the
-    # assistant) must be invoked explicitly, like the events route does.
-    try:
-        if invoke_inline:
-            await cloud_agent.invoke_cloud_agents(str(workspace.id), snapshot)
-        else:
-            task = asyncio.get_running_loop().create_task(
-                cloud_agent.invoke_cloud_agents(str(workspace.id), snapshot)
-            )
-            _background_tasks.add(task)
-            task.add_done_callback(_background_tasks.discard)
-    except Exception:
-        logger.exception("watches: cloud agent invoke failed for %s", watcher)
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +229,6 @@ def may_relay(db, workspace_id: str, subject_channel: str, origin_channel: str) 
     subject, or an origin whose owner and participants all see the subject
     (and which is not itself open to the whole workspace)."""
     from app.services.access_model import Principal, can_view_channel, channel_participant_emails
-    from app.services.personal_assistant import is_personal_channel
     subject = db.execute(select(Channel).where(
         Channel.workspace_id == str(workspace_id), Channel.name == subject_channel,
     )).scalar_one_or_none()
@@ -298,7 +245,7 @@ def may_relay(db, workspace_id: str, subject_channel: str, origin_channel: str) 
     readers = set(channel_participant_emails(db, origin))
     if origin.owner_email:
         readers.add(origin.owner_email.strip().lower())
-    if not readers and not is_personal_channel(db, origin):
+    if not readers:
         return False
     return all(can_view_channel(db, str(workspace_id), Principal("human", email=e, workspace_id=str(workspace_id)), subject)
                for e in readers)
@@ -340,7 +287,6 @@ def notify_watchers(workspace_id: str, event: dict) -> None:
 
         kind = _describe_kind(event, channel_name, db, workspace_id)
         title = _thread_title(db, workspace_id, channel_name)
-        depth = int((event.get("metadata") or {}).get("cloud_agent_depth") or 0) + 1
 
         # One wake-up per (watcher, origin) even if several watches match the
         # same event (e.g. a thread watch AND an agent watch).
@@ -369,7 +315,7 @@ def notify_watchers(workspace_id: str, event: dict) -> None:
             db.flush()
             try:
                 asyncio.run(_emit_wake(
-                    db, workspace, watcher, origin, text, meta, depth, invoke_inline=True,
+                    db, workspace, watcher, origin, text, meta,
                 ))
             except Exception:
                 logger.exception("watches: wake-up failed for %s in %s", watcher, origin)
@@ -426,7 +372,6 @@ async def expire_due(db, now: Optional[datetime] = None, limit: int = 50) -> int
         try:
             await _emit_wake(
                 db, workspace, w.watcher_agent, w.origin_channel, text, meta,
-                depth=1, invoke_inline=False,
             )
         except Exception:
             logger.exception("watches: expiry wake-up failed for %s", w.id)

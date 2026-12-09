@@ -9,7 +9,7 @@ export type SetupStep = 'device' | 'agent' | null;
 
 export function useFirstDeviceGuide(): SetupStep {
   const { workspace, agents, refreshWorkspace } = useWorkspace();
-  const hasAgent = agents.some(agent => !agent.builtin);
+  const hasAgent = agents.length > 0;
   const needsDevice = workspace?.needsFirstDevice === true && !hasAgent;
   // Signed in from the desktop app, the next step is connecting an agent.
   const step: SetupStep = needsDevice ? 'device' : !hasAgent && desktopHost() ? 'agent' : null;

@@ -50,12 +50,6 @@ def test_web_post_skips_own_device_and_agent_reply_reaches_it(
 
     monkeypatch.setattr(push, "SessionLocal", sessionmaker(bind=db.get_bind()))
     monkeypatch.setattr(push, "send_push", fake_send)
-    from app.services import cloud_agent
-
-    async def skip_cloud_agents(*_args):
-        return None
-
-    monkeypatch.setattr(cloud_agent, "invoke_cloud_agents", skip_cloud_agents)
 
     # The embedded Workspace UI sends the account email as sender_id.
     posted = client.post("/v1/events", json={
@@ -84,30 +78,3 @@ def test_web_post_skips_own_device_and_agent_reply_reaches_it(
         "metadata": {},
     })
     assert sent == [([token], "task_completed")]
-
-
-def test_cloud_reply_marks_completion_for_default_phone_prefs(
-    workspace, db, monkeypatch,
-):
-    from app.pipeline_factory import pipeline
-    from app.services import cloud_agent, integrations, workflow
-
-    captured = []
-
-    async def accept_event(event, _context):
-        return event
-
-    monkeypatch.setattr(pipeline, "process", accept_event)
-    monkeypatch.setattr(push, "fanout_for_event", lambda _workspace_id, event: captured.append(event))
-    monkeypatch.setattr(workflow, "advance_workflow", lambda *_args: None)
-    monkeypatch.setattr(integrations, "relay_for_event", lambda *_args: None)
-
-    asyncio.run(cloud_agent._post_response(
-        db, workspace["id"], f"channel/{workspace['channel']['name']}",
-        "agent-alpha", "Here is the answer", depth=0,
-        explicit_targets=[],
-    ))
-
-    assert len(captured) == 1
-    assert captured[0]["metadata"]["status_kind"] == "completed"
-    assert push._should_push(captured[0], set())[1] == "task_completed"

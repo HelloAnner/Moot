@@ -102,15 +102,3 @@ it('names the thread with the typed title, trimmed, and leaves a blank one to au
   await act(async () => title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
   expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Launch plan', participants: ['helper'] }));
 });
-
-
-it('excludes the built-in assistant from new thread participants', async () => {
-  vi.spyOn(workspaceApi, 'listGroups').mockResolvedValue([]);
-  const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  await act(async () => root.render(React.createElement(NewThreadDialog, {
-    open: true, onOpenChange: vi.fn(), agents: [
-      agent, { agentName: 'yumi', status: 'online', builtin: true, canStartThread: true } as WorkspaceAgent,
-    ], teammates, onCreateThread: vi.fn(),
-  })));
-  expect(document.body.textContent).not.toContain('yumi');
-});

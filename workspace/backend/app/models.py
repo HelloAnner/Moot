@@ -1171,7 +1171,7 @@ class AgentWatch(Base):
 
     id = Column(Text, primary_key=True, default=_uuid)
     workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    watcher_agent = Column(Text, nullable=False)           # bare agent name, e.g. "yumi"
+    watcher_agent = Column(Text, nullable=False)
     origin_channel = Column(Text, nullable=False)          # thread the watcher is woken in
     subject_kind = Column(Text, nullable=False)            # "thread" | "agent"
     subject = Column(Text, nullable=False)                 # channel name or bare agent name
@@ -1264,61 +1264,6 @@ class NotificationRecord(Base):
 # ---------------------------------------------------------------------------
 # Cloud agent configurations
 # ---------------------------------------------------------------------------
-
-class CloudAgentConfig(Base):
-    """Configuration for a cloud-based agent (API-proxied by the server)."""
-    __tablename__ = "cloud_agent_configs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    agent_name = Column(Text, nullable=False)
-    provider = Column(Text, nullable=False)              # "openai", "google", "xai", "deepseek"
-    model = Column(Text, nullable=False)                  # "gpt-4o", "gemini-2.5-pro", etc.
-    category = Column(Text, nullable=False, default="chat")  # "chat" or "image"
-    api_key = Column(Text, nullable=False)
-    base_url = Column(Text, nullable=True)                # custom OpenAI-compatible endpoint
-    system_prompt = Column(Text, nullable=True)
-    max_tokens = Column(Integer, nullable=True)
-    status = Column(Text, nullable=False, default="active")  # active | disabled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "agent_name", name="uq_cloud_agent_workspace_name"),
-        Index("idx_cloud_agent_workspace", "workspace_id"),
-    )
-
-
-class HostedAgent(Base):
-    """An agent whose runtime an external provider (Acenta) hosts for this workspace.
-
-    Unlike CloudAgentConfig, the server never calls a model for it: the hosted
-    runtime joins as a normal agent over a dedicated connection (``node_id``),
-    so presence comes from real heartbeats. Deleting that connection revokes
-    the runtime's credential.
-    """
-    __tablename__ = "hosted_agents"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    provider = Column(Text, nullable=False, default="acenta")
-    # Assigned by the provider; NULL until the launch call returns.
-    agent_name = Column(Text, nullable=True)
-    display_name = Column(Text, nullable=False)
-    external_id = Column(Text, nullable=True)
-    node_id = Column(UUID(as_uuid=False), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True)
-    owner_email = Column(Text, nullable=False)
-    # launching | setup (owner must finish sign-in/payment on Acenta) | active | terminating,
-    # or linked | unlinking for an existing agent added from the owner's Acenta account
-    status = Column(Text, nullable=False, default="launching")
-    # Acenta launch page while status is "setup"; it requires the owner's sign-in.
-    setup_url = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "agent_name", name="uq_hosted_agent_workspace_name"),
-        Index("idx_hosted_agent_workspace", "workspace_id"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Chat-platform integrations (Slack / Telegram bridges)

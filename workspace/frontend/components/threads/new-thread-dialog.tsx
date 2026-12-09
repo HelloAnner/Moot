@@ -56,12 +56,12 @@ interface NewThreadDialogProps {
 export function NewThreadDialog({ open, onOpenChange, agents, sessions, teammates = [], defaultAsChannel = false, onCreateThread }: NewThreadDialogProps) {
   const t = useT();
   // Only show online agents in the picker
-  const availableAgents = agents.filter(a => !a.builtin && a.canStartThread !== false);
+  const availableAgents = agents.filter(a => a.canStartThread !== false);
   const onlineAgents = availableAgents.filter((a) => a.status === 'online');
   const offlineAgentCount = availableAgents.length - onlineAgents.length;
   // Personal assistants are only available through direct conversations.
   const agentNames = onlineAgents.map((a) => a.agentName);
-  const bulkNames = onlineAgents.filter((a) => !a.builtin).map((a) => a.agentName);
+  const bulkNames = onlineAgents.map((a) => a.agentName);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [resumeFrom, setResumeFrom] = useState<string>(NO_RESUME);

@@ -427,15 +427,7 @@ def send_event(
                     if not member or member.status == "removed" or not can_start_agent_thread(db, str(workspace.id), creator, member):
                         return json_response(ResponseCode.FORBIDDEN, "You do not have direct access to this agent")
 
-    # Who Yumi acts for is the server's to say: drop any client copy, then
-    # record the signed-in sender of a message.
-    from app.services.personal_assistant import ACTING_FOR
-    metadata = {k: v for k, v in (body.metadata or {}).items() if k != ACTING_FOR}
-    if body.type == "workspace.message.posted":
-        from app.services.visibility import resolve_viewer
-        sender = _viewer or resolve_viewer(db, workspace, x_workspace_token, authorization)
-        if sender.kind == "human" and sender.email:
-            metadata[ACTING_FOR] = sender.email
+    metadata = dict(body.metadata or {})
 
     # Build ONM Event
     event = Event(
@@ -557,10 +549,7 @@ def send_event(
     except Exception:
         pass
 
-    # Invoke cloud agents if any are targeted by this message.
     if result.type == "workspace.message.posted":
-        from app.services.cloud_agent import invoke_cloud_agents
-        background_tasks.add_task(invoke_cloud_agents, str(workspace.id), event_snapshot)
         # Drive any workflow run bound to this channel (advance to the next step).
         from app.services.workflow import advance_workflow
         background_tasks.add_task(advance_workflow, str(workspace.id), event_snapshot)
@@ -778,9 +767,7 @@ def resolve_routing_choice(
         )
     except Exception:
         pass
-    from app.services.cloud_agent import invoke_cloud_agents
     from app.services.push import fanout_for_event
-    background_tasks.add_task(invoke_cloud_agents, str(workspace.id), snapshot)
     background_tasks.add_task(fanout_for_event, str(workspace.id), snapshot)
     return success_response(updated)
 

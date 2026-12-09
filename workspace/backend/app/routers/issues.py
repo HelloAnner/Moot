@@ -10,7 +10,7 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import BackgroundTasks, APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic_core import PydanticCustomError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
@@ -990,7 +990,6 @@ def add_comment(
     issue_id: str,
     body: CommentRequest,
     network: str,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db, scope="function"),
     x_workspace_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
@@ -1124,9 +1123,9 @@ def add_comment(
     if targets:
         try:
             if reply_channel:
-                result["channel_name"] = _continue_issue_work(db, workspace, issue, reply_channel, actor, actor_name, targets, content, background_tasks, file_ids)
+                result["channel_name"] = _continue_issue_work(db, workspace, issue, reply_channel, actor, actor_name, targets, content, file_ids)
             else:
-                result["channel_name"] = _start_issue_work(db, workspace, issue, actor, actor_name, targets, content, background_tasks, file_ids)
+                result["channel_name"] = _start_issue_work(db, workspace, issue, actor, actor_name, targets, content, file_ids)
         except Exception:
             # The comment is saved. Do not encourage reposting it (which could
             # create duplicate work); expose delivery failure separately.
@@ -1158,7 +1157,7 @@ def _comment_attachments(db, workspace, file_ids):
     return _task_attachments(db, str(workspace.id), SimpleNamespace(issue_id=None, file_ids=file_ids)) if file_ids else []
 
 
-def _continue_issue_work(db, workspace, issue, channel, actor, actor_name, agents, content, background_tasks, file_ids=()):
+def _continue_issue_work(db, workspace, issue, channel, actor, actor_name, agents, content, file_ids=()):
     attachments = _comment_attachments(db, workspace, list(file_ids))
     sent = _emit_event_blocking(Event(
         type="workspace.message.posted", source=actor, target=f"channel/{channel.name}",
@@ -1173,15 +1172,10 @@ def _continue_issue_work(db, workspace, issue, channel, actor, actor_name, agent
     if issue.status == "open":
         issue.status = "in_progress"
     db.commit()
-    from app.services.cloud_agent import invoke_cloud_agents
-    background_tasks.add_task(invoke_cloud_agents, str(workspace.id), {
-        "id": str(sent.id), "type": sent.type, "source": sent.source,
-        "target": sent.target, "payload": sent.payload, "metadata": sent.metadata,
-    })
     return channel.name
 
 
-def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instruction, background_tasks, file_ids=()):
+def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instruction, file_ids=()):
     # New work threads are workspace-visible. Include the same projected
     # replies shown in the issue, but never copy private linked-thread content
     # into that wider audience. Explicitly shared result comments are public.
@@ -1252,11 +1246,6 @@ def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instructi
     if issue.status == "open":
         issue.status = "in_progress"
     db.commit()
-    from app.services.cloud_agent import invoke_cloud_agents
-    background_tasks.add_task(invoke_cloud_agents, str(workspace.id), {
-        "id": str(sent.id), "type": sent.type, "source": sent.source,
-        "target": sent.target, "payload": sent.payload, "metadata": sent.metadata,
-    })
     return name
 
 
@@ -1285,8 +1274,6 @@ def add_participants(
             )).scalar_one_or_none()
             source = f"human:{identity}"
         else:
-            from app.services.personal_assistant import require_group_agent
-            require_group_agent(db, workspace.id, identity)
             member = db.execute(select(WorkspaceMember).where(
                 WorkspaceMember.workspace_id == workspace.id,
                 WorkspaceMember.agent_name == identity,

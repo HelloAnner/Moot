@@ -519,7 +519,6 @@ async def _post_attachment_message(
 ) -> bool:
     """Post a chat message carrying the file as an inline attachment.
 
-    Same payload shape as the cloud image agents (services/cloud_agent.py),
     which the frontend already renders inline. Returns False when the file
     has no channel to post into.
     """

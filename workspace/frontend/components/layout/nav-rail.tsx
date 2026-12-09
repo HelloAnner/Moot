@@ -72,9 +72,7 @@ export function NavRail() {
   };
   const t = useT();
 
-  // Yumi (built-in) still appears in the roster, but does not satisfy the
-  // "connect your first agent" call to action.
-  const hasConnectedAgents = agents.some((a) => !a.builtin);
+  const hasConnectedAgents = agents.length > 0;
 
   // Unread threads, @mentions and DMs — only what the Threads view lists.
 

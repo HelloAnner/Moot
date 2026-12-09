@@ -6,14 +6,6 @@ from sqlalchemy import select
 from app.models import EventRecord, WorkspaceMember
 
 
-@pytest.fixture(autouse=True)
-def no_external_agent_invocation(monkeypatch):
-    # Keep routing assertions in-process; cloud execution opens its own live DB.
-    async def ignore(*args, **kwargs):
-        pass
-    monkeypatch.setattr('app.services.cloud_agent.invoke_cloud_agents', ignore)
-
-
 def message(workspace, **changes):
     return {
         'type': 'workspace.message.posted', 'source': 'openagents:agent-alpha',

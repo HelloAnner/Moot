@@ -278,16 +278,6 @@ describe('agent device settings', () => {
     expect(section('agents.accessTitle')).toBeUndefined();
   });
 
-  it('shows no folder, key or endpoint for an agent a provider hosts', async () => {
-    api.listHostedAgents.mockResolvedValue([{ agentName: 'codex-demo-key', provider: 'acenta' }]);
-    api.listNodes.mockResolvedValue(onNode({ authMode: 'api_key', apiKeyMasked: 'sk-1...cdef' }));
-    await renderPanel();
-
-    expect(section('agents.fieldFolder')).toBeUndefined();
-    expect(section('agents.accessTitle')).toBeUndefined();
-    expect(document.body.textContent).not.toContain('C:\\Users\\tester');
-  });
-
   it('moves a key agent to a custom endpoint with its model', async () => {
     api.listNodes.mockResolvedValue(onNode({ authMode: 'api_key', apiKeyMasked: 'sk-1...cdef', baseUrlHost: null }));
     await renderPanel();

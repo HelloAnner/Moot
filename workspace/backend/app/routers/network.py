@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.config import config
 from app.database import get_db
-from app.models import Channel, CloudAgentConfig, Workspace, WorkspaceMember
+from app.models import Channel, Workspace, WorkspaceMember
 from app.pipeline_factory import pipeline
 from app.response import ResponseCode, json_response, success_response
 from openagents.core.onm_events import Event
@@ -195,12 +195,10 @@ def runtime_status_by_node(db: Session, workspace, now: Optional[datetime] = Non
 
 
 def effective_agent_status(member: WorkspaceMember, now: Optional[datetime] = None) -> str:
-    """online/offline for an agent row: a stale heartbeat means offline even
-    when the row still says online (cloud agents have no heartbeat)."""
+    """Report stale agent heartbeats as offline."""
     now = now or datetime.now(timezone.utc)
     status = member.status
-    is_cloud = (member.agent_type or "").startswith("cloud:")
-    if not is_cloud and member.last_heartbeat:
+    if member.last_heartbeat:
         heartbeat = member.last_heartbeat
         if heartbeat.tzinfo is None:
             heartbeat = heartbeat.replace(tzinfo=timezone.utc)
@@ -210,12 +208,10 @@ def effective_agent_status(member: WorkspaceMember, now: Optional[datetime] = No
 
 
 def agent_runtime_fields(member: WorkspaceMember, runtime_by_id: dict, viewer=None) -> dict:
-    """runtime_status / runtime_name for an agent given runtime_status_by_node().
-    Cloud agents are always "online"; agents with no node report None."""
-    is_cloud = (member.agent_type or "").startswith("cloud:")
+    """Report the runtime for a node-backed agent."""
     rt = runtime_by_id.get(str(member.node_id)) or {}
     return {
-        "runtime_status": rt.get("status") if (member.node_id and not is_cloud) else ("online" if is_cloud else None),
+        "runtime_status": rt.get("status") if member.node_id else None,
         "runtime_name": rt.get("name") if member.node_id and (viewer is None or viewer.machine or viewer.email == member.owner_email) else None,
     }
 
@@ -379,10 +375,6 @@ def remove_agent(
     if result is None:
         return json_response(ResponseCode.NOT_FOUND, "Agent not in network")
 
-    if result.metadata.get("hosted_agent_id"):
-        from app.services.hosted_agents import schedule_termination
-        schedule_termination(result.metadata["hosted_agent_id"])
-
     resp = {"agent_name": body.agent_name, "status": "removed"}
     if result.metadata.get("new_master"):
         resp["new_master"] = result.metadata["new_master"]
@@ -537,17 +529,6 @@ def discover(
         )
     ).scalars().all()
 
-    # Cloud agents keep their runtime model in cloud_agent_configs; surface it
-    # when the member row has no explicit override so clients see one field.
-    cloud_models = {
-        c.agent_name: c.model
-        for c in db.execute(
-            select(CloudAgentConfig).where(
-                CloudAgentConfig.workspace_id == workspace.id,
-            )
-        ).scalars().all()
-    }
-
     hidden_agents = hidden_agent_names(db, str(workspace.id), viewer, members)
     # Runtime (device) liveness for the "runtime offline" signal.
     runtime_by_id = runtime_status_by_node(db, workspace, now)
@@ -561,23 +542,19 @@ def discover(
         if m.agent_name in hidden_agents:
             continue
         status = effective_agent_status(m, now)
-        is_cloud = (m.agent_type or "").startswith("cloud:")
         agents.append({
             "address": f"openagents:{m.agent_name}",
             "display_name": m.display_name,
             "role": m.role,
             "status": status,
             "agent_type": m.agent_type,
-            "builtin": (m.agent_type or "") == "cloud:openagents",
             "server_host": m.server_host if viewer.machine or viewer.email == m.owner_email else None,
-            # The device this agent runs on, stamped at join time. Null for
-            # cloud agents and manual-token joins. Clients use it to group
-            # agents by node without reverse-matching names from /v1/nodes.
+            # Devices are stamped at join time. Manual-token joins can have no node.
             "node_id": m.node_id if viewer.machine or viewer.email == m.owner_email else None,
             "working_dir": m.working_dir if viewer.machine or viewer.email == m.owner_email else None,
             "description": m.description,
             "enabled_skills": m.enabled_skills,
-            "model": m.model or (cloud_models.get(m.agent_name) if is_cloud else None),
+            "model": m.model,
             "last_heartbeat_at": m.last_heartbeat.isoformat() if m.last_heartbeat else None,
             "joined_at": m.joined_at.isoformat() if m.joined_at else None,
             # ── v1.1 ──
@@ -594,8 +571,7 @@ def discover(
             "presence_state": m.presence_state,
             "busy_channels": m.busy_channels or [],
             "queue_depth": m.queue_depth or 0,
-            # "online" / "offline" for the device this agent runs on; None when
-            # the agent has no node (cloud agents, manual-token joins).
+            # Device liveness is available for node-backed agents.
             **agent_runtime_fields(m, runtime_by_id, viewer),
         })
 
@@ -620,9 +596,6 @@ def discover(
     pinned_channels = set(db.execute(select(ThreadPin.channel_id).join(Channel).where(
         Channel.workspace_id == workspace.id, ThreadPin.user_email == viewer.email,
     )).scalars()) if viewer.kind == "human" and viewer.email else set()
-    from app.services.personal_assistant import personal_channels, is_yumi
-    personal_names = {c.name for c in personal_channels(db, workspace.id)}
-    builtin_yumi = is_yumi(db, workspace.id, "yumi")
     channels = []
     for c in channels_rows:
         if c.name in hidden_channels:
@@ -635,19 +608,19 @@ def discover(
             "title": c.title,
             "icon": c.icon,
             "human_count": human_counts.get(c.id, 0),
-            "master": None if builtin_yumi and c.master_agent == "yumi" and c.name not in personal_names else c.master_agent,
+            "master": c.master_agent,
             "orchestration_mode": "workflow" if c.orchestration_mode == "workflow" else "dynamic",
             "response_mode": c.response_mode or "proactive",
             "orchestration_instruction": c.orchestration_instruction,
             "workflow_id": c.workflow_id,
-            "participants": [p.agent_name for p in (c.participants or []) if not (builtin_yumi and p.agent_name == "yumi" and c.name not in personal_names)],
+            "participants": [p.agent_name for p in (c.participants or [])],
             "created_at": created_at_ts,
             "last_event_at": c.last_event_at,
             "status": c.status or "active",
             "starred": bool(c.starred) if c.starred is not None else False,
             "pinned": c.id in pinned_channels,
             "is_channel": bool(c.is_channel),
-            "visibility": "private" if c.name in personal_names else normalize_visibility(c.visibility, "public") or "public",
+            "visibility": normalize_visibility(c.visibility, "public") or "public",
             "owner_email": c.owner_email,
             "participants_can_invite": bool(c.participants_can_invite),
             "members_can_add_agents": bool(c.members_can_add_agents),

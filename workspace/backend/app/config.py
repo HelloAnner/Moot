@@ -142,53 +142,6 @@ class Config:
     MESSAGE_ROUTER_POLICY_MIN_NO_MATCH: float = float(os.environ.get("MESSAGE_ROUTER_POLICY_MIN_NO_MATCH", "0.99"))
     ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")  # fallback for anthropic provider
 
-    # Cloud agents
-    CLOUD_AGENT_MAX_CONTEXT_MESSAGES: int = int(os.environ.get("CLOUD_AGENT_MAX_CONTEXT_MESSAGES", "100"))
-    # Whole-request char budget (system prompt + history + trigger message).
-    # Chars are a rough token proxy and the ratio varies by language (CJK text
-    # can approach 1 token per char) — the default assumes frontier models
-    # with 200K+ windows and leaves output-token headroom; lower it when
-    # targeting small custom models.
-    CLOUD_AGENT_MAX_CONTEXT_CHARS: int = int(os.environ.get("CLOUD_AGENT_MAX_CONTEXT_CHARS", "60000"))
-    CLOUD_AGENT_MAX_DEPTH: int = int(os.environ.get("CLOUD_AGENT_MAX_DEPTH", "3"))
-
-    # Yumi — first-party built-in onboarding assistant (a cloud agent auto-added
-    # to every workspace). Its credentials are SERVER-HELD and shared across all
-    # workspaces: never persisted per-workspace and never exposed to the frontend.
-    # Yumi is only provisioned when enabled AND a key is configured, so
-    # self-hosted deployments without a key simply don't get it.
-    YUMI_ENABLED: bool = os.environ.get("YUMI_ENABLED", "true").lower() in ("true", "1", "yes")
-    YUMI_API_KEY: str = os.environ.get("YUMI_API_KEY", "")
-    YUMI_BASE_URL: str = os.environ.get("YUMI_BASE_URL", "https://api-gateway.openagents.org/v1")
-    # deepseek-v4.1-flash (2026-09-22): passes every manager/coordination
-    # probe with the most polished replies; ~2x slower per tool loop than
-    # minimax-m2.5 (14.7s vs 6.1s avg, mostly answer length) and ~33% pricier.
-    # Previous: minimax-m2.5 (fastest reliable tool-looper, 2026-08-27 screen).
-    YUMI_MODEL: str = os.environ.get("YUMI_MODEL", "deepseek-v4.1-flash")
-    # Safety cap on the tool-calling loop per user message.
-    YUMI_MAX_TOOL_ITERATIONS: int = int(os.environ.get("YUMI_MAX_TOOL_ITERATIONS", "6"))
-    # Output cap per LLM turn. The prompt asks for short replies; this bounds
-    # the answer turn (which dominates latency) for verbose models.
-    YUMI_MAX_TOKENS: int = int(os.environ.get("YUMI_MAX_TOKENS", "800"))
-    # Reasoning models (e.g. DeepSeek-V4.1-Flash-1017) count hidden thinking
-    # against max_tokens; with thinking on, the 800-token cap left some
-    # replies empty or cut off (2026-12-04). "off" asks the provider to skip
-    # thinking; a provider that rejects the parameter is retried without it.
-    YUMI_THINKING: str = os.environ.get("YUMI_THINKING", "off").strip().lower()
-
-    # Acenta hosted agents ("Cloud" tab). Disabled unless both are set; the
-    # secret authenticates this server to Acenta's integration API.
-    ACENTA_API_URL: str = os.environ.get("ACENTA_API_URL", "")
-    ACENTA_INTEGRATION_SECRET: str = os.environ.get("ACENTA_INTEGRATION_SECRET", "")
-
-    # Google OAuth (for "Sign in with Google" Gemini integration)
-    GOOGLE_OAUTH_CLIENT_ID: str = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
-    GOOGLE_OAUTH_CLIENT_SECRET: str = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
-    GOOGLE_OAUTH_REDIRECT_URI: str = os.environ.get(
-        "GOOGLE_OAUTH_REDIRECT_URI",
-        "https://workspace-endpoint.openagents.org/v1/cloud-agents/google/callback",
-    )
-
     # Invitations & transactional email. Invite links point at the workspace
     # frontend; email delivery goes through Resend when a key is configured
     # (otherwise invites are created but the email step is skipped).

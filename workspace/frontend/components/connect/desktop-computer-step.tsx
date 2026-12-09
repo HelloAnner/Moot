@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Cloud, Laptop, Monitor, Server, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Laptop, Monitor, Server, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -9,14 +9,13 @@ import type { DesktopComputer, DesktopHost } from '@/lib/desktop-host';
 import { Spinner } from '@/components/ui/spinner';
 
 /** Only the device connection is desktop-specific. Agent setup stays shared. */
-export function DesktopComputerStep({ host, workspaceId, workspaceName, onConnected, onOtherDevice, onCloudAgent }: {
+export function DesktopComputerStep({ host, workspaceId, workspaceName, onConnected, onOtherDevice }: {
   host: DesktopHost;
   workspaceId: string;
   workspaceName: string;
   onConnected: (nodeId: string) => void;
   onOtherDevice: () => void;
   /** Use a hosted or API-key agent instead of one on a device. */
-  onCloudAgent?: () => void;
 }) {
   const t = useT();
   const [computer, setComputer] = useState<DesktopComputer | null>(null);
@@ -177,8 +176,6 @@ export function DesktopComputerStep({ host, workspaceId, workspaceName, onConnec
         <div className="grid gap-5 sm:grid-cols-2">
           <AlternativeCard icon={Server} title={t('onboarding.otherDevice')} hint={t('onboarding.otherDeviceTypes')}
             action={t('onboarding.connectOtherDevice')} onClick={onOtherDevice} disabled={working} />
-          {onCloudAgent && <AlternativeCard icon={Cloud} title={t('onboarding.cloudAgent')} hint={t('onboarding.cloudAgentHint')}
-            action={t('onboarding.useCloudAgent')} onClick={onCloudAgent} disabled={working} />}
         </div>
       </div>
       <p className="text-center text-xs text-muted-foreground">{t('onboarding.computerNext')}</p>

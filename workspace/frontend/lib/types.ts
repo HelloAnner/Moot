@@ -208,7 +208,7 @@ export interface WorkspaceAgent {
   role: string;
   agentType: string | null;
   serverHost: string | null;
-  /** Device (node) the agent runs on; null for cloud agents. */
+  /** Device (node) the agent runs on; null for a manual-token join. */
   nodeId?: string | null;
   workingDir: string | null;
   description: string | null;
@@ -220,8 +220,6 @@ export interface WorkspaceAgent {
   status: string;
   lastHeartbeatAt: string | null;
   joinedAt: string | null;
-  /** True only for the built-in Yumi assistant; false/absent for all others. */
-  builtin?: boolean;
 }
 
 /** Per-skill install status stored under enabledSkills.skill_status[skillId]. */
@@ -880,7 +878,7 @@ export interface AgentCatalogDetail extends AgentCatalogEntry {
 }
 
 // ---------------------------------------------------------------------------
-// Cloud agents
+// Model provider catalog and workspace credentials
 // ---------------------------------------------------------------------------
 
 export interface CloudAgentProvider {
@@ -929,110 +927,6 @@ export interface CloudAgentModel {
   supportedProtocols?: string[];
 }
 
-/** A provider that hosts agent runtimes for the workspace (Acenta). */
-export interface HostedAgentProvider {
-  name: string;
-  label: string;
-  /** False until the server is configured to reach the provider. */
-  available: boolean;
-  harness: string;
-  url: string;
-}
-
-/** One of the signed-in user's Acenta agents, as seen from this workspace. */
-export interface AcentaAgent {
-  id: string;
-  name: string;
-  agentName: string;
-  state: string;
-  tier: string | null;
-  url: string;
-  /** Acenta's launch page while the agent waits for sign-in or payment. */
-  launchUrl: string | null;
-  inThisWorkspace: boolean;
-  workspaces: number;
-  workspaceLimit: number;
-}
-
-export interface AcentaAccount {
-  /** False until the user has an Acenta account (same OpenAgents sign-in or email). */
-  hasAccount: boolean;
-  agents: AcentaAgent[];
-  agentLimit: number;
-}
-
-/** How one Acenta agent is paid for. */
-export interface AcentaAgentUsage {
-  id: string;
-  /** included: no charge for this account; usage: from the balance; pass: monthly pass; subscription: monthly card plan. */
-  mode: 'included' | 'usage' | 'pass' | 'subscription';
-  tier: string | null;
-  status: string | null;
-  spentThisMonthCents: number;
-  /** When a monthly pass ends. */
-  renewalAt: string | null;
-}
-
-/** The signed-in user's Acenta balance and this month's spend. */
-export interface AcentaUsage {
-  hasAccount: boolean;
-  billingEnabled: boolean;
-  balanceEnabled: boolean;
-  balanceCents: number;
-  spentThisMonthCents: number;
-  autoTopup: boolean;
-  agents: AcentaAgentUsage[];
-  /** Acenta's dashboard, where the balance is topped up and plans are changed. */
-  manageUrl: string | null;
-  /** A time-limited Acenta offer (e.g. Black Friday) while it runs. */
-  offer?: AcentaOffer | null;
-}
-
-/** A time-limited Acenta offer for new customers' first monthly agent. */
-export interface AcentaOffer {
-  name: string;
-  percentOff: number;
-  months: number;
-  tiers: string[] | null;
-  endsAt: string;
-  /** False once this user has had a monthly agent (the offer is for new customers). */
-  eligible: boolean;
-  url: string | null;
-  monthlyPrices?: Record<string, { price_cents: number; offer_cents: number }>;
-}
-
-/** An agent whose runtime a provider hosts; it joins like any other agent. */
-export interface HostedAgent {
-  agentName: string;
-  displayName: string;
-  provider: string;
-  status: 'launching' | 'setup' | 'active' | 'terminating' | 'linked' | 'starting' | 'attention' | 'offline';
-  /** Added here from the owner's Acenta account; removing only disconnects it. */
-  linked?: boolean;
-  externalId?: string | null;
-  /** Acenta launch page (sign-in and payment) while status is "setup". */
-  setupUrl: string | null;
-  /** From the agent's own heartbeats. */
-  presence: 'online' | 'offline';
-  ownerEmail: string;
-  createdAt: string | null;
-}
-
-export interface CloudAgentConfig {
-  agentName: string;
-  provider: string;
-  model: string;
-  category: 'chat' | 'image' | 'audio';
-  apiKeyMasked: string;
-  baseUrl: string | null;
-  systemPrompt: string | null;
-  maxTokens: number | null;
-  status: string;
-  /** Server-managed built-in (Yumi): model + credentials are fixed by the server. */
-  managed?: boolean;
-  createdAt: string | null;
-}
-
 // ---------------------------------------------------------------------------
 // ONM Event types (event-native API)
 // ---------------------------------------------------------------------------
@@ -1062,7 +956,7 @@ export interface NetworkAgent {
   status: string;
   agent_type: string | null;
   server_host: string | null;
-  /** Device (node) the agent runs on; null for cloud agents. */
+  /** Device (node) the agent runs on; null for a manual-token join. */
   node_id?: string | null;
   working_dir: string | null;
   description: string | null;
@@ -1071,8 +965,6 @@ export interface NetworkAgent {
   model?: string | null;
   last_heartbeat_at: string | null;
   joined_at: string | null;
-  /** True only for the built-in Yumi assistant; false/absent for all others. */
-  builtin?: boolean;
 }
 
 export interface NetworkChannel {
@@ -1202,7 +1094,6 @@ export function networkAgentToWorkspaceAgent(agent: NetworkAgent): WorkspaceAgen
     status: agent.status,
     lastHeartbeatAt: agent.last_heartbeat_at || null,
     joinedAt: agent.joined_at || null,
-    builtin: agent.builtin ?? false,
     ...collabAgentFields(agent),  // v1.1 M1: ownership / visibility / runtime
   };
 }
@@ -1277,7 +1168,7 @@ export type AgentVisibility = 'team' | 'personal';
 export type ChannelVisibility = 'workspace' | 'private' | 'public';
 /** Whose credits a shared request burns. Null = not declared (treated as owner). */
 export type CostOwner = 'owner' | 'workspace' | 'requester';
-/** Derived from the agent's node: null for cloud agents / unknown. */
+/** Derived from the agent's node: null when unknown. */
 export type AgentRuntimeStatus = 'online' | 'offline' | null;
 
 export interface NetworkAgent {

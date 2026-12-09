@@ -144,8 +144,7 @@ def _ensure_channel(db, workspace, binding: IntegrationBinding,
         platform_label = "Feishu" if (binding.config or {}).get("domain", "feishu") == "feishu" else "Lark"
     else:
         platform_label = "Telegram"
-    from app.services.personal_assistant import is_yumi
-    default_agent = None if is_yumi(db, workspace.id, binding.default_agent) else binding.default_agent
+    default_agent = binding.default_agent
     channel = Channel(
         workspace_id=str(workspace.id),
         name=name,
@@ -255,13 +254,6 @@ def ingest_external_message(
         except Exception:
             pass
 
-        # Cloud agents / workflow runs never poll — invoke them like the
-        # POST /v1/events route does.
-        try:
-            from app.services.cloud_agent import invoke_cloud_agents
-            asyncio.run(invoke_cloud_agents(str(workspace.id), snapshot))
-        except Exception:
-            logger.exception("integrations: cloud agent invoke failed")
         try:
             from app.services.workflow import advance_workflow
             advance_workflow(str(workspace.id), snapshot)

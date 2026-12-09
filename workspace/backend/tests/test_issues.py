@@ -9,10 +9,17 @@ from sqlalchemy import func, select
 from app.models import Channel, EventRecord, WorkspaceMember
 
 
-@pytest.fixture(autouse=True)
-def cloud_dispatch():
-    with patch("app.services.cloud_agent.invoke_cloud_agents", new_callable=AsyncMock) as invoke:
-        yield invoke
+@pytest.fixture
+def issue_dispatch():
+    from app.routers import issues
+
+    with patch.object(issues, "_emit_event_blocking", wraps=issues._emit_event_blocking) as emit:
+        yield emit
+
+
+def _posted_issue_event(issue_dispatch):
+    return next(call.args[0] for call in reversed(issue_dispatch.call_args_list)
+                if call.args[0].type == "workspace.message.posted")
 
 
 def add_agents(client, ws, issue, names=("agent-alpha",)):
@@ -572,7 +579,7 @@ def test_remove_inferred_agent_prevents_future_mentions_and_readd_restores(clien
     assert any(p["source"] == "openagents:agent-alpha" for p in detail(client, workspace, issue)["participants"])
 
 
-def test_mentioned_service_still_waits_for_reviewer(client, workspace, db, two_members, cloud_dispatch):
+def test_mentioned_service_still_waits_for_reviewer(client, workspace, db, two_members, issue_dispatch):
     from app.models import ApprovalRequest
     agent = db.get(WorkspaceMember, (workspace["id"], "agent-alpha"))
     agent.request_approver_email = "ann@acme.test"
@@ -582,10 +589,10 @@ def test_mentioned_service_still_waits_for_reviewer(client, workspace, db, two_m
     assert response.status_code == 200 and not response.json()["data"].get("dispatch_error"), response.text
     approval = db.execute(select(ApprovalRequest).where(ApprovalRequest.kind == "service_request")).scalar_one()
     assert approval.status == "pending" and approval.assignee_email == "ann@acme.test"
-    assert cloud_dispatch.call_args.args[1]["metadata"]["target_agents"] == ["__no_response__"]
+    assert _posted_issue_event(issue_dispatch).metadata["target_agents"] == ["__no_response__"]
 
 
-def test_only_added_mentioned_agents_receive_request_even_when_context_mentions_others(client, workspace, db, cloud_dispatch):
+def test_only_added_mentioned_agents_receive_request_even_when_context_mentions_others(client, workspace, db, issue_dispatch):
     db.add(WorkspaceMember(workspace_id=workspace["id"], agent_name="agent-beta"))
     db.commit()
     issue = create(client, workspace, description="@agent-beta is mentioned in background context")
@@ -593,8 +600,8 @@ def test_only_added_mentioned_agents_receive_request_even_when_context_mentions_
     response = client.post(path(workspace, f"/{issue['id']}/comments"), headers=headers(workspace),
                            json={"content": "Please investigate @agent-alpha. Ask @agent-beta later."})
     assert response.status_code == 200 and response.json()["data"].get("channel_name"), response.text
-    event = cloud_dispatch.call_args.args[1]
-    assert event["metadata"]["target_agents"] == ["agent-alpha"]
+    event = _posted_issue_event(issue_dispatch)
+    assert event.metadata["target_agents"] == ["agent-alpha"]
     assert detail(client, workspace, issue)["threads"][0]["agents"] == ["agent-alpha"]
 
 
@@ -910,7 +917,7 @@ def test_followup_does_not_copy_private_linked_replies_into_public_work(client, 
     assert 'Here are my findings.' not in kickoff.payload['content']
 
 
-def test_work_request_includes_selected_knowledge_without_changing_issue_context(client, workspace, db, cloud_dispatch):
+def test_work_request_includes_selected_knowledge_without_changing_issue_context(client, workspace, db, issue_dispatch):
     from app.models import KnowledgeEntry
     entry = KnowledgeEntry(workspace_id=workspace['id'], slug='runtime-guide', title='Runtime guide @agent-beta',
                            created_by='human:alice', visibility='public')
@@ -923,9 +930,9 @@ def test_work_request_includes_selected_knowledge_without_changing_issue_context
     assert response.status_code == 200, response.text
     comment = response.json()['data']
     assert comment['content'].count('@knowledge:runtime-guide') == 1
-    event = cloud_dispatch.call_args.args[1]
-    assert '@knowledge:runtime-guide' in event['payload']['content']
-    assert event['metadata']['target_agents'] == ['agent-alpha']
+    event = _posted_issue_event(issue_dispatch)
+    assert '@knowledge:runtime-guide' in event.payload['content']
+    assert event.metadata['target_agents'] == ['agent-alpha']
     assert detail(client, workspace, issue)['knowledge_ids'] == []
     db.refresh(entry)
     assert entry.visibility == 'public'
@@ -952,7 +959,7 @@ def test_request_context_checks_access_before_saving_or_dispatching(client, work
     assert db.scalar(select(func.count()).select_from(IssueComment).where(IssueComment.issue_id == issue['id'])) == 0
 
 
-def test_direct_mentions_continue_latest_thread_and_reply_targets_exact_thread(client, workspace, db, cloud_dispatch):
+def test_direct_mentions_continue_latest_thread_and_reply_targets_exact_thread(client, workspace, db, issue_dispatch):
     from app.models import ChannelMember, IssueThread
     issue = create(client, workspace)
     first = request_work(client, workspace, issue).json()['data']['channel_name']
@@ -968,21 +975,21 @@ def test_direct_mentions_continue_latest_thread_and_reply_targets_exact_thread(c
     before = db.scalar(select(func.count()).select_from(Channel))
     result = request_work(client, workspace, issue, instruction='Follow up').json()['data']
     assert result['channel_name'] == 'newer-work'
-    assert cloud_dispatch.call_args.args[1]['payload']['content'] == '@agent-alpha Follow up'
-    assert cloud_dispatch.call_args.args[1]['metadata']['target_agents'] == ['agent-alpha']
+    assert _posted_issue_event(issue_dispatch).payload['content'] == '@agent-alpha Follow up'
+    assert _posted_issue_event(issue_dispatch).metadata['target_agents'] == ['agent-alpha']
     answer = next(c for c in detail(client, workspace, issue)['comments'] if c['id'] == 'original-answer')
     assert answer['reply_channel_name'] == first
     response = client.post(path(workspace, f"/{issue['id']}/comments"), headers=headers(workspace),
         json={'content': '@agent-alpha Fix this one', 'source': 'human:alice', 'reply_to_event_id': 'original-answer'})
     assert response.status_code == 200, response.text
     assert response.json()['data']['channel_name'] == first
-    assert cloud_dispatch.call_args.args[1]['target'] == f'channel/{first}'
-    assert cloud_dispatch.call_args.args[1]['payload']['content'] == '@agent-alpha Fix this one'
+    assert _posted_issue_event(issue_dispatch).target == f'channel/{first}'
+    assert _posted_issue_event(issue_dispatch).payload['content'] == '@agent-alpha Fix this one'
     assert db.scalar(select(func.count()).select_from(Channel)) == before
 
 
 @pytest.mark.parametrize('invalid', ['missing', 'unlinked', 'thinking', 'archived', 'other-agent'])
-def test_invalid_reply_does_not_save_comment_or_dispatch(client, workspace, db, cloud_dispatch, invalid):
+def test_invalid_reply_does_not_save_comment_or_dispatch(client, workspace, db, issue_dispatch, invalid):
     issue = create(client, workspace, channel_name=workspace['channel']['name'])
     seed_reply(db, workspace, 'answer', message_type='thinking' if invalid == 'thinking' else 'chat')
     if invalid == 'unlinked':
@@ -996,13 +1003,13 @@ def test_invalid_reply_does_not_save_comment_or_dispatch(client, workspace, db, 
         add_agents(client, workspace, issue, ('agent-beta',))
     db.commit()
     before = len(detail(client, workspace, issue)['comments'])
-    cloud_dispatch.reset_mock()
+    issue_dispatch.reset_mock()
     response = client.post(path(workspace, f"/{issue['id']}/comments"), headers=headers(workspace),
         json={'content': '@agent-beta hi' if invalid == 'other-agent' else '@agent-alpha hi',
               'reply_to_event_id': 'missing' if invalid == 'missing' else 'answer'})
     assert response.status_code in (404, 409, 422), response.text
     assert len(detail(client, workspace, issue)['comments']) == before
-    cloud_dispatch.assert_not_called()
+    issue_dispatch.assert_not_called()
 
 
 def _signals(client, workspace, name):
@@ -1122,7 +1129,7 @@ def test_comment_attachments_reject_foreign_and_unreadable_files(client, workspa
     assert not [c for c in detail(client, workspace, issue)['comments'] if c['kind'] == 'comment']
 
 
-def test_agent_request_carries_comment_attachments(client, workspace, db, cloud_dispatch):
+def test_agent_request_carries_comment_attachments(client, workspace, db, issue_dispatch):
     from app.models import FileRecord
     db.add(FileRecord(id='clip', workspace_id=workspace['id'], filename='bug.mp4', content_type='video/mp4',
                       size=9, storage_key='k', uploaded_by='human:alice', owner='alice', visibility='public'))
@@ -1133,7 +1140,7 @@ def test_agent_request_carries_comment_attachments(client, workspace, db, cloud_
         json={'content': '@agent-alpha see the clip', 'source': 'human:alice', 'file_ids': ['clip']})
     assert response.status_code == 200, response.text
     assert response.json()['data']['channel_name']
-    attachments = cloud_dispatch.call_args.args[1]['payload']['attachments']
+    attachments = _posted_issue_event(issue_dispatch).payload['attachments']
     assert [a['file_id'] for a in attachments] == ['clip']
 
 

@@ -309,26 +309,6 @@ class TestDiscover:
         agent = next(a for a in agents if a["address"] == "openagents:agent-on-node")
         assert agent["node_id"] == redeemed["nodeId"]
 
-    def test_discover_node_id_is_null_for_cloud_agents(self, client, workspace, db):
-        """Cloud agents run on no device — the field is present and null."""
-        from app.models import WorkspaceMember
-
-        db.add(WorkspaceMember(
-            workspace_id=workspace["id"],
-            agent_name="cloud-bot",
-            agent_type="cloud:openagents",
-            status="online",
-        ))
-        db.commit()
-
-        resp = client.get("/v1/discover", params={"network": workspace["id"]},
-                          headers={"X-Workspace-Token": workspace["token"]})
-        assert resp.status_code == 200
-        agents = resp.json()["data"]["agents"]
-        agent = next(a for a in agents if a["address"] == "openagents:cloud-bot")
-        assert "node_id" in agent
-        assert agent["node_id"] is None
-
     def test_discover_nonexistent_network(self, client):
         """Discover on nonexistent network returns 404."""
         resp = client.get("/v1/discover", params={"network": "nonexistent"})

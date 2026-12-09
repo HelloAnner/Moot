@@ -159,8 +159,7 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
     agents = []
     for m in members:
         status = m.status
-        is_cloud = (m.agent_type or "").startswith("cloud:")
-        if not is_cloud and m.last_heartbeat:
+        if m.last_heartbeat:
             # Ensure timezone-aware comparison (SQLite stores naive datetimes)
             heartbeat = m.last_heartbeat
             if heartbeat.tzinfo is None:
@@ -176,7 +175,6 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
             "description": m.description,
             "workingDir": m.working_dir if viewer.machine or viewer.email == m.owner_email else None,
             "model": m.model,
-            "builtin": (m.agent_type or "") == "cloud:openagents",
             "lastHeartbeatAt": m.last_heartbeat.isoformat() if m.last_heartbeat else None,
             "joinedAt": m.joined_at.isoformat() if m.joined_at else None,
         })
@@ -209,10 +207,7 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
     }
 
 
-def _format_channel(ch: Channel, db=None) -> dict:
-    from app.services.personal_assistant import is_yumi, is_personal_channel
-    personal = db is not None and is_personal_channel(db, ch)
-    builtin = db is not None and is_yumi(db, ch.workspace_id, "yumi")
+def _format_channel(ch: Channel) -> dict:
     return {
         "channelId": str(ch.id),
         "workspaceId": str(ch.workspace_id),
@@ -220,7 +215,7 @@ def _format_channel(ch: Channel, db=None) -> dict:
         "title": ch.title,
         "titleManuallySet": bool(ch.title_manually_set),
         "createdBy": ch.created_by,
-        "masterAgent": None if builtin and not personal and ch.master_agent == "yumi" else ch.master_agent,
+        "masterAgent": ch.master_agent,
         "orchestrationMode": "workflow" if ch.orchestration_mode == "workflow" else "dynamic",
         "responseMode": ch.response_mode or "proactive",
         "orchestrationInstruction": ch.orchestration_instruction,
@@ -230,8 +225,8 @@ def _format_channel(ch: Channel, db=None) -> dict:
         "status": ch.status,
         "starred": bool(ch.starred),
         "isChannel": bool(ch.is_channel),
-        "participants": [p.agent_name for p in (ch.participants or []) if not (builtin and not personal and p.agent_name == "yumi")],
-        "visibility": "private" if personal or (ch.visibility or "") == "private" else "public",
+        "participants": [p.agent_name for p in (ch.participants or [])],
+        "visibility": "private" if ch.visibility == "private" else "public",
         "ownerEmail": ch.owner_email,
         "participantsCanInvite": bool(ch.participants_can_invite),
         "membersCanAddAgents": bool(ch.members_can_add_agents),
@@ -356,17 +351,6 @@ def create_workspace(
             agent_name=body.agent_name,
         ))
 
-    # Auto-provision the built-in Yumi onboarding assistant (no-op when disabled
-    # or no server key is configured). Never let this block workspace creation.
-    try:
-        from app.services.yumi import provision_yumi, seed_welcome_thread
-        if provision_yumi(db, workspace) and not body.agent_name:
-            # Web-created workspace (no agent yet): seed a Yumi-led welcome
-            # thread so the first screen is a conversation, not an empty room.
-            seed_welcome_thread(db, workspace)
-    except Exception:
-        logger.warning("create_workspace: failed to provision Yumi", exc_info=True)
-
     db.commit()
     db.refresh(workspace)
 
@@ -375,7 +359,7 @@ def create_workspace(
         "slug": workspace.slug,
         "name": workspace.name,
         "token": token,
-        "channel": _format_channel(channel, db) if channel else None,
+        "channel": _format_channel(channel) if channel else None,
     })
 
 
@@ -473,8 +457,7 @@ def get_workspace(
     now = datetime.now(timezone.utc)
     data = _format_workspace(workspace, members, now, x_workspace_token, authorization)
     # Only expose setup state, not other members' private device connections.
-    # Offline devices and agents still count as an existing setup; Yumi does not.
-    has_agent = any((m.agent_type or "") != "cloud:openagents" for m in members)
+    has_agent = bool(members)
     has_device = db.execute(
         select(Node.id).where(Node.workspace_id == workspace.id).limit(1)
     ).first() is not None
@@ -707,18 +690,12 @@ def remove_member(
 
     if not member:
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
-    if member.agent_type == "cloud:openagents":
-        return json_response(ResponseCode.FORBIDDEN, "Yumi is your built-in assistant and cannot be removed")
     denied = _connection_management_error(db, workspace, member, x_workspace_token, authorization)
     if denied is not None:
         return denied
 
-    from app.services import hosted_agents
-    hosted = hosted_agents.release(db, workspace.id, agent_name)
     db.delete(member)
     db.commit()
-    if hosted is not None:
-        hosted_agents.schedule_termination(hosted.id)
 
     return success_response({"agent_name": agent_name, "removed": True})
 
@@ -896,25 +873,9 @@ def update_member(
                 "Model id must not contain control characters",
             )
         member.model = model or None
-        if (member.agent_type or "").startswith("cloud:"):
-            # Cloud agents execute server-side; their runtime reads
-            # cloud_agent_configs.model, so keep it in lockstep.
-            if member.model:
-                cloud_cfg = db.execute(
-                    select(CloudAgentConfig).where(
-                        CloudAgentConfig.workspace_id == workspace.id,
-                        CloudAgentConfig.agent_name == agent_name,
-                    )
-                ).scalar_one_or_none()
-                if cloud_cfg:
-                    cloud_cfg.model = member.model
-        else:
-            # Tell a live adapter about the change; it respawns its CLI with
-            # the new model on the next message (launchers without model
-            # support ignore unknown control actions).
-            _emit_agent_control_event(
-                db, workspace, agent_name, "model.set", {"model": member.model},
-            )
+        _emit_agent_control_event(
+            db, workspace, agent_name, "model.set", {"model": member.model},
+        )
 
     db.commit()
 
@@ -2114,7 +2075,7 @@ def get_channel(
     viewer = resolve_viewer(db, workspace, x_workspace_token, authorization)
     if not can_view_channel(db, str(workspace.id), viewer, channel):
         return json_response(ResponseCode.FORBIDDEN, "No access to this thread")
-    return success_response(_format_channel(channel, db))
+    return success_response(_format_channel(channel))
 
 
 # ---------------------------------------------------------------------------
@@ -2167,9 +2128,6 @@ def update_channel(
         return json_response(ResponseCode.BAD_REQUEST, "Choose proactive, passive, or a workflow; master mode is no longer supported")
     if body.master_agent is not None:
         return json_response(ResponseCode.BAD_REQUEST, "Master mode is no longer supported")
-    from app.services.personal_assistant import require_shareable_channel
-    if body.visibility is not None or body.is_channel or body.director_email is not None:
-        require_shareable_channel(db, channel)
     if body.visibility is not None:
         vis = normalize_visibility(body.visibility)
         if vis not in ("private", "public"):
@@ -2249,7 +2207,7 @@ def update_channel(
 
     db.commit()
     db.refresh(channel)
-    return success_response(_format_channel(channel, db) | ({"pinned": body.pinned} if body.pinned is not None else {}))
+    return success_response(_format_channel(channel) | ({"pinned": body.pinned} if body.pinned is not None else {}))
 
 
 # ---------------------------------------------------------------------------

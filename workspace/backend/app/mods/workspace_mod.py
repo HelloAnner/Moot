@@ -315,9 +315,6 @@ async def _handle_agent_remove(event: Event, ctx: PipelineContext) -> Optional[E
     if not member:
         return None
 
-    if member.agent_type == "cloud:openagents":
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Yumi is your built-in assistant and cannot be removed")
 
     was_master = member.role == "master"
     # Soft-delete: keep the row (status='removed') so a re-add can reactivate
@@ -327,13 +324,6 @@ async def _handle_agent_remove(event: Event, ctx: PipelineContext) -> Optional[E
     # (issue #347)
     member.status = "removed"
     db.flush()
-
-    # A provider-hosted runtime loses its credential now; callers ask the
-    # provider to terminate it once this transaction commits.
-    from app.services import hosted_agents
-    hosted = hosted_agents.release(db, workspace.id, agent_name)
-    if hosted is not None:
-        event.metadata["hosted_agent_id"] = hosted.id
 
     new_master_name = None
 
@@ -472,11 +462,6 @@ async def _handle_channel_create(event: Event, ctx: PipelineContext) -> Optional
     db = ctx.extra["db"]
     workspace = ctx.extra["workspace"]
     payload = event.payload or {}
-
-    from app.services.personal_assistant import is_yumi, PERSONAL_ONLY
-    requested = set(payload.get("participants") or []) | {payload.get("master")}
-    if any(is_yumi(db, workspace.id, name) for name in requested):
-        raise EventRejected("workspace_mod", PERSONAL_ONLY)
 
     # Permission model v1.1: a thread an identified person creates is PRIVATE
     # and owned by them unless the payload says 'public' ('workspace' is the
@@ -623,9 +608,6 @@ def _guard_private_resume(db, workspace, event: Event, payload: dict, creator_em
             Channel.name == resume_from,
         )
     ).scalar_one_or_none()
-    from app.services.personal_assistant import is_personal_channel, PERSONAL_ONLY
-    if source_channel is not None and is_personal_channel(db, source_channel):
-        raise EventRejected("workspace_mod", PERSONAL_ONLY)
     if source_channel is None or (source_channel.visibility or "workspace") != "private":
         return
 
@@ -684,8 +666,6 @@ def _can_change_agent_membership(event, ctx, channel, agent_name, *, adding):
                                f"Bearer {bearer}" if bearer else None,
                                agent_name=agent_name_from_source(event.source))
     legacy_allowed = _is_channel_admin(event.source or "", channel, agent_name)
-    if adding:
-        legacy_allowed = legacy_allowed or _is_builtin_manager(db, workspace, event.source or "")
     if viewer.machine:
         return legacy_allowed
     owner = (channel.owner_email or "").strip().lower()
@@ -745,10 +725,6 @@ async def _handle_channel_join(event: Event, ctx: PipelineContext) -> Optional[E
     if not channel:
         raise EventRejected("workspace_mod", "channel_not_found")
 
-    from app.services.personal_assistant import is_yumi, is_personal_channel, PERSONAL_ONLY
-    if is_yumi(db, workspace.id, agent_name) or is_personal_channel(db, channel):
-        raise EventRejected("workspace_mod", PERSONAL_ONLY)
-
     if not _can_change_agent_membership(event, ctx, channel, agent_name, adding=True):
         raise EventRejected(
             "workspace_mod",
@@ -804,10 +780,6 @@ async def _handle_channel_leave(event: Event, ctx: PipelineContext) -> Optional[
     ).scalar_one_or_none()
     if not channel:
         raise EventRejected("workspace_mod", "channel_not_found")
-
-    from app.services.personal_assistant import is_personal_channel, PERSONAL_ONLY
-    if is_personal_channel(db, channel):
-        raise EventRejected("workspace_mod", PERSONAL_ONLY)
 
     if not _can_change_agent_membership(event, ctx, channel, agent_name, adding=False):
         raise EventRejected(
@@ -871,16 +843,13 @@ def _member_is_online(m) -> bool:
     A crashed daemon leaves ``status='online'`` forever — the column is only
     flipped to 'offline' on a *clean* leave/heartbeat-timeout path — so the
     column alone is unreliable. We additionally require a fresh heartbeat,
-    matching how /v1/discover and the agents list compute liveness. Cloud
-    agents have no heartbeat loop, so for them the status column is trusted.
+    matching how /v1/discover and the agents list compute liveness.
     """
     from datetime import timedelta
 
     from app.config import config
     if (m.status or "").lower() != "online":
         return False
-    if (getattr(m, "agent_type", "") or "").startswith("cloud:"):
-        return True
     hb = m.last_heartbeat
     if not hb:
         return False
@@ -1078,11 +1047,8 @@ def _explicit_agent_targets(
     explicitly; None when it doesn't (caller falls back to the router).
 
     Two unambiguous forms are honored, so they never depend on the LLM
-    router's judgment (which has dropped an explicit "@yumi done" as "stop"
-    and woken agents that were merely referred to):
-      • metadata.explicit_targets — the sender declares exactly who it is
-        handing off to (the built-in assistant derives this from the
-        @mentions in its reply; an empty list means "nobody").
+    router's judgment:
+      • metadata.explicit_targets — the sender declares who to address.
       • a LEADING @mention ("@bob can you verify?") — the message opens by
         addressing one agent.
     Self-targets and unknown names are dropped. Names in ``exclude`` are
@@ -1107,21 +1073,6 @@ def _explicit_agent_targets(
         return [] if lead in excluded else [lead]
     return None
 
-
-def _is_builtin_manager(db, workspace, event_source: str) -> bool:
-    """The built-in assistant (provider "openagents") manages thread
-    membership on the human's behalf, whether or not it leads the thread."""
-    from app.models import WorkspaceMember
-    src = event_source or ""
-    if not src.startswith("openagents:"):
-        return False
-    member = db.execute(
-        select(WorkspaceMember).where(
-            WorkspaceMember.workspace_id == workspace.id,
-            WorkspaceMember.agent_name == src[len("openagents:"):],
-        )
-    ).scalar_one_or_none()
-    return bool(member and (member.agent_type or "") == "cloud:openagents")
 
 
 def _prompt_inline(text: str) -> str:
@@ -2309,9 +2260,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         )
     ).scalars().all()
     known_agents = [m.agent_name for m in all_members]
-    builtin_names = {
-        m.agent_name for m in all_members if (m.agent_type or "") == "cloud:openagents"
-    }
     _sender_email = None
     if event.source.startswith("human:"):
         from app.services.message_identity import human_sender_email
@@ -2329,13 +2277,10 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
             )
         ).scalar_one_or_none()
 
-    from app.services.personal_assistant import is_personal_channel
-    personal_channel = channel is not None and is_personal_channel(db, channel)
-
     # v1.1: a person may not post into a private thread they are not in.
     # (The REST layer already refuses identified callers; this catches the
     # pipeline path and token-only clients that still identify the sender.)
-    if channel is not None and (personal_channel or (channel.visibility or "workspace") == "private") and event.source.startswith("human:"):
+    if channel is not None and channel.visibility == "private" and event.source.startswith("human:"):
         from app.services.visibility import Viewer as _Viewer, can_view_channel as _cvc
         if not _cvc(db, str(workspace.id), _Viewer(False, _sender_email), channel):
             logger.info("workspace_mod: refused post to private thread %s by %s", channel.name, _sender_email)
@@ -2401,12 +2346,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         # chat in the channel pushes to this human's devices.
         _join_channel_as_human(channel, event.payload or {}, db, event.metadata)
 
-    if personal_channel:
-        # Mentions and old workflows must never invite specialists into personal
-        # history. Yumi can delegate into a separate work thread instead.
-        event.metadata["target_agents"] = ["yumi"] if event.source.startswith(("human:", "system:watch")) else ["__no_response__"]
-        return event
-
     # ── Workflow-driven channel: the workflow engine owns routing ──
     # When a WorkflowRun is active on this channel, a step-instruction message
     # (posted by the engine under a system: source) is targeted at the current
@@ -2428,9 +2367,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
             # the *agent's* replies as step output, so an interjection can't
             # accidentally advance the run. During a human step, the engine
             # checks the assignee and requires a clear completion response.
-            from app.services.personal_assistant import is_yumi
-            if is_yumi(db, workspace.id, step_agent):
-                step_agent = None
             if step_agent and (source.startswith("system:") or source.startswith("human:")):
                 conversation_targets = (await _conversation_targets(event, channel, db, workspace, [step_agent])) if source.startswith("human:") else None
                 targets = conversation_targets if conversation_targets is not None else [step_agent]
@@ -2473,27 +2409,10 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
     # daemon is down (an offline target just strands the message).
     online_names = _online_participant_names(db, workspace, channel)
 
-    # Personal Yumi may only respond in a legacy personal/welcome conversation.
-    # Old group memberships do not grant permission to invoke it.
-    protected = builtin_names
-    explicit = _explicit_agent_targets(event, content, known_agents, exclude=protected)
-
-    if protected and any(m in protected for m in mentions):
-        mentions = [m for m in mentions if m not in protected]
-        if event.source.startswith("human:") and not channel.name.startswith("routines:"):
-            names = ", ".join(sorted(protected))
-            _post_system_notice(
-                db, workspace, channel.name,
-                f"ℹ️ {names} is a personal assistant and cannot join team threads. "
-                f"Open a direct conversation with {names} from the sidebar.",
-                notice="builtin_not_in_thread",
-            )
+    explicit = _explicit_agent_targets(event, content, known_agents)
 
     # ── v1.1 M5: information vs execution in directed shared threads ──
-    # Decided after the builtin-mention strip so a mention that was removed
-    # does not count as "asking an agent". An informational post is recorded
-    # and pushed like any message but starts no run, so it returns before the
-    # router, the master fallback and the offline-agent notice.
+    # An informational post is recorded without starting an agent run.
     _director_verdict = _director_rule(event, channel, mentions, _sender_email)
     director_targets = None
     if _director_verdict == "informational":
@@ -2502,7 +2421,7 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         # recipient is delivered like a mention, anything else stays
         # information for the record.
         director_targets = await _non_director_targets(
-            event, channel, db, workspace, [n for n in known_agents if n not in protected]
+            event, channel, db, workspace, known_agents
         )
         if not director_targets:
             for key in ("routing_choice", "routing_decision", "router_unavailable"):
@@ -2519,10 +2438,10 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
     # ── Multi-agent channel: route per the thread's orchestration mode ──
     real_participants = [
         p for p in (channel.participants or [])
-        if p.agent_name != "__no_response__" and p.agent_name not in protected
+        if p.agent_name != "__no_response__"
     ]
     conversation_targets = director_targets if director_targets is not None else await _conversation_targets(
-        event, channel, db, workspace, [n for n in known_agents if n not in protected]
+        event, channel, db, workspace, known_agents
     )
     if event.source.startswith("openagents:") and _agent_chat_stopped(db, workspace, channel):
         # The user stopped this thread. Route nothing from one agent to
@@ -2593,7 +2512,6 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
         else:
             targets = _fallback_targets(event, channel, mentions, online_names)
 
-    targets = [name for name in targets if name not in protected]
 
     # ALWAYS set target_agents, even when nobody should respond.
     #
@@ -2646,8 +2564,7 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
                 db.delete(bogus)
             existing.discard("__no_response__")
         for agent_name in event.metadata.get("target_agents", []):
-            # Never auto-add the built-in: it joins only by deliberate user action.
-            if agent_name == "__no_response__" or agent_name in builtin_names:
+            if agent_name == "__no_response__":
                 continue
             if agent_name not in existing:
                 db.add(ChannelMember(channel_id=channel.id, agent_name=agent_name))

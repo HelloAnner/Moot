@@ -93,12 +93,11 @@ def test_issue_request_routes_completion_to_requester_through_event_pipeline(cli
     db.flush()
     db.add(WorkspaceMembership(workspace_id=workspace['id'], user_id=user.id, role='member'))
     db.commit()
-    with patch('app.services.cloud_agent.invoke_cloud_agents', new_callable=AsyncMock):
-        issue = create(client, workspace, source='human:owner@acme.test')
-        response = request_work(client, workspace, issue, source='human:requester@acme.test')
+    issue = create(client, workspace, source='human:owner@acme.test')
+    response = request_work(client, workspace, issue, source='human:requester@acme.test')
     channel_name = response.json()['data']['channel_name']
     request = db.scalar(select(EventRecord).where(EventRecord.target == f'channel/{channel_name}', EventRecord.type == 'workspace.message.posted'))
-    with patch('app.services.push.fanout_for_event') as fanout, patch('app.services.cloud_agent.invoke_cloud_agents', new_callable=AsyncMock):
+    with patch('app.services.push.fanout_for_event') as fanout:
         result = client.post('/v1/events', headers=headers(workspace), json={
             'network': workspace['id'], 'type': 'workspace.message.posted',
             'source': 'openagents:agent-alpha', 'target': f'channel/{channel_name}',

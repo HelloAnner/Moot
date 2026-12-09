@@ -71,19 +71,16 @@ def member_availability(db: Session, member: WorkspaceMember, now: Optional[date
     heartbeat, then whether it is busy. `busy` still means "will answer, later".
     """
     now = now or datetime.now(timezone.utc)
-    is_cloud = (member.agent_type or "").startswith("cloud:")
 
     status = member.status or "offline"
-    if not is_cloud and status == "online":
+    if status == "online":
         hb = _aware(member.last_heartbeat)
         if hb is None or (now - hb) > AGENT_TIMEOUT:
             status = "offline"
 
     runtime_status = None
     runtime_name = None
-    if is_cloud:
-        runtime_status = "online"
-    elif member.node_id:
+    if member.node_id:
         node = db.execute(select(Node).where(Node.id == member.node_id)).scalar_one_or_none()
         if node is not None:
             hb = _aware(node.last_heartbeat)

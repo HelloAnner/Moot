@@ -69,7 +69,7 @@ export function AgentOwnershipBadge({ agent, compact = false, model }: { agent: 
   const context = useContext(Context);
   const { currentUser } = useWorkspace();
   const t = useT();
-  if (!context || agent.builtin) return null;
+  if (!context) return null;
   const access = context.agents.find(item => item.agent_name === agent.agentName);
   const owner = access?.owner_email || agent.ownerEmail;
   if (!owner) return null;

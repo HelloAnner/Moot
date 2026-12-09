@@ -68,7 +68,7 @@ export function SearchMenu({ iconOnly = false }: { iconOnly?: boolean } = {}) {
 
   // The rail's views, in its order, plus Manage Agents.
   const pages: { mode: ViewMode; label: string; icon: React.ReactNode }[] = [
-    { mode: 'connect', label: agents.some((a) => !a.builtin) ? t('nav.manageAgents') : t('nav.connectAgent'), icon: <Bot /> },
+    { mode: 'connect', label: (agents.length > 0) ? t('nav.manageAgents') : t('nav.connectAgent'), icon: <Bot /> },
     { mode: 'threads', label: t('views.threads'), icon: <MessageSquare /> },
     { mode: 'issues', label: t('views.issues'), icon: <CircleDot /> },
     { mode: 'files', label: t('views.files'), icon: <FileText /> },

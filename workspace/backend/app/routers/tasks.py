@@ -179,7 +179,7 @@ def _clean_file_ids(db: Session, workspace_id: str, ids: Optional[List[str]]) ->
 
 def _task_attachments(db: Session, workspace_id: str, task: KanbanTask) -> list:
     """Attachment dicts for the task's files, in the shape chat messages use
-    (see cloud_agent._post_response), so agents/clients render them the same."""
+    so agents and clients render them the same."""
     from app.models import FileRecord
 
     from app.models import Issue

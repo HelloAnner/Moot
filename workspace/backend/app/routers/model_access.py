@@ -58,6 +58,75 @@ def _get_workspace_or_error(db, network, x_workspace_token, authorization):
     return workspace, None
 
 
+@router.get("/model-access/providers")
+async def list_providers():
+    """List model providers and their published models."""
+    from app.services.cloud_providers import providers_catalog
+
+    return success_response({"providers": providers_catalog()})
+
+
+# ---------------------------------------------------------------------------
+# POST /v1/model-probe — interactive credential/model check for agent forms
+# ---------------------------------------------------------------------------
+
+class ModelProbeRequest(BaseModel):
+    """Probe a credential (and optionally a model) before saving it.
+
+    ``provider`` is a PROVIDERS name, ``custom`` (OpenAI-compatible URL) or
+    ``custom-anthropic`` (Anthropic-compatible URL); both custom kinds
+    require ``base_url``.
+    """
+    network: str
+    provider: str                    # a PROVIDERS name, "custom", or "custom-anthropic"
+    api_key: str
+    base_url: Optional[str] = None   # custom/relay endpoint (OpenAI- or Anthropic-compatible)
+    model: Optional[str] = None      # when set, run a live completion check
+    protocol: Optional[Literal["openai", "anthropic"]] = None
+
+
+def _authorize_model_probe(
+    body: ModelProbeRequest,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    try:
+        workspace = _resolve_workspace(db, body.network)
+        if not workspace:
+            return json_response(ResponseCode.NOT_FOUND, "Network not found")
+        if not _verify_workspace_access(workspace, x_workspace_token, authorization):
+            return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace credentials")
+
+        return None
+    finally:
+        db.close()
+
+
+@router.post("/model-probe")
+async def model_probe(body: ModelProbeRequest, error=Depends(_authorize_model_probe)):
+    """Validate against the provider after releasing the authorization session."""
+    from app.services.cloud_providers import ANTHROPIC_COMPAT, PROVIDERS
+    from app.services.model_probe import probe
+
+    if error is not None:
+        return error
+
+    provider = body.provider.strip()
+    # Same credential kinds Model access accepts: "custom" (OpenAI-compatible
+    # URL) and "custom-anthropic" (Anthropic-compatible URL) live outside the
+    # catalog, so the Verify button must not reject them.
+    custom_kinds = ("custom", ANTHROPIC_COMPAT)
+    if provider not in custom_kinds and provider not in PROVIDERS:
+        return json_response(ResponseCode.BAD_REQUEST, f"Unknown provider '{provider}'")
+    if provider in custom_kinds and not (body.base_url or "").strip():
+        return json_response(ResponseCode.BAD_REQUEST, "base_url is required for a custom provider")
+    if not body.api_key.strip():
+        return json_response(ResponseCode.BAD_REQUEST, "api_key is required")
+
+    return success_response(await probe(provider, body.api_key, body.base_url, body.model, body.protocol))
+
+
 @router.get("/model-access")
 def list_model_access(
     network: str = Query(...),

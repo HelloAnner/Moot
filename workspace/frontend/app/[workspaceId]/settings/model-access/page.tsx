@@ -51,7 +51,7 @@ export default function ModelAccessSettingsPage() {
 
   useEffect(() => {
     load();
-    workspaceApi.getCloudProviders().then(setProviders).catch(() => {});
+    workspaceApi.getModelProviders().then(setProviders).catch(() => {});
   }, [load]);
 
   const remove = async (entry: ModelAccessEntry) => {

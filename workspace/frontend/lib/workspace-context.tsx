@@ -886,7 +886,7 @@ export function WorkspaceProvider({
     try {
       // The agents come from discover, as every other refresh takes them: the
       // workspace record's copies lack ownerEmail/canStartThread, and the
-      // sidebar filters on those — taking them dropped Yumi (and the viewer's
+      // sidebar filters on those — taking them dropped the viewer's
       // own agents) until the next discovery poll put them back.
       const [ws, discovery] = await Promise.all([
         workspaceApi.getWorkspace(),
@@ -2048,7 +2048,7 @@ export function WorkspaceProvider({
     const masterAgent = opts?.master;
     // Personal assistants stay in DMs, never in a thread's default roster.
     const participants = opts?.participants
-      || agents.filter((a) => !a.builtin).map((a) => a.agentName);
+      || agents.map((a) => a.agentName);
 
     const session = await workspaceApi.createChannel({
       title: opts?.title,

@@ -103,12 +103,6 @@ def update_thread_access(
     is_admin = ctx.is_admin
     from app.services.access_model import can_manage_thread_settings
     manage = can_manage_thread_settings(db, ctx.viewer, ch)
-    from app.services.personal_assistant import is_personal_channel, require_shareable_channel
-    if is_personal_channel(db, ch) and (
-        body.visibility is not None or body.owner_email is not None
-        or body.participants_can_invite is not None or body.members_can_add_agents is not None
-    ):
-        require_shareable_channel(db, ch)
     changed = {}
 
     if 'icon' in body.model_fields_set:
@@ -252,16 +246,13 @@ def fork_thread(
     ch = _get_channel(db, ctx, channel)
     if ch is None or not can_view_channel(db, ctx.wid, ctx.viewer, ch):
         return json_response(ResponseCode.NOT_FOUND, "Thread not found")
-    from app.services.personal_assistant import is_personal_channel
-    if is_personal_channel(db, ch):
-        return json_response(ResponseCode.FORBIDDEN, "Personal Yumi conversations cannot be forked")
     from app.routers.workspaces import _format_channel
     from app.services.thread_fork import fork_channel
     fork = fork_channel(db, ch, ctx.viewer.email, title=body.title)
     db.commit()
     db.refresh(fork)
     logger.info("thread_access: %s forked %s into %s", ctx.viewer.email, ch.name, fork.name)
-    return success_response(_format_channel(fork, db))
+    return success_response(_format_channel(fork))
 
 
 @router.get("/admin/private-threads")

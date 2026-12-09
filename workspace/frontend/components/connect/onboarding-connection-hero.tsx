@@ -13,7 +13,6 @@ export function OnboardingConnectionHero({ workspaceName, onBack, onSetup }: { w
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       document.getElementById('onboarding-device-setup')?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'start' });
     };
-    // Switching from Cloud Agents mounts the local setup before the next frame.
     if (document.getElementById('onboarding-device-setup')) scroll();
     else window.requestAnimationFrame(scroll);
   };

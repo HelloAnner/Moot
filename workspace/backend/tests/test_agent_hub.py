@@ -18,12 +18,6 @@ def session_secret(monkeypatch):
     monkeypatch.setattr(config, "WORKSPACE_SESSION_SECRET", "test-session-secret-at-least-32-bytes")
 
 
-@pytest.fixture(autouse=True)
-def no_cloud_dispatch():
-    with patch("app.services.cloud_agent.invoke_cloud_agents", new_callable=AsyncMock):
-        yield
-
-
 @pytest.fixture
 def person(db, workspace):
     user = User(email="test@example.com", display_name="Tess")

@@ -11,16 +11,15 @@ from sqlalchemy.pool import QueuePool
 
 from app import database, main
 from app.database import get_db
-from app.models import CloudAgentConfig, ModelAccess
+from app.models import ModelAccess
 from app.services import model_probe
 from tests.conftest import TestingSessionLocal
 
 
-@pytest.mark.parametrize('kind', ['saved', 'raw', 'cloud'])
+@pytest.mark.parametrize('kind', ['saved', 'raw'])
 def test_model_probe_releases_transaction_before_provider_call(client, workspace, db, monkeypatch, kind):
     entry = ModelAccess(workspace_id=workspace['id'], provider='openai', label='test', api_key='test-secret')
-    cloud = CloudAgentConfig(workspace_id=workspace['id'], agent_name='test-models', provider='openai', model='test', api_key='test-secret')
-    db.add_all([entry, cloud])
+    db.add(entry)
     db.commit()
     access_id = entry.id
     db.close()
@@ -41,7 +40,7 @@ def test_model_probe_releases_transaction_before_provider_call(client, workspace
 
     monkeypatch.setitem(main.app.dependency_overrides, get_db, request_db)
     monkeypatch.setattr(model_probe, 'probe', probe)
-    path = {'saved': f'/v1/model-access/{access_id}/probe', 'raw': '/v1/model-probe', 'cloud': '/v1/cloud-agents/test-models/models'}[kind]
+    path = {'saved': f'/v1/model-access/{access_id}/probe', 'raw': '/v1/model-probe'}[kind]
     body = {'network': workspace['id']}
     if kind == 'raw':
         body.update(provider='openai', api_key='test-secret')

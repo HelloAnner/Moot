@@ -34,7 +34,6 @@ export function IssueAssigneeFilter({ value, onChange }: { value: AssigneeFilter
     return () => { active = false; };
   }, [workspace?.workspaceId]);
   const agentChoices: AssigneeChoice[] = agents
-    .filter((a) => !a.builtin)
     .map((a) => ({ id: `openagents:${a.agentName}`, name: agentLabel(a) }));
 
   const label = value === '' ? t('issues.anyAssignee')

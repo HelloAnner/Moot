@@ -90,17 +90,3 @@ def test_config_permissions_and_invalid_reviewers(client, workspace, db, people)
     assert client.patch(url, headers=_bearer('adam'), json={'request_approver_email': ''}).status_code == 200
     assert send(client, workspace).status_code == 200
     assert not db.execute(select(ApprovalRequest).where(ApprovalRequest.kind == 'service_request')).scalars().all()
-
-
-def test_cloud_dispatch_waits_for_review(client, workspace, db, configured, monkeypatch):
-    from unittest.mock import Mock
-    import app.services.cloud_agent as cloud
-    invoke = Mock()
-    monkeypatch.setattr(cloud, 'invoke_cloud_agents', invoke)
-    assert send(client, workspace).status_code == 200
-    assert invoke.call_args.args[1]['metadata']['target_agents'] == ['__no_response__']
-    a = request(db, workspace)
-    result = client.post(f'/v1/approvals/{a.id}/approve', headers=_bearer('mia'), json={'network': workspace['id']})
-    assert result.status_code == 200, result.text
-    assert invoke.call_args.args[1]['metadata']['target_agents'] == ['agent-alpha']
-    assert invoke.call_count == 2

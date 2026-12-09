@@ -48,7 +48,7 @@ export function NavMain({ onNavigate }: { onNavigate?: () => void }) {
     onNavigate?.();
   };
 
-  const hasAgents = agents.filter((a) => isRecentAgent(a) && !a.builtin).length > 0;
+  const hasAgents = agents.filter((a) => isRecentAgent(a)).length > 0;
   const items: NavItem[] = [
     {
           mode: 'threads',

@@ -12,12 +12,7 @@ import type {
   BrowserPersistentContext,
   BrowserTab,
   BrowserTabLimits,
-  CloudAgentConfig,
   CloudAgentProvider,
-  HostedAgent,
-  HostedAgentProvider,
-  AcentaAccount,
-  AcentaUsage,
   DMConversation,
   EventPollResponse,
   KanbanTask,
@@ -923,7 +918,6 @@ class WorkspaceApi {
     /** Emails of people @mentioned — the backend notifies each of them. */
     mentionedHumans?: string[],
     replyTo?: string,
-    /** Extra event metadata, e.g. `yumi_setup` for a setup choice tapped in a Yumi message. */
     metadata?: Record<string, unknown>,
   ): Promise<ONMEvent> {
     return this.sendEvent({
@@ -1617,7 +1611,6 @@ class WorkspaceApi {
       status: a.status,
       lastHeartbeatAt: null,
       joinedAt: null,
-      builtin: a.builtin ?? false,
     }));
   }
 
@@ -1704,139 +1697,12 @@ class WorkspaceApi {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Cloud agents
-  // ---------------------------------------------------------------------------
-
-  async getCloudProviders(): Promise<CloudAgentProvider[]> {
-    const res = await this.request<{ providers: CloudAgentProvider[] }>('/v1/cloud-agents/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
+  async getModelProviders(): Promise<CloudAgentProvider[]> {
+    const res = await this.request<{ providers: CloudAgentProvider[] }>('/v1/model-access/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
     return res.providers;
   }
 
   /** The models a cloud agent's own key and endpoint serve (list-mode probe). */
-  async listCloudAgentModels(agentName: string): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>(`/v1/cloud-agents/${encodeURIComponent(agentName)}/models`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace() }),
-    });
-  }
-
-  async listCloudAgents(): Promise<CloudAgentConfig[]> {
-    const res = await this.request<{ cloud_agents: CloudAgentConfig[] }>(
-      `/v1/cloud-agents?network=${this.workspaceId}`
-    );
-    return res.cloud_agents;
-  }
-
-  async addCloudAgent(params: {
-    agentName: string;
-    provider: string;
-    model: string;
-    apiKey: string;
-    baseUrl?: string;
-    systemPrompt?: string;
-    maxTokens?: number;
-  }): Promise<CloudAgentConfig> {
-    return this.request<CloudAgentConfig>('/v1/cloud-agents', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        agent_name: params.agentName,
-        provider: params.provider,
-        model: params.model,
-        api_key: params.apiKey,
-        base_url: params.baseUrl || null,
-        system_prompt: params.systemPrompt || null,
-        max_tokens: params.maxTokens || null,
-      }),
-    });
-  }
-
-  async updateCloudAgent(agentName: string, updates: {
-    model?: string;
-    apiKey?: string;
-    systemPrompt?: string;
-    maxTokens?: number;
-    status?: string;
-  }): Promise<CloudAgentConfig> {
-    return this.request<CloudAgentConfig>(`/v1/cloud-agents/${agentName}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...updates.model !== undefined && { model: updates.model },
-        ...updates.apiKey !== undefined && { api_key: updates.apiKey },
-        ...updates.systemPrompt !== undefined && { system_prompt: updates.systemPrompt },
-        ...updates.maxTokens !== undefined && { max_tokens: updates.maxTokens },
-        ...updates.status !== undefined && { status: updates.status },
-      }),
-    });
-  }
-
-  async removeCloudAgent(agentName: string): Promise<void> {
-    await this.request<unknown>(`/v1/cloud-agents/${agentName}?network=${this.workspaceId}`, {
-      method: 'DELETE',
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Hosted agents (Acenta)
-  // ---------------------------------------------------------------------------
-
-  async getHostedProviders(): Promise<HostedAgentProvider[]> {
-    const res = await this.request<{ providers: HostedAgentProvider[] }>('/v1/hosted-agents/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
-    return res.providers;
-  }
-
-  async listHostedAgents(): Promise<HostedAgent[]> {
-    const res = await this.request<{ hosted_agents: HostedAgent[] }>(
-      `/v1/hosted-agents?network=${this.requireWorkspace()}`
-    );
-    return res.hosted_agents;
-  }
-
-  async launchHostedAgent(displayName: string): Promise<HostedAgent> {
-    return this.request<HostedAgent>('/v1/hosted-agents', {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), display_name: displayName, provider: 'acenta' }),
-    });
-  }
-
-  /** The signed-in user's Acenta agents, marked with whether each is already here. */
-  async listMyAcentaAgents(): Promise<AcentaAccount> {
-    return this.request<AcentaAccount>(`/v1/hosted-agents/acenta/agents?network=${this.requireWorkspace()}`);
-  }
-
-  /** The signed-in user's Acenta balance, this month's spend and each agent's plan. */
-  async getMyAcentaUsage(): Promise<AcentaUsage> {
-    return this.request<AcentaUsage>(`/v1/hosted-agents/acenta/usage?network=${this.requireWorkspace()}`);
-  }
-
-  /** Add one of the user's existing Acenta agents to this workspace. */
-  async connectAcentaAgent(id: string): Promise<HostedAgent> {
-    return this.request<HostedAgent>(`/v1/hosted-agents/acenta/agents/${encodeURIComponent(id)}/connect`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace() }),
-    });
-  }
-
-  async removeHostedAgent(agentName: string): Promise<void> {
-    await this.request<unknown>(`/v1/hosted-agents/${encodeURIComponent(agentName)}?network=${this.requireWorkspace()}`, {
-      method: 'DELETE',
-    });
-  }
-
-  /** Mint a one-time Google OAuth consent URL. Authenticated via headers so
-   * the workspace token never appears in a URL (logs, browser history). */
-  async getGoogleOAuthUrl(agentName: string, model: string): Promise<{ url: string }> {
-    return this.request<{ url: string }>('/v1/cloud-agents/google/auth-url', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        agent_name: agentName,
-        model,
-      }),
-    });
-  }
 
   // ---------------------------------------------------------------------------
   // Collaborators (email-based sharing)

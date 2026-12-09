@@ -4,7 +4,6 @@ import { AgentMessageAccessProvider } from './agent-message-access';
 import { ThreadResources } from './thread-resources';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { ChatMessages } from './chat-messages';
-import { YumiGuide } from './yumi-guide';
 import { ChatInput } from './chat-input';
 import { ReplyCitation, citationFor } from './reply-citation';
 import { ThreadStatusBar } from './thread-status-bar';
@@ -17,7 +16,6 @@ import { HumanProfile } from './human-profile';
 import { arrangeQueuedMessages, queueHolder } from './use-queued-messages';
 import { useLayout } from '@/components/layout/layout-context';
 import type { WorkspaceMessage } from '@/lib/types';
-import { isYumiWelcome } from '@/lib/yumi-onboarding';
 import { useT } from '@/lib/i18n';
 import { useBrief } from './work-brief';
 import { useMe } from '@/hooks/use-me';
@@ -30,7 +28,6 @@ import { usePendingQueue } from './use-pending-queue';
 import { useThreadActivity } from './use-thread-activity';
 import { useThreadDm } from './use-thread-dm';
 import { useChatSend, type ReplyTargets } from './use-chat-send';
-import { AcentaStarterCards } from './acenta-starter-cards';
 import { ChatViewHeader } from './chat-view-header';
 import { ConnectAgentNotice, OfflineAgentsBanner, ProbeFailureBanner, type FailingProbe } from './chat-view-banners';
 import { NoThreadSelected, ThreadEmpty } from './chat-view-empty';
@@ -39,7 +36,7 @@ export { resetOptimisticStoreForTests } from './chat-message-cache';
 
 export function ChatView() {
   const { workspace, agents, loading: workspaceLoading, workspaceLoadError, currentUser, currentSessionId, setCurrentSessionId, sessions, markSessionUnarchived, consumeSkipFocus } = useWorkspace();
-  const hasConnectedAgent = agents.some((agent) => !agent.builtin && agent.status === 'online');
+  const hasConnectedAgent = agents.some((agent) => agent.status === 'online');
   const needsConnection = !workspaceLoading && !workspaceLoadError && !hasConnectedAgent;
   const t = useT();
   const { agentProbes, dismissedProbes, dismissProbe, retesting, retestAgent } = useAgentProbes();
@@ -81,12 +78,8 @@ export function ChatView() {
   });
 
   const dm = useThreadDm(currentSessionId, currentUser, agents);
-  const { isDM, counterpart: dmCounterpart, writable: dmWritable, withPerson: dmWithPerson } = dm;
+  const { isDM, writable: dmWritable, withPerson: dmWithPerson } = dm;
   const currentSession = sessions.find((s) => s.sessionId === currentSessionId);
-  const personalAssistantConversation = agents.some(agent => agent.builtin && (
-    isDM ? dmCounterpart === `openagents:${agent.agentName}`
-      : currentSession?.participants?.length === 1 && currentSession.participants[0] === agent.agentName
-  ));
   const [profileEmail, setProfileEmail] = useState<string | null>(null);
   useEffect(() => { setProfileEmail(null); }, [currentSessionId, viewMode]);
 
@@ -131,23 +124,7 @@ export function ChatView() {
     const dismissKey = JSON.stringify([workspaceKey, currentSessionId, entry.nodeId, name, entry.probe.since || entry.probe.at]);
     return dismissedProbes.has(dismissKey) ? [] : [{ name, entry, dismissKey }];
   });
-  const yumi = agents.find((agent) => agent.builtin && agent.agentName === 'yumi');
-  const isYumiDm = !!yumi && isDM && dmCounterpart === `openagents:${yumi.agentName}`;
-  const hasYumi = !!yumi && (isYumiDm || (!isDM && participants.includes(yumi.agentName)));
-  const lastMessage = chatLogMessages.at(-1);
-  const hasInlineWelcome = !!lastMessage && isYumiWelcome(lastMessage, yumi);
-  const showYumiGuide = hasYumi && !loading && !hasInlineWelcome && (!isYumiDm || displayMessages.length > 0);
   const canCompose = !isDM || dmWritable;
-  const acentaWelcome = dmWritable && dmCounterpart?.startsWith('openagents:acenta-')
-    ? displayMessages.find(message => message.metadata?.acenta_welcome === true &&
-        message.senderAddress === dmCounterpart && Array.isArray(message.metadata.suggestions))
-    : undefined;
-  const starterPrompts = Array.isArray(acentaWelcome?.metadata?.suggestions)
-    ? acentaWelcome.metadata.suggestions.filter((entry): entry is string => typeof entry === 'string').slice(0, 4)
-    : [];
-  const hasTriedStarter = !!acentaWelcome && displayMessages.some(message =>
-    message.senderType === 'human' || message.senderType === 'user'
-  );
   const appendMention = (email: string) => {
     const separator = currentDraft && !/\s$/.test(currentDraft) ? ' ' : '';
     handleDraftChange(`${currentDraft}${separator}@${email} `);
@@ -160,30 +137,26 @@ export function ChatView() {
         session={currentSession}
         dm={dm}
         onOpenProfile={setProfileEmail}
-        canShare={!personalAssistantConversation}
         onShare={() => setShareDialogOpen(true)}
       />
       <ThreadResources key={currentSessionId} queueMessages={displayMessages} pendingQueue={sessionPendingQueue} />
 
       {!needsConnection && <OfflineAgentsBanner participants={participants} agents={agents} />}
       <ProbeFailureBanner failing={failingProbes} retesting={retesting} onRetest={retestAgent} onDismiss={dismissProbe} />
-      {needsConnection && !dmWithPerson && !hasYumi && <ConnectAgentNotice onConnect={() => openView('connect')} />}
+      {needsConnection && !dmWithPerson && <ConnectAgentNotice onConnect={() => openView('connect')} />}
 
       {/* Messages */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {showYumiGuide && <YumiGuide showSetup={!agents.some((agent) => !agent.builtin)} canStartThread={hasConnectedAgent}
-          onSetupChoice={canCompose ? (method, label) => { void handleSend(label, [], [], [], { metadata: { yumi_setup: method } }); } : undefined} />}
         {loading ? (
           <div className="flex flex-1 items-center justify-center">
             <Spinner className="size-6 text-muted-foreground" />
           </div>
         ) : displayMessages.length === 0 ? (
-          <ThreadEmpty dm={dm} agents={agents} hasConnectedAgent={hasConnectedAgent} onQuick={(text, metadata) => handleSend(text, [], [], [], metadata ? { metadata } : {})} />
+          <ThreadEmpty dm={dm} hasConnectedAgent={hasConnectedAgent} />
         ) : (
           <ChatMessages
             messages={chatLogMessages}
             agents={agents}
-            agentDisplayFallback={dm.ownedAcenta}
             scrollKey={scrollKey}
             loadOlder={loadOlder}
             hasOlder={hasOlder}
@@ -214,17 +187,6 @@ export function ChatView() {
         {canCompose && (
           <div className="mx-auto w-full max-w-3xl px-3 pt-1 pb-2 lg:px-5 lg:pb-3 xl:max-w-4xl 2xl:max-w-6xl">
             <ThreadStatusBar channelName={currentSessionId} />
-            {hasTriedStarter && acentaWelcome && starterPrompts.length > 0 && (
-              <details key={currentSessionId} className="mb-1 text-sm">
-                <summary className="w-fit cursor-pointer rounded px-1.5 py-1 font-medium text-muted-foreground hover:text-foreground">
-                  {t('connect.acentaStarterTitle')}
-                </summary>
-                <div className="max-h-[40dvh] overflow-y-auto">
-                  <AcentaStarterCards agentName={acentaWelcome.senderName} suggestions={starterPrompts}
-                    onSuggestion={text => { void handleSend(text); }} />
-                </div>
-              </details>
-            )}
             {replyTarget && <ReplyCitation citation={citationFor(replyTarget)} onCancel={() => setReplyTargets(previous => ({ ...previous, [currentSessionId]: undefined }))} />}
             <ChatInput conversationId={currentSessionId}
               onSend={handleSend}

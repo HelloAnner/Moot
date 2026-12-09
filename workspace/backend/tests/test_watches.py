@@ -4,7 +4,7 @@
 The service opens sessions via its module-level ``SessionLocal`` (patched to
 the shared in-memory SQLite here, like the integrations tests). Cloud-agent
 invocation is stubbed to record calls: the point is that the wake-up lands in
-the origin thread targeted at the watcher and that the assistant gets invoked.
+the origin thread targeted at the watcher.
 """
 
 import asyncio
@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-import app.services.cloud_agent as cloud_agent
 import app.services.watches as svc
 from app.models import AgentWatch, EventRecord, KanbanTask
 from tests.conftest import TestingSessionLocal
@@ -22,18 +21,6 @@ from tests.conftest import TestingSessionLocal
 @pytest.fixture(autouse=True)
 def _patch_service_db(monkeypatch):
     monkeypatch.setattr(svc, "SessionLocal", TestingSessionLocal)
-
-
-@pytest.fixture
-def invoked(monkeypatch):
-    """Record cloud-agent invocations instead of running an LLM."""
-    calls = []
-
-    async def fake_invoke(workspace_id, snapshot):
-        calls.append((workspace_id, snapshot))
-
-    monkeypatch.setattr(cloud_agent, "invoke_cloud_agents", fake_invoke)
-    return calls
 
 
 @pytest.fixture
@@ -166,7 +153,7 @@ class TestApi:
 # ---------------------------------------------------------------------------
 
 class TestNotify:
-    def test_thread_watch_wakes_watcher_in_origin(self, client, workspace, setup, invoked):
+    def test_thread_watch_wakes_watcher_in_origin(self, client, workspace, setup):
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"])
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"], status_kind="completed"))
 
@@ -175,14 +162,11 @@ class TestNotify:
         assert wake["metadata"]["target_agents"] == ["yumi"]
         assert wake["metadata"]["watch"]["subject_thread"] == setup["work"]
         assert wake["metadata"]["watch"]["kind"] == "completed"
-        assert wake["metadata"]["cloud_agent_depth"] == 1
         content = wake["payload"]["content"]
         assert content.startswith("👀 Watch update")
         assert "agent-alpha" in content and "Sales report" in content
         assert "Report is ready." in content and "relay to Li Lei" in content
 
-        # The assistant is invoked with the wake-up snapshot.
-        assert len(invoked) == 1 and invoked[0][1]["source"] == "system:watch"
 
         db = TestingSessionLocal()
         try:
@@ -191,7 +175,7 @@ class TestNotify:
         finally:
             db.close()
 
-    def test_agent_watch_matches_any_thread(self, client, workspace, setup, invoked):
+    def test_agent_watch_matches_any_thread(self, client, workspace, setup):
         other = _make_thread(client, workspace, "Elsewhere", ["agent-alpha"], master="agent-alpha")
         _create_watch(client, workspace, setup["origin"], "agent", "agent-alpha")
         svc.notify_watchers(workspace["id"], _agent_event(other, content="done elsewhere"))
@@ -199,16 +183,15 @@ class TestNotify:
         assert wake["source"] == "system:watch" and "done elsewhere" in wake["payload"]["content"]
         assert wake["metadata"]["watch"]["kind"] == "reply"
 
-    def test_thread_and_agent_watch_coalesce_into_one_wake(self, client, workspace, setup, invoked):
+    def test_thread_and_agent_watch_coalesce_into_one_wake(self, client, workspace, setup):
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"])
         _create_watch(client, workspace, setup["origin"], "agent", "agent-alpha")
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"]))
         wakes = [e for e in _events(client, workspace, setup["origin"]) if e["source"] == "system:watch"]
         assert len(wakes) == 1
         assert len(wakes[0]["metadata"]["watch"]["ids"]) == 2
-        assert len(invoked) == 1
 
-    def test_guards(self, client, workspace, setup, invoked):
+    def test_guards(self, client, workspace, setup):
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"])
         _create_watch(client, workspace, setup["origin"], "agent", "agent-alpha")
         ignored = [
@@ -230,24 +213,23 @@ class TestNotify:
         ]
         for ev in ignored:
             svc.notify_watchers(workspace["id"], ev)
-        assert invoked == []
         assert not [e for e in _events(client, workspace, setup["origin"]) if e["source"] == "system:watch"]
 
-    def test_error_kind_and_max_fires(self, client, workspace, setup, invoked):
+    def test_error_kind_and_max_fires(self, client, workspace, setup):
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"], max_fires=2)
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"], content="boom", status_kind="error"))
         assert _events(client, workspace, setup["origin"])[0]["metadata"]["watch"]["kind"] == "error"
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"]))
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"]))  # exhausted → no third wake
         wakes = [e for e in _events(client, workspace, setup["origin"]) if e["source"] == "system:watch"]
-        assert len(wakes) == 2 and len(invoked) == 2
+        assert len(wakes) == 2
         db = TestingSessionLocal()
         try:
             assert db.execute(select(AgentWatch)).scalar_one().status == "exhausted"
         finally:
             db.close()
 
-    def test_task_thread_reports_column(self, client, workspace, setup, invoked, db):
+    def test_task_thread_reports_column(self, client, workspace, setup, db):
         task_ch = _make_thread(client, workspace, "hidden", ["agent-alpha"], master="agent-alpha")
         # Rename to a task thread and attach a Kanban card in Need Input.
         from app.models import Channel
@@ -262,15 +244,15 @@ class TestNotify:
         assert "need input" in wake["metadata"]["watch"]["kind"]
         assert "Ship it" in wake["payload"]["content"]
 
-    def test_expired_watch_does_not_fire(self, client, workspace, setup, invoked, db):
+    def test_expired_watch_does_not_fire(self, client, workspace, setup, db):
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"])
         w = db.execute(select(AgentWatch)).scalar_one()
         w.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
         db.commit()
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"]))
-        assert invoked == []
+        assert not [e for e in _events(client, workspace, setup["origin"]) if e["source"] == "system:watch"]
 
-    def test_route_hook_fires_end_to_end(self, client, workspace, setup, invoked, quiet_background):
+    def test_route_hook_fires_end_to_end(self, client, workspace, setup, quiet_background):
         """Posting an agent reply through POST /v1/events wakes the watcher."""
         _create_watch(client, workspace, setup["origin"], "thread", setup["work"])
         r = client.post("/v1/events", json={
@@ -282,9 +264,6 @@ class TestNotify:
         assert r.status_code == 200, r.text
         wake = _events(client, workspace, setup["origin"])[0]
         assert wake["source"] == "system:watch" and "All done." in wake["payload"]["content"]
-        # The route also invokes cloud agents for the original message; the
-        # wake-up must be exactly one extra invocation.
-        assert [s["source"] for _, s in invoked if s["source"] == "system:watch"] == ["system:watch"]
 
 
 # ---------------------------------------------------------------------------
@@ -297,98 +276,22 @@ class TestExpiry:
         w.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db.commit()
 
-    def test_silent_watch_gets_final_wake(self, client, workspace, setup, invoked, db):
+    def test_silent_watch_gets_final_wake(self, client, workspace, setup, db):
         wid = _create_watch(client, workspace, setup["origin"], "thread", setup["work"]).json()["data"]["watch"]["id"]
         self._expire(wid, db)
 
-        async def run():
-            n = await svc.expire_due(db)
-            await asyncio.sleep(0)  # let the scheduled invoke task run
-            return n
-
-        assert asyncio.run(run()) == 1
+        assert asyncio.run(svc.expire_due(db)) == 1
         db.expire_all()
         assert db.get(AgentWatch, wid).status == "expired"
         wake = _events(client, workspace, setup["origin"])[0]
         assert wake["source"] == "system:watch" and wake["payload"]["content"].startswith("⌛ Watch expired")
         assert wake["metadata"]["watch"]["kind"] == "expired"
-        assert len(invoked) == 1
 
-    def test_fired_watch_expires_quietly(self, client, workspace, setup, invoked, db):
+    def test_fired_watch_expires_quietly(self, client, workspace, setup, db):
         wid = _create_watch(client, workspace, setup["origin"], "thread", setup["work"]).json()["data"]["watch"]["id"]
         svc.notify_watchers(workspace["id"], _agent_event(setup["work"]))
-        assert len(invoked) == 1
         self._expire(wid, db)
         assert asyncio.run(svc.expire_due(db)) == 1
         db.expire_all()
         assert db.get(AgentWatch, wid).status == "expired"
-        assert len(invoked) == 1  # no second wake
         assert asyncio.run(svc.expire_due(db)) == 0
-
-
-# ---------------------------------------------------------------------------
-# Yumi tools + context
-# ---------------------------------------------------------------------------
-
-class TestYumiTools:
-    def test_watch_list_stop_via_tools(self, client, workspace, setup):
-        from app.services.yumi import WorkspaceApi, execute_tool
-        from tests.conftest import acting_api
-        api = acting_api(workspace["id"])
-
-        res = asyncio.run(execute_tool(api, "yumi", "watch_thread",
-                                       {"thread": setup["work"], "note": "relay to Li Lei", "minutes": 45},
-                                       channel_name=setup["origin"]))
-        assert res["ok"], res
-        assert res["watching"] == f"thread {setup['work']}" and "Armed" in res["note"]
-        wid = res["watch_id"]
-
-        res = asyncio.run(execute_tool(api, "yumi", "watch_agent",
-                                       {"agent": "agent-alpha", "note": "any result"},
-                                       channel_name=setup["origin"]))
-        assert res["ok"], res
-
-        # Refuses the current thread and outside-of-thread use.
-        assert asyncio.run(execute_tool(api, "yumi", "watch_thread",
-                                        {"thread": setup["origin"], "note": "x"},
-                                        channel_name=setup["origin"]))["ok"] is False
-        assert asyncio.run(execute_tool(api, "yumi", "watch_thread",
-                                        {"thread": setup["work"], "note": "x"}))["ok"] is False
-
-        res = asyncio.run(execute_tool(api, "yumi", "list_watches", {}))
-        assert {w["subject"] for w in res["watches"]} == {setup["work"], "agent-alpha"}
-
-        res = asyncio.run(execute_tool(api, "yumi", "stop_watch", {"watch_id": wid}))
-        assert res["ok"] and res["status"] == "stopped"
-        res = asyncio.run(execute_tool(api, "yumi", "list_watches", {}))
-        assert [w["subject"] for w in res["watches"]] == ["agent-alpha"]
-
-    def test_tools_are_advertised(self):
-        from app.services.yumi import build_tools
-        names = {t["function"]["name"] for t in build_tools()}
-        assert {"watch_thread", "watch_agent", "list_watches", "stop_watch"} <= names
-
-    def test_bridged_thread_context(self, client, workspace):
-        from app.services.yumi import WorkspaceApi, bridged_thread_context, thread_context
-        assert bridged_thread_context("channel-abc") == ""
-        assert bridged_thread_context(None) == ""
-        block = bridged_thread_context("ext-lark-12345678-oc_1")
-        assert "FRONT DESK" in block and "Feishu/Lark" in block and "watch_thread" in block
-        assert "Slack" in bridged_thread_context("ext-slack-12345678-D0AAA")
-
-        _join(client, workspace, "yumi")
-        from tests.conftest import acting_api
-        api = acting_api(workspace["id"])
-        ch = _make_thread(client, workspace, "Plain", ["yumi"], master="yumi")
-        # A watch wake-up is flagged as automated in the live thread block.
-        ctx = asyncio.run(thread_context(api, ch, "system:watch", {}))
-        assert "automated Watch update" in ctx
-        ctx = asyncio.run(thread_context(api, ch, "human:raphael",
-                                         {"sender_display_name": "Raphael"}))
-        assert "talking with: Raphael" in ctx and "Watch update" not in ctx
-
-    def test_system_sources_are_labelled_as_system(self):
-        from app.services.cloud_agent import speaker_label
-        assert speaker_label("system:watch", {}) == "system:watch"
-        assert speaker_label("system:timer", {"sender_display_name": "x"}) == "system:timer"
-        assert speaker_label("human:a", {"sender_display_name": "Raphael"}) == "Raphael"

@@ -3,7 +3,7 @@
 
 A ``WorkflowRun`` drives one thread (channel) through a snapshot of workflow
 steps. The engine is event-driven: after each ``workspace.message.posted`` the
-router schedules :func:`advance_workflow` (like ``invoke_cloud_agents``), which
+router schedules :func:`advance_workflow`, which
 
   1. checks the message is the current step's output (from its assignee),
   2. asks the fast model whether the step is complete,
@@ -27,7 +27,6 @@ from app.database import SessionLocal
 from app.models import (
     Channel,
     ChannelMember,
-    CloudAgentConfig,
     KanbanTask,
     User,
     Workflow,
@@ -43,54 +42,6 @@ logger = logging.getLogger(__name__)
 # Step-instruction messages are posted under this source so the router targets
 # the step's agent (rather than re-running the generic router).
 WORKFLOW_SOURCE = "system:workflow"
-
-
-def _spawn(fn, *args) -> None:
-    """Fire-and-forget a callable on a daemon thread.
-
-    Step messages are emitted through the pipeline directly (not the
-    POST /v1/events route), so the route's ``invoke_cloud_agents`` /
-    ``advance_workflow`` hooks never see them. Daemon agents are unaffected
-    (they poll for the step and reply through the route), but cloud/built-in
-    agents like Yumi must be invoked explicitly — and without blocking the
-    caller (a full tool loop takes seconds; /assign must return immediately).
-    """
-    import threading
-
-    def _run():
-        try:
-            fn(*args)
-        except Exception:
-            logger.exception("workflow: background dispatch failed")
-
-    threading.Thread(target=_run, daemon=True).start()
-
-
-def _run_coro(coro_fn, *args) -> None:
-    """Run an async function to completion in this (daemon) thread."""
-    import asyncio
-    asyncio.run(coro_fn(*args))
-
-
-def _maybe_invoke_cloud_agent(db, workspace, channel_name: str, content: str, agent: str) -> None:
-    """If the step's agent is a cloud agent, invoke it (detached, non-blocking)."""
-    cfg = db.execute(
-        select(CloudAgentConfig).where(
-            CloudAgentConfig.workspace_id == str(workspace.id),
-            CloudAgentConfig.agent_name == agent,
-            CloudAgentConfig.status == "active",
-        )
-    ).scalar_one_or_none()
-    if cfg is None:
-        return  # daemon agent — it polls for the step and replies via the route
-    from app.services.cloud_agent import invoke_cloud_agents
-    snapshot = {
-        "target": f"channel/{channel_name}",
-        "source": WORKFLOW_SOURCE,
-        "payload": {"content": content, "message_type": "chat"},
-        "metadata": {"target_agents": [agent]},
-    }
-    _spawn(_run_coro, invoke_cloud_agents, str(workspace.id), snapshot)
 
 
 # ---------------------------------------------------------------------------
@@ -410,9 +361,6 @@ def _emit(db, workspace, channel_name: str, content: str, metadata: Optional[dic
 
 
 def _ensure_member(db, channel: Channel, agent: str) -> None:
-    from app.services.personal_assistant import require_group_agent, require_shareable_channel
-    require_group_agent(db, channel.workspace_id, agent)
-    require_shareable_channel(db, channel)
     exists = db.execute(
         select(ChannelMember).where(
             ChannelMember.channel_id == channel.id,
@@ -484,8 +432,6 @@ def _deliver_step(db, workspace, run: WorkflowRun, step: dict, prev_output: str,
         db.flush()
         _emit(db, workspace, run.channel_name, body, metadata={"workflow_step": step["id"]},
               attachments=attachments)
-        # Cloud agents (e.g. Yumi) don't poll — invoke them explicitly.
-        _maybe_invoke_cloud_agent(db, workspace, run.channel_name, body, agent)
     else:
         # Human step — nobody is auto-targeted; notify + park on Need Input.
         human = assignee.get("human")
@@ -707,7 +653,7 @@ def advance_workflow(workspace_id: str, event_data: dict) -> None:
     """Background hook: react to a message in a workflow channel and advance.
 
     Opens its own DB session (the request session is gone by now), mirroring
-    ``invoke_cloud_agents``. Never raises — a workflow bug must not break the
+    other message hooks. Never raises — a workflow bug must not break the
     event that triggered it.
     """
     db = SessionLocal()

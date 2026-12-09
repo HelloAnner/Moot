@@ -269,15 +269,14 @@ class TestNotificationEndpoints:
         `action_ref` (= the approval id) and `recipient_email`."""
         # Same quieting as tests/test_escalation.py: no cloud-agent wake-ups,
         # bridge relays or watcher fan-out from the request event.
-        import app.routers.events as events_mod
-        import app.services.cloud_agent as cloud_mod
+
+
         import app.services.integrations as integ_mod
         import app.services.push as push_mod
         import app.services.watches as watches_mod
         noop = lambda *a, **k: None  # noqa: E731
         monkeypatch.setattr(push_mod, "fanout_for_event", noop)
-        for mod, name in ((events_mod, "invoke_cloud_agents"), (cloud_mod, "invoke_cloud_agents"),
-                          (integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
+        for mod, name in ((integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
             if hasattr(mod, name):
                 monkeypatch.setattr(mod, name, noop)
 

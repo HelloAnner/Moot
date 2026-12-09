@@ -52,11 +52,9 @@ def test_recall_is_sender_only_idempotent_and_redacts_citations(client, workspac
     original = post(client, workspace, thread)
     reply = send(client, workspace, original['target'], reply_to=original['id'], user='ben').json()['data']
     assert recall(client, workspace, original, user='ben').status_code == 403
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        response = recall(client, workspace, original)
-        assert response.status_code == 200, response.text
-        assert recall(client, workspace, original).json() == response.json()
-        invoke.assert_not_called()
+    response = recall(client, workspace, original)
+    assert response.status_code == 200, response.text
+    assert recall(client, workspace, original).json() == response.json()
     db.expire_all()
     stored = db.get(EventRecord, original['id'])
     assert stored.payload['content'] == ''
@@ -68,15 +66,12 @@ def test_recall_is_sender_only_idempotent_and_redacts_citations(client, workspac
     assert len(notices) == 1
     assert notices[0].metadata_['target_agents'] == ['__no_response__']
     # A pending routing choice cannot start work after recall.
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        assert resolve(client, workspace, original).json()['data']['status'] == 'dismissed'
-        invoke.assert_not_called()
+    assert resolve(client, workspace, original).json()['data']['status'] == 'dismissed'
 
 
 def test_assigned_messages_cannot_be_recalled(client, workspace, thread):
     original = post(client, workspace, thread)
-    with patch('app.services.cloud_agent.invoke_cloud_agents'):
-        assigned = resolve(client, workspace, original).json()['data']
+    assigned = resolve(client, workspace, original).json()['data']
     assert recall(client, workspace, original).status_code == 409
     assert recall(client, workspace, {'id': assigned['assignment_event_id']}).status_code == 409
 

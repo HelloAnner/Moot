@@ -30,12 +30,11 @@ export type ChatViewDm = {
 };
 
 /** Thread header — on desktop the title lives in the shell's app header. */
-export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, canShare, onShare }: {
+export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare }: {
   sessionId: string;
   session: WorkspaceSession | undefined;
   dm: ChatViewDm;
   onOpenProfile: (email: string) => void;
-  canShare: boolean;
   onShare: () => void;
 }) {
   const t = useT();
@@ -100,14 +99,11 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, canShare
         </div>
       )}
 
-      {/* Personal assistant conversations cannot be shared. */}
-      {canShare && (
         <WithTooltip label={t('chat.shareConversation')}>
           <Button variant="ghost" size="icon-sm" onClick={onShare} aria-label={t('chat.shareConversation')}>
             <Share2 />
           </Button>
         </WithTooltip>
-      )}
       {channel && !sessionId.startsWith('routines:') && (
         <ThreadSettings key={`thread-settings:${sessionId}`} session={channel} />
       )}
