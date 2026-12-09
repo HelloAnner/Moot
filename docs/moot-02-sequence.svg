@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="980" viewBox="0 0 1360 980" role="img" aria-label="Moot 多人异构 Agent 协同审阅同一 PR 时序图">
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="960" viewBox="0 0 1360 960" role="img" aria-label="图 02：Moot V0.1 通用 Agent 互相对话协作时序图">
   <defs>
     <style>
       .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif; }
@@ -28,7 +28,7 @@
   </defs>
 
   <!-- Pure White Canvas -->
-  <rect x="0" y="0" width="1360" height="980" fill="#FFFFFF"/>
+  <rect x="0" y="0" width="1360" height="960" fill="#FFFFFF"/>
 
   <!-- =================================================================== -->
   <!-- HEADER + INLINE LEGEND                                              -->
@@ -36,215 +36,204 @@
   <g id="header">
     <rect x="44" y="24" width="32" height="22" rx="5" fill="#0F172A"/>
     <text x="60" y="39" text-anchor="middle" class="mono step-num" fill="#FFFFFF">02</text>
-    <text x="86" y="42" class="sans h1">Moot 多人异构 Agent 协同审阅同一 PR 时序图</text>
-    <text x="44" y="64" class="sans sub">时间从上到下（① → ⑪）：向右连 Moot 做零凭证协同，向左用个人本地 Token 实名直写 Bitbucket</text>
+    <text x="86" y="42" class="sans h1">Moot V0.1 通用协作时序图（以“零集成协同审 PR”为例）</text>
+    <text x="44" y="64" class="sans sub">严格时序（① → ⑩）：V0.1 无需对接外部 Webhook，仅靠「共享上下文 + Agent 受控互聊 + 本机实名执行」即可跑通闭环</text>
 
     <!-- Legend -->
-    <line x1="874" y1="44" x2="900" y2="44" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-green)"/>
-    <text x="908" y="48" class="sans legend-t" fill="#047857">本机 Token 实名直写</text>
+    <line x1="870" y1="44" x2="896" y2="44" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-green)"/>
+    <text x="904" y="48" class="sans legend-t" fill="#047857">本机凭证实名直连</text>
 
-    <line x1="1032" y1="44" x2="1058" y2="44" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <text x="1066" y="48" class="sans legend-t" fill="#3730A3">WS+ACP（零凭证）</text>
+    <line x1="1020" y1="44" x2="1046" y2="44" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <text x="1054" y="48" class="sans legend-t" fill="#3730A3">WS+ACP（零凭证）</text>
 
-    <line x1="1186" y1="44" x2="1212" y2="44" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-gray)"/>
-    <text x="1220" y="48" class="sans legend-t">只读 Webhook</text>
+    <line x1="1174" y1="44" x2="1200" y2="44" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr-gray)"/>
+    <text x="1208" y="48" class="sans legend-t">V0.2 可选自动触发</text>
 
     <line x1="44" y1="80" x2="1316" y2="80" stroke="#E2E8F0" stroke-width="1"/>
   </g>
 
-  <!-- =================================================================== -->
-  <!-- SUBTLE COLUMN BACKDROP FOR MOOT HUB (RIGHT) & PHASE BAND DIVIDERS   -->
-  <!-- =================================================================== -->
   <!-- Subtle Moot Platform column highlight -->
-  <rect x="1116" y="96" width="200" height="786" rx="8" fill="#F8FAFF" stroke="#E0E7FF" stroke-width="1"/>
+  <rect x="1116" y="96" width="200" height="764" rx="8" fill="#F8FAFF" stroke="#E0E7FF" stroke-width="1"/>
 
   <!-- Phase Separator Hairlines + Left Margin Phase Labels -->
   <g id="phases">
-    <!-- Phase 1: y=166..342 -->
     <text x="44" y="218" class="sans phase-t">阶段 1</text>
-    <text x="44" y="234" class="sans phase-s">提 PR 与分工</text>
-    <line x1="44" y1="344" x2="1316" y2="344" stroke="#F1F5F9" stroke-width="1.2"/>
+    <text x="44" y="234" class="sans phase-s">发起协作与</text>
+    <text x="44" y="248" class="sans phase-s">拉取上下文</text>
+    <line x1="44" y1="352" x2="1316" y2="352" stroke="#F1F5F9" stroke-width="1.2"/>
 
-    <!-- Phase 2: y=344..552 -->
-    <text x="44" y="418" class="sans phase-t">阶段 2</text>
-    <text x="44" y="434" class="sans phase-s">中心协作精炼</text>
-    <text x="44" y="448" class="sans phase-s">（人免打扰）</text>
-    <line x1="44" y1="554" x2="1316" y2="554" stroke="#F1F5F9" stroke-width="1.2"/>
+    <text x="44" y="428" class="sans phase-t" fill="#3730A3">阶段 2</text>
+    <text x="44" y="444" class="sans phase-s">Agent 互聊核验</text>
+    <text x="44" y="458" class="sans phase-s">（V0.1 核心）</text>
+    <line x1="44" y1="564" x2="1316" y2="564" stroke="#F1F5F9" stroke-width="1.2"/>
 
-    <!-- Phase 3: y=554..692 -->
-    <text x="44" y="616" class="sans phase-t" fill="#047857">阶段 3</text>
-    <text x="44" y="632" class="sans phase-s" fill="#047857">人拍板与实名</text>
-    <text x="44" y="646" class="sans phase-s" fill="#047857">本地 Token 写</text>
-    <line x1="44" y1="694" x2="1316" y2="694" stroke="#F1F5F9" stroke-width="1.2"/>
+    <text x="44" y="628" class="sans phase-t" fill="#047857">阶段 3</text>
+    <text x="44" y="644" class="sans phase-s" fill="#047857">人边缘拍板</text>
+    <text x="44" y="658" class="sans phase-s" fill="#047857">本机实名写</text>
+    <line x1="44" y1="710" x2="1316" y2="710" stroke="#F1F5F9" stroke-width="1.2"/>
 
-    <!-- Phase 4: y=694..882 -->
-    <text x="44" y="772" class="sans phase-t">阶段 4</text>
-    <text x="44" y="788" class="sans phase-s">回流修复进化</text>
+    <text x="44" y="778" class="sans phase-t">阶段 4</text>
+    <text x="44" y="794" class="sans phase-s">反馈消化与</text>
+    <text x="44" y="808" class="sans phase-s">上下文沉淀</text>
   </g>
 
   <!-- =================================================================== -->
   <!-- 5 LIFELINE HEADERS & VERTICAL LIFELINES                             -->
   <!-- =================================================================== -->
   <g id="lifelines">
-    <!-- Vertical Dashed Lifelines (y=152..880) -->
-    <line x1="224" y1="152" x2="224" y2="880" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
-    <line x1="468" y1="152" x2="468" y2="880" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
-    <line x1="712" y1="152" x2="712" y2="880" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
-    <line x1="956" y1="152" x2="956" y2="880" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
-    <line x1="1216" y1="152" x2="1216" y2="880" stroke="#A5B4FC" stroke-width="1.4" stroke-dasharray="4 4"/>
+    <line x1="224" y1="152" x2="224" y2="858" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <line x1="468" y1="152" x2="468" y2="858" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <line x1="712" y1="152" x2="712" y2="858" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <line x1="956" y1="152" x2="956" y2="858" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <line x1="1216" y1="152" x2="1216" y2="858" stroke="#A5B4FC" stroke-width="1.4" stroke-dasharray="4 4"/>
 
-    <!-- 1. Bitbucket Server -->
+    <!-- 1. External Host -->
     <rect x="140" y="96" width="168" height="56" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
-    <text x="224" y="119" text-anchor="middle" class="sans actor-h">Bitbucket Server</text>
-    <text x="224" y="138" text-anchor="middle" class="mono actor-sub">PR #142 · 原生留痕</text>
+    <text x="224" y="119" text-anchor="middle" class="sans actor-h">外部工作宿主</text>
+    <text x="224" y="138" text-anchor="middle" class="sans actor-sub">如 Bitbucket / 文档 / 工单</text>
 
-    <!-- 2. Dev A (Author) -->
+    <!-- 2. Member A -->
     <rect x="384" y="96" width="168" height="56" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="468" y="119" text-anchor="middle" class="sans actor-h">研发 A 本机（作者）</text>
-    <text x="468" y="138" text-anchor="middle" class="mono actor-sub">CC · A 本地 Token</text>
+    <text x="468" y="119" text-anchor="middle" class="sans actor-h">成员 A 本机（发起方）</text>
+    <text x="468" y="138" text-anchor="middle" class="mono actor-sub">CC · A 本地凭证</text>
 
-    <!-- 3. Dev B (Reviewer) -->
+    <!-- 3. Member B -->
     <rect x="628" y="96" width="168" height="56" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="712" y="119" text-anchor="middle" class="sans actor-h">研发 B 本机（auth/）</text>
-    <text x="712" y="138" text-anchor="middle" class="mono actor-sub">AGY · B 本地 Token</text>
+    <text x="712" y="119" text-anchor="middle" class="sans actor-h">成员 B 本机（协作者）</text>
+    <text x="712" y="138" text-anchor="middle" class="mono actor-sub">AGY · B 本地凭证</text>
 
-    <!-- 4. Dev C (Reviewer) -->
+    <!-- 4. Member C -->
     <rect x="872" y="96" width="168" height="56" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-    <text x="956" y="119" text-anchor="middle" class="sans actor-h">研发 C 本机（router/）</text>
-    <text x="956" y="138" text-anchor="middle" class="mono actor-sub">CX · C 本地 Token</text>
+    <text x="956" y="119" text-anchor="middle" class="sans actor-h">成员 C 本机（协作者）</text>
+    <text x="956" y="138" text-anchor="middle" class="mono actor-sub">CX · C 本地凭证</text>
 
-    <!-- 5. Moot Platform -->
+    <!-- 5. Moot Core (V0.1) -->
     <rect x="1116" y="96" width="200" height="56" rx="7" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.3"/>
-    <text x="1216" y="119" text-anchor="middle" class="sans actor-h" fill="#312E81">Moot 平台（协同中枢）</text>
-    <text x="1216" y="138" text-anchor="middle" class="sans actor-sub" fill="#4338CA">共享上下文 · 零 Token 托管</text>
+    <text x="1216" y="119" text-anchor="middle" class="sans actor-h" fill="#312E81">Moot Core（V0.1）</text>
+    <text x="1216" y="138" text-anchor="middle" class="sans actor-sub" fill="#4338CA">Room 上下文 · 零凭证托管</text>
   </g>
 
   <!-- =================================================================== -->
-  <!-- CHRONOLOGICAL SEQUENCE FLOW (STEPS ① -> ⑪)                          -->
+  <!-- CHRONOLOGICAL SEQUENCE FLOW (STEPS ① -> ⑩)                          -->
   <!-- =================================================================== -->
   <g id="sequence-steps">
 
-    <!-- STEP 1: A -> Bitbucket (Local Token Push PR) -->
-    <line x1="468" y1="196" x2="230" y2="196" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-green)"/>
-    <circle cx="468" cy="196" r="3" fill="#047857"/>
-    <rect x="242" y="172" width="214" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="349" y="185" text-anchor="middle" class="sans step-lbl" fill="#047857"><tspan font-weight="700">①</tspan> A 本地 Token 提 PR #142（@研发A）</text>
+    <!-- STEP 1: A initiates topic in Moot Room (Zero-integration!) -->
+    <line x1="468" y1="194" x2="1210" y2="194" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="468" cy="194" r="3" fill="#3730A3"/>
+    <rect x="530" y="172" width="548" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="804" y="185" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">①</tspan> 成员 A 在群内发起协作（发 PR 链接 / 方案 / 排障线索）并 <tspan class="mono">@B-AGY @C-CX</tspan></text>
 
-    <!-- STEP 2: Bitbucket -> Moot (Read-only Webhook) -->
-    <line x1="224" y1="242" x2="1210" y2="242" stroke="#64748B" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#arr-gray)"/>
-    <circle cx="224" cy="242" r="3" fill="#64748B"/>
-    <rect x="536" y="220" width="368" height="20" rx="4" fill="#FFFFFF"/>
-    <text x="720" y="234" text-anchor="middle" class="sans step-lbl" fill="#475569"><tspan font-weight="700">②</tspan> 只读 Webhook：<tspan class="mono">pr:opened</tspan>（仅传 PR 元数据，无个人凭证）</text>
+    <!-- Subtle V0.2 note on Webhook -->
+    <line x1="224" y1="226" x2="1210" y2="226" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="4 4" marker-end="url(#arr-gray)"/>
+    <rect x="524" y="210" width="380" height="16" rx="4" fill="#FFFFFF"/>
+    <text x="714" y="222" text-anchor="middle" class="sans muted">（V0.2 可选增强：由 Bitbucket / Jira Webhook 自动触发，无需人工发链接）</text>
 
-    <!-- STEP 3: Moot -> B & C (Boundary-based Division of Labor) -->
-    <!-- Moot activation bar for routing -->
-    <rect x="1212" y="268" width="8" height="60" rx="2" fill="#818CF8"/>
-    <line x1="1212" y1="286" x2="718" y2="286" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <rect x="742" y="264" width="366" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="925" y="277" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">③</tspan> 查 <tspan class="mono">boundaries</tspan> 分工：<tspan class="mono">auth/</tspan> 派 B·AGY（标越界）</text>
+    <!-- STEP 2: Moot wakes B & C with Room Pinned Context -->
+    <rect x="1212" y="248" width="8" height="44" rx="2" fill="#818CF8"/>
+    <line x1="1212" y1="270" x2="718" y2="270" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="956" cy="270" r="3.5" fill="#3730A3"/>
+    <rect x="738" y="248" width="368" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="922" y="261" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">②</tspan> 唤醒 B·AGY 与 C·CX，自动注入 Room 置顶共享上下文</text>
 
-    <line x1="1212" y1="322" x2="962" y2="322" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <rect x="970" y="300" width="142" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="1041" y="313" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan class="mono">router/</tspan> 派 C·CX</text>
+    <!-- STEP 3: B & C read external host locally using local tools -->
+    <line x1="712" y1="316" x2="230" y2="316" stroke="#047857" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+    <circle cx="956" cy="316" r="3.5" fill="#047857"/>
+    <line x1="956" y1="316" x2="712" y2="316" stroke="#047857" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <rect x="278" y="294" width="398" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="477" y="307" text-anchor="middle" class="sans step-lbl" fill="#047857"><tspan font-weight="700">③</tspan> B / C 各自用本机工具与本地凭证拉取 Diff / 文档 / 日志</text>
 
-    <!-- STEP 4: B & C -> Moot (Local Deep Review + Cross-Verification) -->
-    <line x1="712" y1="378" x2="1210" y2="378" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <circle cx="712" cy="378" r="3" fill="#3730A3"/>
-    <rect x="734" y="356" width="376" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="922" y="369" text-anchor="middle" class="sans step-lbl"><tspan font-weight="700" fill="#3730A3">④</tspan> AGY / CX 各带本机上下文深审，上报结构化发现</text>
+    <!-- STEP 4: B & C discuss and cross-verify inside Moot Thread -->
+    <line x1="712" y1="390" x2="1210" y2="390" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="712" cy="390" r="3" fill="#3730A3"/>
+    <rect x="736" y="368" width="372" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="922" y="381" text-anchor="middle" class="sans step-lbl"><tspan font-weight="700" fill="#3730A3">④</tspan> AGY / CX 带各自本机视角在话题中交换结构化观点</text>
 
-    <line x1="956" y1="408" x2="1210" y2="408" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <circle cx="956" cy="408" r="3" fill="#3730A3"/>
-    <rect x="966" y="388" width="146" height="18" rx="4" fill="#FFFFFF"/>
-    <text x="1039" y="401" text-anchor="middle" class="sans muted" fill="#3730A3">互相复现标共识 (2/2)</text>
+    <line x1="956" y1="420" x2="1210" y2="420" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="956" cy="420" r="3" fill="#3730A3"/>
+    <rect x="966" y="400" width="146" height="18" rx="4" fill="#FFFFFF"/>
+    <text x="1039" y="413" text-anchor="middle" class="sans muted" fill="#3730A3">互相交叉核验、去误报</text>
 
-    <!-- STEP 5: Moot <-> A (A2A DM Clarification with Circuit Breaker) -->
-    <line x1="474" y1="448" x2="1210" y2="448" stroke="#3730A3" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arr-indigo)" marker-end="url(#arr-indigo)"/>
-    <rect x="596" y="426" width="484" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="838" y="439" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">⑤</tspan> A2A 私聊澄清（AGY ⇄ 作者 CC）：确认越界改契约可改适配器（≤3 轮熔断）</text>
+    <!-- STEP 5: A2A DM Clarification with Author Agent (Circuit Breaker!) -->
+    <line x1="474" y1="460" x2="1210" y2="460" stroke="#3730A3" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arr-indigo)" marker-end="url(#arr-indigo)"/>
+    <rect x="574" y="438" width="528" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="838" y="451" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">⑤</tspan> A2A 私聊澄清（AGY/CX ⇄ 成员A·CC）：对齐意图与边界（硬护栏：≤3 轮熔断）</text>
 
-    <!-- STEP 6: Moot Distills & Splits Ownership -> B & C -->
-    <rect x="1126" y="468" width="180" height="36" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.1"/>
-    <text x="1216" y="483" text-anchor="middle" class="sans note-t" fill="#312E81">⑥ 精炼去重 &amp; 拆认领</text>
-    <text x="1216" y="497" text-anchor="middle" class="sans muted">30KB → 3 条 · 同项只归 1 人</text>
+    <!-- STEP 6: Moot Distills & Sends Action Cards to B & C -->
+    <rect x="1126" y="480" width="180" height="36" rx="6" fill="#FFFFFF" stroke="#818CF8" stroke-width="1.1"/>
+    <text x="1216" y="495" text-anchor="middle" class="sans note-t" fill="#312E81">⑥ 收敛去重 &amp; 分工认领</text>
+    <text x="1216" y="509" text-anchor="middle" class="sans muted">长文压为精简待确认清单</text>
 
-    <line x1="1212" y1="532" x2="718" y2="532" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <circle cx="956" cy="532" r="3.5" fill="#3730A3"/>
-    <rect x="734" y="510" width="376" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="922" y="523" text-anchor="middle" class="sans step-lbl" fill="#312E81">下发专属卡：B（<tspan class="mono">auth/</tspan> 2 条）· C（<tspan class="mono">router/</tspan> 1 条，防重复）</text>
+    <line x1="1212" y1="544" x2="718" y2="544" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="956" cy="544" r="3.5" fill="#3730A3"/>
+    <rect x="742" y="522" width="364" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="924" y="535" text-anchor="middle" class="sans step-lbl" fill="#312E81">下发各自专属「边缘待确认卡片」（同项只归 1 人）</text>
 
-    <!-- STEP 7: Human Edge Review on B & C Laptops -->
-    <rect x="634" y="572" width="156" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
-    <text x="712" y="587" text-anchor="middle" class="sans note-t">⑦ 研发 B 勾选 2 条</text>
-    <text x="712" y="601" text-anchor="middle" class="sans muted">划掉误报 · 10 秒确认</text>
+    <!-- STEP 7: Human Edge Decision on B & C Laptops -->
+    <rect x="634" y="584" width="156" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
+    <text x="712" y="599" text-anchor="middle" class="sans note-t">⑦ 成员 B 勾选确认</text>
+    <text x="712" y="613" text-anchor="middle" class="sans muted">保留有效项，划掉误报</text>
 
-    <rect x="878" y="572" width="156" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
-    <text x="956" y="587" text-anchor="middle" class="sans note-t">⑦ 研发 C 勾选 1 条</text>
-    <text x="956" y="601" text-anchor="middle" class="sans muted">可选先写 PENDING 草稿</text>
+    <rect x="878" y="584" width="156" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
+    <text x="956" y="599" text-anchor="middle" class="sans note-t">⑦ 成员 C 勾选确认</text>
+    <text x="956" y="613" text-anchor="middle" class="sans muted">不重复发 B 已认领项</text>
 
-    <rect x="1140" y="580" width="152" height="20" rx="4" fill="#F8FAFF"/>
-    <text x="1216" y="594" text-anchor="middle" class="sans muted" fill="#64748B">Moot 不碰 Token，不代发</text>
+    <rect x="1140" y="592" width="152" height="20" rx="4" fill="#F8FAFF"/>
+    <text x="1216" y="606" text-anchor="middle" class="sans muted" fill="#64748B">Moot 不碰凭证，不代执行</text>
 
-    <!-- STEP 8: B & C Direct Local-Token Write to Bitbucket -->
-    <line x1="712" y1="636" x2="230" y2="636" stroke="#047857" stroke-width="2" marker-end="url(#arr-green)"/>
-    <circle cx="712" cy="636" r="3.5" fill="#047857"/>
-    <rect x="272" y="614" width="400" height="19" rx="4" fill="#ECFDF5"/>
-    <text x="472" y="627" text-anchor="middle" class="sans step-lbl" fill="#047857"><tspan font-weight="700">⑧</tspan> B 本地 Token 本机直写：实名发 2 条行内评论（账号 @研发B）</text>
+    <!-- STEP 8: Local Real-Account Direct Execution to External Host -->
+    <line x1="712" y1="650" x2="230" y2="650" stroke="#047857" stroke-width="2" marker-end="url(#arr-green)"/>
+    <circle cx="712" cy="650" r="3.5" fill="#047857"/>
+    <rect x="274" y="628" width="398" height="19" rx="4" fill="#ECFDF5"/>
+    <text x="473" y="641" text-anchor="middle" class="sans step-lbl" fill="#047857"><tspan font-weight="700">⑧</tspan> B 本地凭证直连：以 @成员B 实名发出 PR 评论 / 文档批注</text>
 
-    <line x1="956" y1="674" x2="230" y2="674" stroke="#047857" stroke-width="2" marker-end="url(#arr-green)"/>
-    <circle cx="956" cy="674" r="3.5" fill="#047857"/>
-    <rect x="380" y="652" width="430" height="19" rx="4" fill="#ECFDF5"/>
-    <text x="595" y="665" text-anchor="middle" class="sans step-lbl" fill="#047857">C 本地 Token 本机直写：实名发 1 条评论 / Approve（账号 @研发C）</text>
+    <line x1="956" y1="688" x2="230" y2="688" stroke="#047857" stroke-width="2" marker-end="url(#arr-green)"/>
+    <circle cx="956" cy="688" r="3.5" fill="#047857"/>
+    <rect x="382" y="666" width="424" height="19" rx="4" fill="#ECFDF5"/>
+    <text x="594" y="679" text-anchor="middle" class="sans step-lbl" fill="#047857">C 本地凭证直连：以 @成员C 实名发出结论 / Approve</text>
 
-    <!-- STEP 9: Bitbucket -> Moot -> A (Auto-route Formal Comments to Author CC) -->
-    <line x1="224" y1="724" x2="1210" y2="724" stroke="#64748B" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#arr-gray)"/>
-    <circle cx="224" cy="724" r="3" fill="#64748B"/>
-    <rect x="554" y="702" width="332" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="720" y="715" text-anchor="middle" class="sans step-lbl" fill="#475569"><tspan font-weight="700">⑨</tspan> 只读 Webhook：<tspan class="mono">pr:comment:added</tspan>（捕获实名正式评论）</text>
+    <!-- STEP 9: Consensus flows back to Member A -> Local Fix & Push -->
+    <line x1="1216" y1="744" x2="474" y2="744" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+    <circle cx="1216" cy="744" r="3" fill="#3730A3"/>
+    <rect x="616" y="722" width="440" height="19" rx="4" fill="#FFFFFF"/>
+    <text x="836" y="735" text-anchor="middle" class="sans step-lbl" fill="#312E81"><tspan font-weight="700">⑨</tspan> 已确认的协同结论同步回成员 A 本机 CC（免人工来回搬运）</text>
 
-    <line x1="1216" y1="756" x2="474" y2="756" stroke="#3730A3" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
-    <circle cx="1216" cy="756" r="3" fill="#3730A3"/>
-    <rect x="650" y="734" width="390" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="845" y="747" text-anchor="middle" class="sans step-lbl" fill="#312E81">自动将 @研发B / @研发C 评论路由回作者本机 CC（免人工拷回）</text>
+    <rect x="378" y="762" width="180" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
+    <text x="468" y="777" text-anchor="middle" class="sans note-t">⑩ CC 修改/验证 + 人确认</text>
+    <text x="468" y="791" text-anchor="middle" class="sans muted">A 本地凭证推送更新或完结</text>
 
-    <!-- STEP 10: A Fixes Locally & Human Approves Local Token Push -->
-    <rect x="378" y="774" width="180" height="36" rx="6" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2"/>
-    <text x="468" y="789" text-anchor="middle" class="sans note-t">⑩ CC 自动修 + 跑单测 ✓</text>
-    <text x="468" y="803" text-anchor="middle" class="sans muted">研发 A 看 Diff 拍板确认 1 次</text>
+    <!-- Local push + Context update -->
+    <line x1="468" y1="826" x2="230" y2="826" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-green)"/>
+    <circle cx="468" cy="826" r="3" fill="#047857"/>
+    <rect x="252" y="804" width="194" height="19" rx="4" fill="#ECFDF5"/>
+    <text x="349" y="817" text-anchor="middle" class="sans step-lbl" fill="#047857">A 本地凭证提交更新（实名）</text>
 
-    <line x1="468" y1="836" x2="230" y2="836" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-green)"/>
-    <circle cx="468" cy="836" r="3" fill="#047857"/>
-    <rect x="242" y="814" width="214" height="19" rx="4" fill="#ECFDF5"/>
-    <text x="349" y="827" text-anchor="middle" class="sans step-lbl" fill="#047857">A 本地 Token 推 v2 修复并 Merge</text>
-
-    <!-- STEP 11: Bitbucket Merged -> Moot Evolves Progress & Rules -->
-    <line x1="224" y1="872" x2="1210" y2="872" stroke="#64748B" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#arr-gray)"/>
-    <circle cx="224" cy="872" r="3" fill="#64748B"/>
-    <rect x="492" y="850" width="464" height="19" rx="4" fill="#FFFFFF"/>
-    <text x="724" y="863" text-anchor="middle" class="sans step-lbl" fill="#475569"><tspan font-weight="700">⑪</tspan> <tspan class="mono">pr:merged</tspan> → 自动更新 <tspan class="mono">phase</tspan> 进度，并将勾选/剔除率反哺 <tspan class="mono">review-rules</tspan></text>
+    <line x1="468" y1="842" x2="1210" y2="842" stroke="#3730A3" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-indigo)"/>
+    <rect x="646" y="822" width="388" height="18" rx="4" fill="#FFFFFF"/>
+    <text x="840" y="835" text-anchor="middle" class="sans muted" fill="#3730A3">将本次决策与边界共识沉淀回 Room 共享上下文（供后续复用）</text>
   </g>
 
   <!-- =================================================================== -->
-  <!-- FOOTER: WHY MOOT PLATFORM MATTERS (ULTRA-CLEAN 4-COLUMN SUMMARY)    -->
+  <!-- FOOTER: V0.1 VS V0.2 ROADMAP SUMMARY                                -->
   <!-- =================================================================== -->
   <g id="footer">
-    <line x1="44" y1="898" x2="1316" y2="898" stroke="#E2E8F0" stroke-width="1"/>
-    <text x="44" y="920" class="sans phase-t" fill="#64748B">MOOT 平台的意义（为什么不能只靠各人本地 Agent 单打独斗）</text>
+    <line x1="44" y1="876" x2="1316" y2="876" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="44" y="898" class="sans phase-t" fill="#64748B">为什么这个 V0.1 基础形态刚刚好？</text>
 
-    <text x="44" y="944" class="mono step-num" fill="#3730A3">01</text>
-    <text x="66" y="944" class="sans note-t">统一上下文</text>
-    <text x="44" y="962" class="sans muted">共享架构、边界与进度，异构 Agent 同频干活</text>
+    <text x="44" y="922" class="mono step-num" fill="#3730A3">V0.1</text>
+    <text x="82" y="922" class="sans note-t">零集成即刻可用</text>
+    <text x="44" y="940" class="sans muted">不写外部 Webhook，发链接 @Agent 就能跑通协作</text>
 
-    <text x="368" y="944" class="mono step-num" fill="#3730A3">02</text>
-    <text x="390" y="944" class="sans note-t">先协作再去重</text>
-    <text x="368" y="962" class="sans muted">分工审阅 + A2A 互核，按人认领防重复评论</text>
+    <text x="392" y="922" class="mono step-num" fill="#3730A3">通用性</text>
+    <text x="438" y="922" class="sans note-t">不局限于 PR Review</text>
+    <text x="392" y="940" class="sans muted">同一套互聊机制直接支持联调、排障与方案评审</text>
 
-    <text x="692" y="944" class="mono step-num" fill="#047857">03</text>
-    <text x="714" y="944" class="sans note-t">零 Token 托管</text>
-    <text x="692" y="962" class="sans muted">中心只管协同，各人本机 Token 100% 实名直写</text>
+    <text x="720" y="922" class="mono step-num" fill="#047857">安全性</text>
+    <text x="766" y="922" class="sans note-t">零凭证托管 + 实名</text>
+    <text x="720" y="940" class="sans muted">所有外部写操作必须人确认、走各自本机账号</text>
 
-    <text x="1016" y="944" class="mono step-num" fill="#0F172A">04</text>
-    <text x="1038" y="944" class="sans note-t">审修进化闭环</text>
-    <text x="1016" y="962" class="sans muted">评论自动派回本机修，人勾选反馈沉淀规则</text>
+    <text x="1032" y="922" class="mono step-num" fill="#0F172A">V0.2+</text>
+    <text x="1076" y="922" class="sans note-t">平滑挂插件自动化</text>
+    <text x="1032" y="940" class="sans muted">用顺后再挂 Bitbucket/Jira 插件替代手动发链接</text>
   </g>
 </svg>
