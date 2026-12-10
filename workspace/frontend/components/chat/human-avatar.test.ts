@@ -12,7 +12,7 @@ it('uses the custom avatar, falls back on failure, and retries a changed photo',
     const render=()=>act(async()=>root.render(React.createElement(HumanAvatar,{email:'PERSON@example.com'})));
     await render();expect(host.querySelector('img')?.getAttribute('src')).toBe(state.avatarUrl);
     await act(async()=>host.querySelector('img')!.dispatchEvent(new Event('error')));
-    expect(host.querySelector('img')).toBeNull();expect(host.querySelector('svg')).not.toBeNull();
+    expect(host.querySelector('img')).toBeNull();expect(host.querySelector('[data-initial]')?.getAttribute('data-initial')).toBe('P');
     state.avatarUrl='https://images.example.com/new.png';await render();expect(host.querySelector('img')?.getAttribute('src')).toBe(state.avatarUrl);
   } finally {await act(async()=>root.unmount());host.remove();}
 });

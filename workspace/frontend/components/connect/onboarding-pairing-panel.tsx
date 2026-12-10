@@ -19,8 +19,8 @@ import { shareOrigin } from '@/lib/share-origin';
 function SetupCommand({ command, disabled = false }: { command: string; disabled?: boolean }) {
   const t = useT();
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-xl bg-[#101828] p-2.5 text-slate-100">
-      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 text-sm leading-6">{command}</code>
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border bg-code p-2.5 text-foreground">
+      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[12.5px] leading-6">{command}</code>
       <TerminalCopyButton text={command} label="onboarding.copyCommand" ariaLabel={t('connect.nodeCopyCommand')} disabled={disabled} />
     </div>
   );
@@ -75,7 +75,7 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
       <AgentJoinInstruction code={pairing.code} disabled={expired} />
       {/* The join command needs a shell with network. Each agent's sandbox or
           permission prompts can block it, so say how to allow it in each. */}
-      <div role="note" className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+      <div role="note" className="flex gap-2 rounded-lg border bg-muted px-3 py-2 text-sm leading-6 text-muted-foreground">
         <Info className="mt-1 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0">
           <p>{t('connect.agentJoinAccess')}</p>

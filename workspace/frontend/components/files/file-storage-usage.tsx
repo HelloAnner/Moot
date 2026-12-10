@@ -44,7 +44,7 @@ export function FileStorageUsage() {
               aria-label={t('files.storageTitle')}
               aria-valuenow={Math.min(100, percent)}
               aria-valuetext={t('files.storageOf', { used: formatFileSize(usedBytes), limit: formatFileSize(limitBytes!) })}
-              className={cn('h-1.5', percent >= 90 && '*:data-[slot=progress-indicator]:bg-warning')}
+              className={cn('h-1.5', percent >= 90 && '*:data-[slot=progress-indicator]:bg-destructive')}
             />
           )}
           <p className="text-muted-foreground">

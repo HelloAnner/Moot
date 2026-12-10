@@ -16,11 +16,10 @@ export function ListPanel() {
   visited.current.add(viewMode);
 
   return (
-    // The leading part of the inset card the detail pane completes (see
-    // Wrapper): its own top, bottom and leading edge, and the seam on its
-    // trailing edge. Squeezed to zero width the borders fall outside the
-    // sidebar's overflow and vanish with it.
-    <div className="my-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-s-xl border bg-background">
+    // A floating panel on the canvas: fine border, large radius, faint
+    // shadow. Squeezed to zero width the border falls outside the sidebar's
+    // overflow and vanishes with it.
+    <div className="my-2.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border bg-card shadow-panel">
       {visited.current.has('threads') && <Activity mode={viewMode === 'threads' ? 'visible' : 'hidden'}><ThreadList /></Activity>}
       {visited.current.has('files') && <Activity mode={viewMode === 'files' ? 'visible' : 'hidden'}><FileList /></Activity>}
     </div>

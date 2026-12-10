@@ -154,7 +154,7 @@ export function MonitorTile({ session, tileData, isActive, isCompleted, agents, 
             </div>
           ))}
         </div>
-        {session.starred && <Star className="size-3 text-warning fill-warning shrink-0" />}
+        {session.starred && <Star className="size-3 shrink-0 fill-foreground text-foreground" />}
         <span className="text-xs font-medium text-foreground truncate flex-1 min-w-0">
           {session.title || t('monitor.untitled')}
         </span>
@@ -196,7 +196,7 @@ export function MonitorTile({ session, tileData, isActive, isCompleted, agents, 
                   <div key={step.messageId} className="flex items-center gap-1.5 min-w-0">
                     <Icon className={cn(
                       'size-3 shrink-0',
-                      parsed.type === 'thinking' && 'text-warning',
+                      parsed.type === 'thinking' && 'text-muted-foreground',
                       parsed.type === 'tool_call' && 'text-foreground/80',
                       parsed.type === 'status' && 'text-success',
                       parsed.type === 'compacting' && 'animate-spin text-info',

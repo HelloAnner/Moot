@@ -34,13 +34,13 @@ export function ConnectAgentButton({ label, active, showLabels = true, onClick }
         const text = event.currentTarget.querySelector<HTMLElement>('[data-label]');
         setTruncated(!!text && text.scrollWidth > text.clientWidth);
       }}
-      // shadcn dashboard-01's Quick Create button: the one primary-filled row.
+      // An icon like the rest of the rail when collapsed; expanded, an
+      // outlined row so it still reads as the primary action.
       className={cn(
-        'min-w-8 gap-2 bg-primary text-primary-foreground duration-200 ease-linear',
-        'hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground',
-        'data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary/90',
+        'min-w-8 gap-2 text-subtle-foreground duration-200 ease-linear hover:bg-hover hover:text-foreground',
+        'data-active:bg-selected data-active:text-foreground',
         'focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
-        !showLabels && 'justify-center! px-0',
+        showLabels ? 'rounded-[9px] border border-line-strong bg-raised text-foreground' : 'mx-auto size-[38px]! justify-center! rounded-[11px] px-0',
         needsAgent && !active && styles.attention,
       )}
     >

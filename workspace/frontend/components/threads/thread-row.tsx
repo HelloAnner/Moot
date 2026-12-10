@@ -83,7 +83,7 @@ export function UnreadDot({ show, pulse }: { show: boolean; pulse?: boolean }) {
   const t = useT();
   return (
     <div className="flex w-2 shrink-0 justify-center pt-3">
-      {show && <span className={cn('size-1.5 shrink-0 rounded-full bg-destructive', pulse && 'animate-pulse')} aria-label={t('threads.unread')} />}
+      {show && <span className={cn('size-1.5 shrink-0 rounded-full bg-foreground', pulse && 'animate-pulse')} aria-label={t('threads.unread')} />}
     </div>
   );
 }
@@ -156,7 +156,7 @@ export function ThreadRow({
           <div className="flex min-w-0 items-center gap-1">
             {session.isChannel && <Hash className="size-3.5 shrink-0 text-muted-foreground" aria-label={t('threads.channel')} />}
             {session.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-label={t('threads.pinned')} />}
-            {session.starred && <Star className="size-3 shrink-0 fill-warning text-warning" />}
+            {session.starred && <Star className="size-3 shrink-0 fill-foreground text-foreground" />}
             {/* v1.1 M1: private thread — only invited people see it */}
             {session.visibility === 'private' && (
               <Lock className="size-3 shrink-0 text-muted-foreground" aria-label={t('collab.lockTooltip')} />

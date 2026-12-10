@@ -5,6 +5,11 @@ import { WorkspaceAuthProvider } from '@/lib/workspace-auth-context';
 import { DialogsProvider } from '@/components/ui/dialogs-provider';
 import { I18nProvider } from '@/lib/i18n';
 import { getServerTranslations, resolveLocale } from '@/lib/i18n/server';
+// Inter for Latin text (Chinese falls through to the platform face, see
+// --font-sans in styles/globals.css) and JetBrains Mono for code. Bundled
+// from npm, so self-hosted builds and offline installs need no font CDN.
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -55,7 +60,7 @@ export default async function RootLayout({
           that buries real warnings. Scoped to this element — children still
           report normally. */}
       <body
-        className="bg-zinc-100 font-sans dark:bg-zinc-900"
+        className="bg-background font-sans text-foreground"
         suppressHydrationWarning
       >
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>

@@ -7,6 +7,7 @@ import { safeLoginReturnPath } from '@/lib/auth-redirects';
 import { LocalAuthError, saveWorkspaceSession, submitLocalAuth, workspaceSessionFromResponse } from '@/lib/workspace-session';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/reui/button';
+import { AUTH_BUTTON, AUTH_INPUT, AUTH_LABEL, AuthShell } from '@/components/brand/auth-shell';
 
 function Login() {
   const t = useT();
@@ -34,20 +35,19 @@ function Login() {
     }
   };
   useEffect(() => { if (!loading && user && idToken) window.location.replace(returnTo); }, [loading, user, idToken, returnTo]);
-  return <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-background p-8">
-    <h1 className="text-xl font-semibold">{t('workspaceGate.signInTitle')}</h1>
-      <form className="w-full max-w-sm space-y-4" onSubmit={login}>
-        <label className="block space-y-1 text-sm">
-          <span>{t('localAccount.email')}</span>
-          <Input type="email" autoComplete="username" maxLength={254} required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label className="block space-y-1 text-sm">
-          <span>{t('localAccount.password')}</span>
-          <Input type="password" autoComplete="current-password" maxLength={1024} required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <Button className="w-full" type="submit" disabled={loading || busy}>{t('workspaceGate.logIn')}</Button>
-      </form>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-  </main>;
+  return <AuthShell title={t('auth.signInTitle')} lead={t('localAccount.loginLead')} footer={t('localAccount.loginNoAccount')}>
+    <form onSubmit={login}>
+      <label className="mb-3.5 block">
+        <span className={AUTH_LABEL}>{t('localAccount.email')}</span>
+        <Input className={AUTH_INPUT} type="email" autoComplete="username" maxLength={254} required value={email} onChange={(e) => setEmail(e.target.value)} />
+      </label>
+      <label className="mb-3.5 block">
+        <span className={AUTH_LABEL}>{t('localAccount.password')}</span>
+        <Input className={AUTH_INPUT} type="password" autoComplete="current-password" maxLength={1024} required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      <Button className={`${AUTH_BUTTON} mt-2`} type="submit" disabled={loading || busy}>{t('workspaceGate.logIn')}</Button>
+    </form>
+    {error && <p role="alert" className="mt-3 text-center text-sm text-destructive">{error}</p>}
+  </AuthShell>;
 }
 export default function LoginPage() { return <Suspense><Login /></Suspense>; }

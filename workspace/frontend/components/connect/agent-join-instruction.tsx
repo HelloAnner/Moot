@@ -18,8 +18,8 @@ export function AgentJoinInstruction({ code, disabled = false }: { code: string;
   const t = useT();
   const text = t('connect.agentJoinPrompt', { command: agentJoinCommand(code) });
   return (
-    <div className="overflow-hidden rounded-xl bg-[#101828] text-slate-100">
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-3.5 pt-3 text-sm leading-6">{text}</pre>
+    <div className="overflow-hidden rounded-xl border bg-code text-foreground">
+      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-3.5 pt-3 font-mono text-[12.5px] leading-6">{text}</pre>
       <div className="flex justify-end px-2.5 pb-2.5 pt-1">
         <TerminalCopyButton text={text} label="connect.agentJoinCopy" disabled={disabled} />
       </div>

@@ -143,7 +143,7 @@ function ChatMessagesContent({ messages, agents, className, scrollKey, loadOlder
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
                 >
-                  <div className="w-full">
+                  <div className="mx-auto w-full max-w-[820px] px-6">
                     {/* Optimistic "waiting for a reply" row, attributed to the
                         agent the placeholder was created for (see chat-view). */}
                     <WorkingBubble
@@ -171,10 +171,9 @@ function ChatMessagesContent({ messages, agents, className, scrollKey, loadOlder
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
               >
-                {/* Full-bleed conversation column, Slack/Feishu-style: the text
-                    tracks the pane width; only the gutters are fixed. Individual
-                    bubbles cap their own width (see chat-message). */}
-                <div className="w-full">
+                {/* A centred reading column (820px with its gutters), as in
+                    the design mockup. */}
+                <div className="mx-auto w-full max-w-[820px] px-6">
                   {group.type === 'chat' ? (
                     <ChatMessage
                       message={group.message}

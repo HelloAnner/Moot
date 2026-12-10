@@ -53,7 +53,7 @@ export function highlightMatch(text: string, query: string): React.ReactNode {
   return (
     <>
       {text.slice(0, idx)}
-      <mark className="rounded-sm bg-warning/20 px-0.5 text-foreground">
+      <mark className="rounded-sm bg-selected px-0.5 font-medium text-foreground">
         {text.slice(idx, idx + query.length)}
       </mark>
       {text.slice(idx + query.length)}
@@ -64,13 +64,12 @@ export function highlightMatch(text: string, query: string): React.ReactNode {
 // ── Row surface, shared by thread and DM rows ──
 
 export const ROW_BASE =
-  'group relative flex shrink-0 cursor-pointer items-start gap-2 border-b border-border/40 px-2 py-2.5 transition-colors md:px-3 ' +
+  'group relative my-px flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[9px] px-2 py-2 transition-colors ' +
   'focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none';
-// The open row gets a full outline; its own divider goes transparent so the
-// two can't collide.
-export const ROW_SELECTED = 'rounded-md border-transparent bg-accent ring-1 ring-inset ring-foreground/20';
-export const ROW_IDLE = 'hover:bg-muted/50 has-data-[state=open]:bg-muted/50';
+// Rows are quiet: no dividers, a soft fill on hover, a firmer one when open.
+export const ROW_SELECTED = 'bg-selected';
+export const ROW_IDLE = 'hover:bg-hover has-data-[state=open]:bg-hover';
 
-/** Unread-count and "@" pills use the app-wide solid red unread count (UnreadBadge). */
+/** Unread-count and "@" pills use the app-wide unread count (UnreadBadge). */
 export const UNREAD_ACCENT = UNREAD_COUNT_CLASS;
 export const MENTION_ACCENT = UNREAD_COUNT_CLASS;

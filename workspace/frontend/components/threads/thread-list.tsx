@@ -232,7 +232,7 @@ export function ThreadList() {
   );
 
   return (
-    <div className="flex h-full flex-col bg-background">
+    <div className="flex h-full flex-col">
       <ThreadListHeader
         onNewThread={openNewThread}
         onRefresh={() => { refreshAgents(); refreshDMConversations(); }}
@@ -240,13 +240,13 @@ export function ThreadList() {
         sortOrder={sortOrder}
       />
 
-      <div className="flex shrink-0 items-center gap-1 px-3 pt-2 pb-1">
+      <div className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-1">
         <ThreadSearch inline value={searchQuery} searching={searching} onChange={setSearchQuery} />
         <ThreadConversationFilter value={isSearching ? 'all' : filter} counts={tabCount} disabled={isSearching} onChange={value => { setFilter(value); if (value === 'dms') projectModel.select('all'); }} />
       </div>
 
       {isSearching && <p className="px-4 pb-2 text-xs text-muted-foreground">{t('threadProjects.searchAll')}</p>}
-      <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-3 pt-0.5 pb-2">
+      <div className="flex shrink-0 items-center gap-1 px-3 pt-0.5 pb-1.5">
         <ThreadProjectBar model={{ ...projectModel, select: id => { projectModel.select(id); if (filter === 'dms') setFilter('all'); } }} counts={projectCounts} onCreate={() => void createProject()} />
         <ThreadProjectLayoutToggle grouped={projectModel.grouped} onChange={projectModel.setGrouped} />
       </div>

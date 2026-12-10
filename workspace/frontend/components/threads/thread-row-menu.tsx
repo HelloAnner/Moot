@@ -100,7 +100,7 @@ export function ThreadRowMenu({ session, projectActions }: { session: WorkspaceS
             e.stopPropagation();
             updateSession(session.sessionId, { starred: !session.starred });
           }}>
-            <Star className={cn(session.starred && 'fill-warning text-warning')} />
+            <Star className={cn(session.starred && 'fill-current')} />
             <span>{session.starred ? t('threads.unstar') : t('threads.star')}</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={(e) => {

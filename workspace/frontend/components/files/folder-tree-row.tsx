@@ -54,7 +54,7 @@ export function FolderTreeRow({
         onClick={onOpen}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 py-2 text-left"
       >
-        <Folder className="size-4 shrink-0 text-warning" />
+        <Folder className="size-4 shrink-0 text-subtle-foreground" />
         <span className={cn("flex-1 truncate text-sm font-medium transition-opacity", pending && "opacity-60")}>
           {name}
         </span>

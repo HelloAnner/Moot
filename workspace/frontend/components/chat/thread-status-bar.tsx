@@ -151,9 +151,9 @@ export function ThreadStatusBar({ channelName }: { channelName: string }) {
           )}
           {activeTimers.map((timer) => (
             <span key={timer.id} className="flex items-center gap-1">
-              <Timer className="size-3 text-warning" />
+              <Timer className="size-3 text-muted-foreground" />
               <span>{timer.message.length > 30 ? timer.message.slice(0, 30) + '…' : timer.message}</span>
-              <span className="font-mono text-warning tabular-nums">{timeUntil(timer.firesAt, t('threadStatus.now'))}</span>
+              <span className="font-mono tabular-nums text-foreground">{timeUntil(timer.firesAt, t('threadStatus.now'))}</span>
               <WithTooltip label={t('threadStatus.cancelTimer')}>
                 <Button
                   variant="ghost"

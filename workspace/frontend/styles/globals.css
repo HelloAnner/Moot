@@ -7,50 +7,88 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/** Colors - https://tailwindcss.com/docs/colors **/
+/** Colors — docs/design/moot-ui-mockup.html is the source of these values.
+    The interface is black, white and grey. Two exceptions: agent orbs carry
+    their agent's hue, and amber ("attention") marks only what waits on a
+    person's decision — approvals, the pending-decision count, circuit-breaker
+    notices. Status colours (success, destructive) stay as small marks. **/
 :root {
-  /* shadcn radix-nova, neutral base (shadcn 4.23). The app shell is black and
-     white; colour is reserved for status. */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  /* Mockup palette */
+  --canvas: #f6f7f9;
+  --panel: #ffffff;
+  --panel-2: #f2f3f6;
+  --raised: #ffffff;
+  --hover: rgba(17, 20, 28, 0.045);
+  --selected: rgba(17, 20, 28, 0.065);
+  --line: rgba(17, 20, 28, 0.075);
+  --line-strong: rgba(17, 20, 28, 0.13);
+  --ink: #15171c;
+  --ink-2: #5b606b;
+  --ink-3: #8b909a;
+  --invert: #15171c;
+  --invert-ink: #ffffff;
+  --ok: #2f9e6e;
+  --code-bg: #f4f5f8;
+  --glow-a: rgba(242, 169, 59, 0.1);
+  --glow-b: rgba(120, 132, 255, 0.08);
+  --elev-panel: 0 1px 2px rgba(17, 20, 28, 0.03), 0 6px 24px rgba(17, 20, 28, 0.04);
+  --elev-pop: 0 2px 6px rgba(17, 20, 28, 0.05), 0 16px 40px rgba(17, 20, 28, 0.08);
+  /* Amber, for what needs a person's decision. Named "attention" because
+     shadcn already uses --accent for the neutral hover fill. */
+  --attention: #f2a93b;
+  --attention-foreground: #241603;
+  --attention-ink: #a8650a;
+  --attention-soft: rgba(242, 169, 59, 0.12);
+  --attention-line: rgba(242, 169, 59, 0.38);
+  /* Radii */
+  --r-panel: 18px;
+  --r-card: 14px;
+  --r-ctl: 10px;
+
+  /* shadcn semantic tokens, mapped onto the palette above */
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--panel);
+  --card-foreground: var(--ink);
+  --popover: var(--raised);
+  --popover-foreground: var(--ink);
+  --primary: var(--invert);
+  --primary-foreground: var(--invert-ink);
+  --secondary: var(--panel-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--panel-2);
+  --muted-foreground: var(--ink-2);
+  --subtle-foreground: var(--ink-3);
+  --accent: var(--selected);
+  --accent-foreground: var(--ink);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
   /* Status colours the registry leaves to the app. Used as text and as a
-     tint (`bg-success/10 text-success`), never as a large fill. */
-  --success: var(--color-emerald-600);
-  --warning: var(--color-amber-600);
-  --info: var(--color-blue-600);
+     tint (`bg-success/10 text-success`), never as a large fill. Warning is
+     the attention amber; info is neutral, since only amber may call for a
+     person. */
+  --success: var(--ok);
+  --warning: var(--attention-ink);
+  --info: var(--ink-2);
   --chart-1: var(--color-blue-500);
   --chart-2: var(--color-green-500);
   --chart-3: var(--color-yellow-500);
   --chart-4: var(--color-red-500);
   --chart-5: var(--color-purple-500);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--ink-3);
   --radius: 0.625rem;
 
-  /** Sidebar — the inset shell sits on this, with the content card above it. **/
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.945 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  /** Sidebar — a floating panel on the canvas. **/
+  --sidebar: var(--panel);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--invert);
+  --sidebar-primary-foreground: var(--invert-ink);
+  --sidebar-accent: var(--selected);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--ink-3);
 
   /** File type accents — a folder of uploads is a wall of near-identical
       names, so the glyph colour carries the type and the eye can sort the
@@ -69,48 +107,40 @@
   --file-web: hsl(210 95% 48%);
   --file-archive: hsl(35 65% 45%);
   --file-unknown: hsl(0 0% 48%);
+
+  color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --canvas: #0b0c0f;
+  --panel: #131418;
+  --panel-2: #1a1b21;
+  --raised: #1f2026;
+  --hover: rgba(255, 255, 255, 0.045);
+  --selected: rgba(255, 255, 255, 0.075);
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.12);
+  --ink: #ececef;
+  --ink-2: #a2a5ad;
+  --ink-3: #6d707a;
+  --invert: #ececef;
+  --invert-ink: #0b0c0f;
+  --ok: #4fbf8b;
+  --code-bg: #0f1013;
+  --glow-a: rgba(245, 181, 68, 0.07);
+  --glow-b: rgba(110, 120, 255, 0.08);
+  --elev-panel: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 8px 28px rgba(0, 0, 0, 0.35);
+  --elev-pop: 0 18px 48px rgba(0, 0, 0, 0.5);
+  --attention: #f5b544;
+  --attention-foreground: #1d1203;
+  --attention-ink: #f5b544;
+  --attention-soft: rgba(245, 181, 68, 0.1);
+  --attention-line: rgba(245, 181, 68, 0.32);
+
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
-  --success: var(--color-emerald-400);
-  --warning: var(--color-amber-400);
-  --info: var(--color-blue-400);
-  --chart-1: var(--color-blue-500);
-  --chart-2: var(--color-green-500);
-  --chart-3: var(--color-yellow-500);
-  --chart-4: var(--color-red-500);
-  --chart-5: var(--color-purple-500);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
 
-  /** Sidebar **/
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.922 0 0);
-  --sidebar-primary-foreground: oklch(0.205 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-
-  /** File type accents — same hues, lifted so they hold up on zinc-950. **/
+  /** File type accents — same hues, lifted so they hold up on near-black. **/
   --file-pdf: hsl(350 80% 68%);
   --file-doc: hsl(220 90% 70%);
   --file-sheet: hsl(150 60% 50%);
@@ -124,6 +154,8 @@
   --file-web: hsl(210 95% 62%);
   --file-archive: hsl(35 70% 58%);
   --file-unknown: hsl(0 0% 62%);
+
+  color-scheme: dark;
 }
 
 /** Theme Setup **/
@@ -148,6 +180,21 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-ink: var(--attention-ink);
+  --color-attention-soft: var(--attention-soft);
+  --color-attention-line: var(--attention-line);
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-code: var(--code-bg);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
@@ -179,6 +226,26 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Mockup radii, by role: floating panels, cards, controls. */
+  --radius-panel: var(--r-panel);
+  --radius-card: var(--r-card);
+  --radius-ctl: var(--r-ctl);
+
+  /* Shadows: a faint lift for panels and cards, a deeper one for things that
+     float over content (popovers, dialogs, the composer). */
+  --shadow-sm: var(--elev-panel);
+  --shadow-md: var(--elev-pop);
+  --shadow-lg: var(--elev-pop);
+  --shadow-xl: var(--elev-pop);
+  --shadow-2xl: var(--elev-pop);
+  --shadow-panel: var(--elev-panel);
+  --shadow-pop: var(--elev-pop);
+
+  /* Inter for Latin text, then the platform's CJK face; JetBrains Mono for
+     code. Both faces are imported from @fontsource-variable in app/layout.tsx. */
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 
   /* Headings follow the body face (preset fontHeading: inherit). */
   --font-heading: inherit;
@@ -250,6 +317,13 @@
 @layer base {
   * {
     @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.6;
+    font-feature-settings: "cv11", "ss01";
   }
 
   *:focus-visible {

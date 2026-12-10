@@ -14,7 +14,9 @@ import { WithTooltip } from '@/components/ui/with-tooltip';
 
 // Thread banners span the conversation's width, so they share the strip form
 // of Alert: no rounding or side borders, only the bottom rule.
-export const STRIP = 'shrink-0 rounded-none border-x-0 border-t-0 px-2 lg:px-4';
+// Notices sit in the conversation column as a rounded bar, like the mockup's
+// pinned-context strip, rather than as full-width rules.
+export const STRIP = 'mx-auto mt-1.5 w-[calc(100%-3rem)] max-w-[772px] shrink-0 rounded-[12px] border bg-card px-3.5 py-2';
 
 /**
  * Offline-agent warning — surfaces when any participant is offline so the
@@ -30,14 +32,14 @@ export function OfflineAgentsBanner({ participants, agents }: { participants: st
   if (offline.length === 0) return null;
   const allOffline = offline.length === participants.length;
   return (
-    <Alert role="status" className={`${STRIP} border-warning/30 bg-warning/10 text-warning`}>
+    <Alert role="status" className={`${STRIP} text-muted-foreground`}>
       <AlertTriangle />
-      <AlertDescription className="flex flex-wrap items-center gap-1.5 text-xs text-warning">
+      <AlertDescription className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <span>{allOffline ? t('chat.offlineAllAgents') : t('chat.offlineSomeAgents')}</span>
         {offline.map((name) => {
           const member = byName.get(name);
           return (
-            <Badge key={name} variant="warning">
+            <Badge key={name} variant="outline">
               <AgentAvatar name={name} size={14} />
               {member ? agentLabel(member) : name}
             </Badge>
@@ -112,8 +114,8 @@ export function ProbeFailureBanner({ failing, retesting, onRetest, onDismiss }: 
 export function ConnectAgentNotice({ onConnect }: { onConnect: () => void }) {
   const t = useT();
   return (
-    <Alert role="status" className={`${STRIP} flex items-center justify-between gap-3 bg-muted/50 py-1.5`}>
-      <AlertDescription className="text-xs">{t('chat.connectAgentNotice')}</AlertDescription>
+    <Alert role="status" className={`${STRIP} flex items-center justify-between gap-3`}>
+      <AlertDescription className="text-[13px] text-muted-foreground">{t('chat.connectAgentNotice')}</AlertDescription>
       <Button variant="link" size="xs" className="h-auto shrink-0 px-0" onClick={onConnect}>{t('nav.connectAgent')}</Button>
     </Alert>
   );

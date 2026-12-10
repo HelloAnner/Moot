@@ -4,7 +4,6 @@ import { signOutAndRedirect, redirectToLogin } from '@/lib/auth-redirects';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import { Plus, LogOut, Clock, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
 import { useConfirm } from '@/components/ui/dialogs-provider';
@@ -15,6 +14,8 @@ import { useCreateWorkspace } from '@/hooks/use-create-workspace';
 import { useFormatters, useT, type MessageKey } from '@/lib/i18n';
 import { landingTarget, markAutoEntered, orderWorkspaces, rememberWorkspaceTokens } from '@/lib/first-workspace';
 import { Spinner } from '@/components/ui/spinner';
+import { MootMark } from '@/components/brand/moot-mark';
+import { cn } from '@/lib/utils';
 
 /** A catalogue key, translated at render time, or a raw message from an Error. */
 type ErrorMessage = { key: MessageKey } | { text: string };
@@ -23,55 +24,11 @@ type ErrorMessage = { key: MessageKey } | { text: string };
 // Membership Home (v1.0) — the signed-in workspace picker on
 // ---------------------------------------------------------------------------
 
-const BRAND = {
-  navy: '#0B1121',
-  blue: '#2F6BFF',
-  blueDark: '#1d4fd6',
-  teal: '#16C79A',
-  ink: '#0A0A0A',
-} as const;
-
-// Soft blue → white wash used behind the marketing hero.
-const PAGE_BG = 'linear-gradient(160deg,#eaf2ff 0%,#f4f8ff 40%,#ffffff 100%)';
-
 function Kicker({ children }: { children: React.ReactNode }) {
   return (
-    <span
-      className="inline-block rounded-full border-2 border-black bg-white px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-neutral-900"
-      style={{ boxShadow: '3px 3px 0 0 #000' }}
-    >
+    <span className="inline-flex h-7 items-center rounded-full border bg-card px-3 text-xs font-medium text-muted-foreground">
       {children}
     </span>
-  );
-}
-
-function BrutalBtn({
-  children,
-  type = 'button',
-  onClick,
-  disabled,
-  color = 'blue',
-  className = '',
-}: {
-  children: React.ReactNode;
-  type?: 'button' | 'submit';
-  onClick?: () => void;
-  disabled?: boolean;
-  color?: 'blue' | 'black' | 'white';
-  className?: string;
-}) {
-  const bg = color === 'blue' ? BRAND.blue : color === 'black' ? BRAND.ink : '#ffffff';
-  const fg = color === 'white' ? BRAND.blue : '#ffffff';
-  return (
-    <button
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex items-center justify-center gap-2 rounded-[5px] border-[2.5px] border-black px-5 py-2.5 text-sm font-extrabold tracking-tight shadow-[4px_4px_0_0_#000] transition-all duration-100 hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[2px_2px_0_0_#000] active:translate-x-[4px] active:translate-y-[4px] active:shadow-none disabled:pointer-events-none disabled:opacity-60 ${className}`}
-      style={{ backgroundColor: bg, color: fg }}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -82,7 +39,7 @@ function CreateWorkspaceStatus({ flow, onCheckList }: {
 }) {
   const t = useT();
   // Sized and wrapping like the sentence it sits in, not like a button.
-  const link = 'text-sm font-bold whitespace-normal text-inherit underline underline-offset-2 hover:text-foreground';
+  const link = 'text-sm font-medium whitespace-normal text-inherit underline underline-offset-2 hover:text-foreground';
   if (flow.phase === 'slow') {
     return <p role="status" className="text-sm text-muted-foreground">{t('dashboard.createSlow')}</p>;
   }
@@ -104,7 +61,7 @@ function CreateWorkspaceStatus({ flow, onCheckList }: {
   }
   if (flow.phase === 'failed') {
     const message = flow.error instanceof Error && flow.error.message ? flow.error.message : t('dashboard.createFailed');
-    return <p role="alert" className="text-sm font-bold text-red-600">{message}</p>;
+    return <p role="alert" className="text-sm font-medium text-destructive">{message}</p>;
   }
   return null;
 }
@@ -117,29 +74,12 @@ function FullscreenSpinner() {
   );
 }
 
-const ROLE_STYLE: Record<AccountWorkspace['role'], { label: MessageKey; badge: string }> = {
-  owner: { label: 'admin.roleOwner', badge: 'border-2 border-black bg-amber-300 text-black' },
-  admin: { label: 'admin.roleAdmin', badge: 'border-2 border-black bg-violet-300 text-black' },
-  member: { label: 'admin.roleMember', badge: 'border-2 border-black bg-blue-200 text-black' },
-  viewer: { label: 'admin.roleViewer', badge: 'border-2 border-black bg-zinc-200 text-black' },
+const ROLE_STYLE: Record<AccountWorkspace['role'], { label: MessageKey }> = {
+  owner: { label: 'admin.roleOwner' },
+  admin: { label: 'admin.roleAdmin' },
+  member: { label: 'admin.roleMember' },
+  viewer: { label: 'admin.roleViewer' },
 };
-
-// Deterministic gradient + initials for a workspace avatar tile, so each
-// workspace has a stable, recognizable color without storing one.
-const TILE_GRADIENTS = [
-  'from-violet-500 to-indigo-500',
-  'from-blue-500 to-cyan-500',
-  'from-emerald-500 to-teal-500',
-  'from-amber-500 to-orange-500',
-  'from-rose-500 to-pink-500',
-  'from-fuchsia-500 to-purple-500',
-];
-
-function hashString(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
-}
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -148,6 +88,8 @@ function initialsOf(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
+const TILE = 'group relative rounded-card border bg-card p-5 text-left shadow-panel transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-line-strong focus:outline-none focus-visible:border-ring motion-reduce:transform-none';
+
 function WorkspaceTile({ workspace, highlight = false }: { workspace: AccountWorkspace; highlight?: boolean }) {
   const router = useRouter();
   const t = useT();
@@ -155,49 +97,36 @@ function WorkspaceTile({ workspace, highlight = false }: { workspace: AccountWor
   // Open by slug only — no token in the URL. The workspace page authenticates
   // the signed-in user and resolves the token from their account.
   const href = `/${workspace.slug}`;
-  const gradient = TILE_GRADIENTS[hashString(workspace.slug) % TILE_GRADIENTS.length];
   const roleStyle = ROLE_STYLE[workspace.role];
-  const role = roleStyle
-    ? { label: t(roleStyle.label), badge: roleStyle.badge }
-    : { label: workspace.role, badge: ROLE_STYLE.viewer.badge };
+  const roleLabel = roleStyle ? t(roleStyle.label) : workspace.role;
 
   return (
-    <button
-      onClick={() => router.push(href)}
-      className="group relative text-left rounded-2xl border-[2.5px] border-black bg-white p-5 transition-all duration-100 hover:-translate-y-1 hover:shadow-[6px_6px_0_0_#000] focus:outline-none focus-visible:-translate-y-1 focus-visible:shadow-[6px_6px_0_0_#000]"
-      style={highlight ? { boxShadow: `5px 5px 0 0 ${BRAND.teal}` } : undefined}
-    >
+    <button onClick={() => router.push(href)} className={cn(TILE, highlight && 'border-line-strong')}>
       {highlight && (
-        <span
-          className="absolute -top-3 left-4 rounded-full border-2 border-black px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-neutral-950"
-          style={{ backgroundColor: BRAND.teal }}
-        >
+        <span className="absolute -top-2.5 left-4 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-medium text-primary-foreground">
           {t('dashboard.startHere')}
         </span>
       )}
       <div className="flex items-start gap-3">
-        <div className={`size-11 shrink-0 rounded-xl border-2 border-black bg-gradient-to-br ${gradient} flex items-center justify-center text-white font-bold`}>
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-ctl border bg-muted text-sm font-semibold text-muted-foreground">
           {initialsOf(workspace.name)}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-extrabold tracking-tight text-neutral-900 truncate">{workspace.name}</h3>
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${role.badge}`}>
-              {role.label}
+            <h3 className="truncate font-semibold tracking-tight">{workspace.name}</h3>
+            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              {roleLabel}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-neutral-500 font-mono">{workspace.slug}</p>
+          <p className="mt-0.5 font-mono text-xs text-subtle-foreground">{workspace.slug}</p>
         </div>
       </div>
-      <div className="mt-4 flex items-center justify-between text-xs text-neutral-500">
+      <div className="mt-4 flex items-center justify-between text-xs text-subtle-foreground">
         <span className="flex items-center gap-1">
           <Clock className="size-3" />
           {workspace.lastActivityAt ? timeAgo(workspace.lastActivityAt) : t('dashboard.noActivity')}
         </span>
-        <span
-          className="flex items-center gap-1 font-bold opacity-0 -translate-x-1 transition-all group-hover:opacity-100 group-hover:translate-x-0"
-          style={{ color: BRAND.blue }}
-        >
+        <span className="flex -translate-x-1 items-center gap-1 font-medium text-foreground opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100">
           {t('common.open')} <ArrowRight className="size-3.5" />
         </span>
       </div>
@@ -210,12 +139,12 @@ function CreateTile({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="group flex min-h-[132px] flex-col items-center justify-center gap-2 rounded-2xl border-[2.5px] border-dashed border-black bg-white/50 p-5 text-neutral-700 transition-all duration-100 hover:-translate-y-1 hover:bg-white hover:shadow-[6px_6px_0_0_#000] focus:outline-none focus-visible:-translate-y-1 focus-visible:shadow-[6px_6px_0_0_#000]"
+      className="group flex min-h-[132px] flex-col items-center justify-center gap-2 rounded-card border border-dashed border-line-strong p-5 text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground focus:outline-none focus-visible:border-ring"
     >
-      <div className="flex size-11 items-center justify-center rounded-xl border-2 border-black">
+      <div className="flex size-10 items-center justify-center rounded-ctl border bg-card">
         <Plus className="size-5" />
       </div>
-      <span className="text-sm font-extrabold">{t('dashboard.newWorkspace')}</span>
+      <span className="text-sm font-medium">{t('dashboard.newWorkspace')}</span>
     </button>
   );
 }
@@ -348,31 +277,28 @@ function MembershipHome({
   };
 
   return (
-    <div className="min-h-screen text-neutral-900" style={{ background: PAGE_BG }}>
-      <header className="sticky top-0 z-10 border-b-2 border-black bg-white/85 backdrop-blur-sm">
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-10 bg-background/85 backdrop-blur-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <a
             href="/"
-            className="flex items-center gap-2.5 rounded-md transition-transform hover:-translate-y-0.5 focus:outline-none"
+            className="flex items-center gap-2.5 rounded-md focus:outline-none"
             title={t('dashboard.backToHome')}
           >
-            <Image src="/logo-icon.png" alt="Moot" width={26} height={26} />
-            <span className="text-lg font-extrabold tracking-tight">Moot</span>
+            <MootMark size={28} />
+            <span className="text-[15px] font-semibold tracking-tight">Moot</span>
           </a>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <div
-                className="size-7 rounded-full border-2 border-black flex items-center justify-center text-white text-xs font-bold"
-                style={{ background: `linear-gradient(135deg, ${BRAND.blue}, ${BRAND.teal})` }}
-              >
+              <div className="flex size-7 items-center justify-center rounded-full border bg-muted text-xs font-semibold text-muted-foreground">
                 {(userEmail[0] || '?').toUpperCase()}
               </div>
-              <span className="text-sm text-neutral-600 hidden sm:inline">{userEmail}</span>
+              <span className="hidden text-sm text-muted-foreground sm:inline">{userEmail}</span>
             </div>
             <button
               onClick={handleSignOut}
               title={t('userMenu.signOut')}
-              className="inline-flex size-8 items-center justify-center rounded-md border-2 border-black bg-white text-neutral-700 transition-all hover:bg-neutral-100 hover:shadow-[2px_2px_0_0_#000]"
+              className="inline-flex size-8 items-center justify-center rounded-ctl text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
             >
               <LogOut className="size-4" />
             </button>
@@ -384,11 +310,11 @@ function MembershipHome({
         {/* Hero */}
         <div className="mb-8">
           <Kicker>{t('dashboard.title')}</Kicker>
-          <h1 className="mt-4 text-3xl sm:text-4xl font-black tracking-tight">{t('dashboard.heading')}</h1>
-          <p className="mt-2 text-neutral-600">
+          <h1 className="mt-4 text-[28px] font-semibold tracking-[-0.025em] sm:text-[32px]">{t('dashboard.heading')}</h1>
+          <p className="mt-2 text-muted-foreground">
             {t('dashboard.subtitle')}
             {!loading && workspaces.length > 0 && (
-              <span className="text-neutral-400">
+              <span className="text-subtle-foreground">
                 {' '}· {t('dashboard.workspaceCount', { count: workspaces.length })}
               </span>
             )}
@@ -396,14 +322,11 @@ function MembershipHome({
         </div>
 
         {error && (
-          <div
-            className="mb-6 flex items-center justify-between gap-3 rounded-xl border-2 border-black bg-red-100 p-3 text-sm font-medium text-red-700"
-            style={{ boxShadow: '3px 3px 0 0 #000' }}
-          >
+          <div className="mb-6 flex items-center justify-between gap-3 rounded-card border border-destructive/30 bg-destructive/5 p-3 text-sm font-medium text-destructive">
             <span>{'key' in error ? t(error.key) : error.text}</span>
             <button
               onClick={load}
-              className="shrink-0 rounded-lg border-2 border-black bg-white px-3 py-1 text-xs font-bold text-black hover:bg-zinc-100 transition-colors"
+              className="shrink-0 rounded-ctl border border-input bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors hover:bg-hover"
             >
               {t('common.retry')}
             </button>
@@ -411,29 +334,26 @@ function MembershipHome({
         )}
 
         {showCreate && (
-          <div
-            className="mb-6 rounded-2xl border-[2.5px] border-black bg-white p-5"
-            style={{ boxShadow: '6px 6px 0 0 #000' }}
-          >
+          <div className="mb-6 rounded-card border bg-card p-5 shadow-panel">
             <form onSubmit={handleCreate} className="space-y-3">
-              <h3 className="font-extrabold tracking-tight">{t('dashboard.nameTitle')}</h3>
+              <h3 className="font-semibold tracking-tight">{t('dashboard.nameTitle')}</h3>
               <Input
                 placeholder={t('dashboard.namePlaceholder')}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 autoFocus
-                className="border-2 border-black focus-visible:border-black focus-visible:ring-0"
+                className="h-10 rounded-ctl"
               />
               <div className="flex items-center gap-2">
-                <BrutalBtn type="submit" disabled={createFlow.pending} color="blue">
+                <Button type="submit" size="lg" variant="primary" disabled={createFlow.pending} className="rounded-ctl">
                   {createFlow.pending ? <Spinner aria-hidden="true" className="size-3.5" /> : <Plus className="size-3.5" />}
                   {t('dashboard.createWorkspace')}
-                </BrutalBtn>
+                </Button>
                 <button
                   type="button"
                   onClick={() => setShowCreate(false)}
                   disabled={createLocked}
-                  className="inline-flex items-center rounded-[5px] px-4 py-2.5 text-sm font-bold text-neutral-600 transition-colors hover:text-black disabled:opacity-40"
+                  className="inline-flex h-10 items-center rounded-ctl px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground disabled:opacity-40"
                 >
                   {t('common.cancel')}
                 </button>
@@ -448,7 +368,7 @@ function MembershipHome({
           // fires from the effect above, so the picker never flashes.
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[132px] rounded-2xl border-[2.5px] border-black bg-white/60 animate-pulse" />
+              <div key={i} className="h-[132px] animate-pulse rounded-card border bg-card" />
             ))}
           </div>
         ) : (

@@ -6,6 +6,8 @@ import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useTeamRoster } from '@/hooks/use-team-roster';
 import { useMe } from '@/hooks/use-me';
+import { takeHomeDraft } from '@/components/chat/chat-view-empty';
+import { draftStore } from '@/components/chat/chat-message-cache';
 
 /**
  * Mounts the New Thread dialog once at the app level, driven by shared layout
@@ -40,6 +42,9 @@ export function NewThreadDialogHost() {
           humanParticipants,
           directorEmail: visibility === 'private' && me?.email ? me.email : undefined,
         });
+        // Text typed on the workspace home becomes the new thread's draft.
+        const homeDraft = takeHomeDraft();
+        if (homeDraft) draftStore[session.sessionId] = homeDraft;
         window.dispatchEvent(new CustomEvent(THREAD_PROJECT_CREATED, { detail: {
           workspace: workspace?.workspaceId || '', viewer: currentUser.id, thread: session.sessionId,
         } }));

@@ -10,7 +10,8 @@ import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ThreadProject, ThreadProjects } from './use-thread-projects';
 
-const COLORS = ['text-chart-1', 'text-chart-2', 'text-chart-3', 'text-chart-4', 'text-chart-5'];
+// Grey shades rather than hues: colour in the interface is kept for agents and decisions.
+const COLORS = ['text-foreground', 'text-muted-foreground', 'text-subtle-foreground', 'text-foreground/70', 'text-muted-foreground/70'];
 export const projectColor = (color: number) => COLORS[((color % COLORS.length) + COLORS.length) % COLORS.length];
 const PROJECT_DRAG_TYPE = 'application/x-openagents-project';
 const DRAG_TYPE = 'application/x-openagents-thread';
@@ -60,7 +61,7 @@ export function ThreadProjectGroup({ project, count, unread, collapsed, onToggle
     window.addEventListener('dragend', clear);
     return () => window.removeEventListener('dragend', clear);
   }, []);
-  return <section className={cn('relative mb-2 rounded-xl pb-1', over && 'bg-primary/5 ring-1 ring-primary/30 ring-inset', placement && 'before:pointer-events-none before:absolute before:inset-x-1 before:z-10 before:h-0.5 before:rounded-full before:bg-primary', placement === 'before' ? 'before:top-0' : placement === 'after' ? 'before:bottom-0' : '')}
+  return <section className={cn('relative mb-1 rounded-xl pb-1', over && 'bg-primary/5 ring-1 ring-primary/30 ring-inset', placement && 'before:pointer-events-none before:absolute before:inset-x-1 before:z-10 before:h-0.5 before:rounded-full before:bg-primary', placement === 'before' ? 'before:top-0' : placement === 'after' ? 'before:bottom-0' : '')}
     onDragOver={event => {
       if (event.dataTransfer.types.includes(PROJECT_DRAG_TYPE) && onReorder) {
         event.preventDefault(); event.dataTransfer.dropEffect = 'move';
@@ -92,7 +93,7 @@ export function ThreadProjectGroup({ project, count, unread, collapsed, onToggle
             number beside the thread count. Each row carries its own count. */}
         <span className="relative shrink-0">
           <Folder className={cn('size-4', projectColor(project.color))} />
-          {unread > 0 && <span className="absolute -top-0.5 -left-0.5 size-2 rounded-full bg-destructive ring-2 ring-background" role="status" aria-label={t('threadProjects.unread', { count: unread })} />}
+          {unread > 0 && <span className="absolute -top-0.5 -left-0.5 size-2 rounded-full bg-foreground ring-2 ring-background" role="status" aria-label={t('threadProjects.unread', { count: unread })} />}
         </span>
         <span className="truncate">{project.name}</span><span className="font-normal tabular-nums text-muted-foreground">{count}</span>
       </Button>
@@ -103,7 +104,7 @@ export function ThreadProjectGroup({ project, count, unread, collapsed, onToggle
         <DropdownMenuItem onSelect={onRename}><Pencil />{t('common.rename')}</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={onRemove}><Trash2 />{t('threadProjects.remove')}</DropdownMenuItem>
       </DropdownMenuContent></DropdownMenu>}
     </div>
-    {!collapsed && <div className="ml-2 border-l border-border/60 pl-1">{count ? children : <p className="px-4 py-4 text-xs leading-5 text-muted-foreground">{t('threadProjects.empty')}</p>}</div>}
+    {!collapsed && <div className="ml-3 pl-1">{count ? children : <p className="px-4 py-4 text-xs leading-5 text-muted-foreground">{t('threadProjects.empty')}</p>}</div>}
   </section>;
 }
 
@@ -117,5 +118,5 @@ export function MoveToProjectMenu({ model, threadId, onCreate }: { model: Thread
 
 export function ProjectPersonalHint() {
   const t = useT();
-  return <WithTooltip label={t('threadProjects.personalHint')}><div className="flex items-center gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground"><Info className="size-3 shrink-0" />{t('threadProjects.personal')}</div></WithTooltip>;
+  return <WithTooltip label={t('threadProjects.personalHint')}><div className="flex items-center gap-1.5 border-t px-4 py-2.5 text-xs text-subtle-foreground"><Info className="size-3 shrink-0" />{t('threadProjects.personal')}</div></WithTooltip>;
 }

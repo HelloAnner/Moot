@@ -2,11 +2,13 @@ import type { ComponentProps } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
-/** The solid red of every unread count; also used by hand-sized pills that can't be a Badge. */
-export const UNREAD_COUNT_CLASS = 'bg-destructive text-destructive-foreground';
+/** The colour of every unread count; also used by hand-sized pills that can't be a Badge. */
+// Unread is information, not an alarm: an inverted ink pill. Red is kept for
+// errors and amber for decisions.
+export const UNREAD_COUNT_CLASS = 'bg-primary text-primary-foreground';
 
 /**
- * An unread count: solid red with white digits, capped at "99+". One look for
+ * An unread count: an ink pill, capped at "99+". One look for
  * every unread number in the app (nav, rail, thread and DM rows, issues), so
  * "something new" always reads the same.
  */

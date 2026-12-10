@@ -234,7 +234,7 @@ export function ImportSessionsDialog({ open, onOpenChange, node, type: initialTy
                       {o?.state === 'pending' && <span className="block text-xs text-muted-foreground">{t('importSessions.stillImporting')}</span>}
                     </span>
                     {o?.state === 'running' && <Spinner aria-hidden="true" className="mt-1 size-4 text-muted-foreground" />}
-                    {o?.state === 'done' && <Check className="mt-1 size-4 text-emerald-600" />}
+                    {o?.state === 'done' && <Check className="mt-1 size-4 text-success" />}
                   </label>
                 );
               })}

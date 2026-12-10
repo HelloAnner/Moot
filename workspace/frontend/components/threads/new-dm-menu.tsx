@@ -1,8 +1,8 @@
 'use client';
 
-import { MessageSquarePlus, User } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { agentLabel } from '@/lib/helpers';
-import { humanColor } from '@/lib/human-color';
+import { HumanAvatarFace } from '@/components/chat/human-avatar-face';
 import { useT } from '@/lib/i18n';
 import type { WorkspaceAgent } from '@/lib/types';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
@@ -49,12 +49,7 @@ export function NewDmMenu({ agents, people, onStart }: NewDmMenuProps) {
                 <DropdownMenuLabel>{t('threads.dmPeople')}</DropdownMenuLabel>
                 {people.map((p) => (
                   <DropdownMenuItem key={p.email} onClick={() => onStart(`human:${p.email}`)} title={p.email}>
-                    <span
-                      className="flex size-4 shrink-0 items-center justify-center rounded-full"
-                      style={{ backgroundColor: humanColor(p.email) }}
-                    >
-                      <User className="size-2.5 text-foreground" />
-                    </span>
+                    <HumanAvatarFace seed={p.email} name={p.name} className="size-4" />
                     <span className="truncate">{p.name}</span>
                   </DropdownMenuItem>
                 ))}

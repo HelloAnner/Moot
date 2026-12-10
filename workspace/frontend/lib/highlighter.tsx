@@ -8,6 +8,7 @@ import {
   type HighlighterCore,
 } from "shiki/dist/core.mjs"
 import { createJavaScriptRegexEngine } from "shiki/dist/engine-javascript.mjs"
+import { mootDark, mootLight } from "./code-themes"
 
 // Add the languages you need. Each one loads the first time it is used, so
 // the list costs nothing until a message contains that language.
@@ -89,10 +90,7 @@ let highlighter: Promise<HighlighterCore> | undefined
 
 function getHighlighter() {
   highlighter ??= createHighlighterCore({
-    themes: [
-      import("shiki/dist/themes/github-light.mjs"),
-      import("shiki/dist/themes/github-dark.mjs"),
-    ],
+    themes: [mootLight, mootDark],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
   })
@@ -136,7 +134,7 @@ export async function loadHighlighter(language: string) {
       const tokenize = (text: string) =>
         shiki.codeToTokens(text, {
           lang,
-          themes: { light: "github-light", dark: "github-dark" },
+          themes: { light: "moot-light", dark: "moot-dark" },
           defaultColor: false,
           grammarState: state,
         }).tokens

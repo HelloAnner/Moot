@@ -1,6 +1,7 @@
 'use client';
  // v1.1 M2
 import { useT } from '@/lib/i18n';
+import { MootMark } from '@/components/brand/moot-mark';
 
 export function WorkspaceLoadingScreen() {
   const t = useT();
@@ -8,16 +9,7 @@ export function WorkspaceLoadingScreen() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background">
       <div className="flex flex-col items-center gap-5">
-        <img
-          src="/logo-icon.png"
-          alt="Moot"
-          className="size-16 animate-[pulse_2s_ease-in-out_infinite] dark:hidden"
-        />
-        <img
-          src="/logo-white.png"
-          alt="Moot"
-          className="size-16 animate-[pulse_2s_ease-in-out_infinite] hidden dark:block"
-        />
+        <MootMark size={56} className="animate-[pulse_2s_ease-in-out_infinite]" />
         <div className="text-center">
           <h1 className="text-xl font-semibold tracking-tight">Moot</h1>
           <p className="text-sm text-muted-foreground mt-0.5">{t('nav.workspaceFallback')}</p>

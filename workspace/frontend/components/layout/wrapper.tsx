@@ -13,8 +13,7 @@ import { ArtifactSplitView } from './artifact-split-view';
 import { AppHeader } from './app-header';
 import { MobileShell } from './mobile-shell';
 import { ImportSessionsHost } from '@/components/agents/import-sessions-host';
-import { useLayout, RAIL_WIDTH_COLLAPSED, RAIL_WIDTH_EXPANDED } from './layout-context';
-import { cn } from '@/lib/utils';
+import { useLayout, LIST_PANEL_WIDTH, RAIL_WIDTH_COLLAPSED, RAIL_WIDTH_EXPANDED } from './layout-context';
 import { ChatView } from '@/components/chat/chat-view';
 import { FilePreview } from '@/components/files/file-preview';
 import { TrashView } from '@/components/files/trash-view';
@@ -112,14 +111,15 @@ export function Wrapper() {
   // The shell sizes itself: rail width plus the list panel when it is showing.
   // Expanding the rail to show labels widens the shell by the same amount.
   const railWidth = isRailExpanded ? RAIL_WIDTH_EXPANDED : RAIL_WIDTH_COLLAPSED;
-  const shellWidth = railWidth + (sidebarOpen ? 388 : 0);
+  // The list is a floating panel; LIST_PANEL_WIDTH includes its margin to the rail.
+  const shellWidth = railWidth + (sidebarOpen ? LIST_PANEL_WIDTH : 0);
 
   return (
     <div className="h-[calc(100vh-var(--oa-banner-h,0px))] w-full overflow-x-auto overflow-y-hidden">
     <SidebarProvider
       open={sidebarOpen}
       onOpenChange={setSidebarOpen}
-      className="relative h-full min-h-0 bg-sidebar [&_.container-fluid]:px-5"
+      className="relative h-full min-h-0 bg-background [&_.container-fluid]:px-5"
       style={{
         minWidth: WORKSPACE_MIN_WIDTH,
         '--sidebar-width': `${shellWidth}px`,
@@ -130,10 +130,9 @@ export function Wrapper() {
       <AppSidebar />
 
       <SidebarInset
-        className={cn(
-          'my-2 me-2 min-w-0 overflow-hidden rounded-e-xl border-y border-e',
-          !sidebarOpen && 'rounded-s-xl border-s',
-        )}
+        // The detail pane sits straight on the canvas, as in the mockup: no
+        // card of its own, just the gutter that separates it from the list.
+        className="my-2.5 me-2.5 ms-2.5 min-w-0 overflow-hidden bg-transparent"
       >
         {viewMode !== 'connect' && <AppHeader />}
         <div className="relative flex min-h-0 grow overflow-hidden">
@@ -154,7 +153,7 @@ export function Wrapper() {
               </>
             } preview={<ArtifactPanel />} />
           ) : (
-            <div className="relative flex-1 min-w-0 overflow-hidden bg-background">
+            <div className="relative flex-1 min-w-0 overflow-hidden">
               {visitedViews.current.has('threads') && (
                 <Activity mode={viewMode === 'threads' ? 'visible' : 'hidden'}>
                   <div className="h-full flex">

@@ -1,7 +1,6 @@
 'use client';
 import { ConnectAgentButton } from './connect-agent-button';
 import * as React from 'react';
-import Image from 'next/image';
 import {
   Bot, CircleDot, FileText,
   Inbox, Mail, MessageSquare,
@@ -36,6 +35,7 @@ import { UserMenu } from './user-menu';
 import { SidebarMembers } from './sidebar-members';
 import { RailEdge } from './rail-edge';
 import { RailAgents } from './rail-agents';
+import { MootMark } from '@/components/brand/moot-mark';
 
 interface RailItem {
   mode: ViewMode;
@@ -117,38 +117,22 @@ export function NavRail() {
     <Sidebar
       collapsible="none"
       className={cn(
-        'relative w-[calc(var(--sidebar-width-icon)+1px)]! shrink-0',
+        'relative w-[calc(var(--sidebar-width-icon)+1px)]! shrink-0 bg-transparent',
         'transition-[width] duration-200 ease-linear',
       )}
     >
       {/* Brand, sized as shadcn dashboard-01's: a 20px mark and the name in
           text-base. Expanding and collapsing is the trailing edge's job
           (RailEdge) and Cmd/Ctrl+B. */}
-      <SidebarHeader className="px-1.5 pt-3 pb-0">
+      <SidebarHeader className="px-1.5 pt-[18px] pb-2.5">
         <div
           className={cn(
             'flex h-8 items-center',
             showLabels ? 'w-full gap-2 p-1.5' : 'justify-center',
           )}
         >
-          <span
-            className="flex size-5 shrink-0 items-center justify-center overflow-hidden"
-            title={workspaceLabel}
-          >
-            <Image
-              src="/logo-black.png"
-              alt=""
-              width={20}
-              height={20}
-              className="size-full object-contain dark:hidden"
-            />
-            <Image
-              src="/logo-white.png"
-              alt=""
-              width={20}
-              height={20}
-              className="hidden size-full object-contain dark:block"
-            />
+          <span className="flex shrink-0" title={workspaceLabel}>
+            <MootMark size={30} />
           </span>
 
           {showLabels && (
@@ -215,11 +199,14 @@ export function NavRail() {
               a caption. */}
           {showLabels && <SidebarGroupLabel className="px-2">{t('nav.collaboration')}</SidebarGroupLabel>}
           <SidebarGroupContent>
-            <SidebarMenu className="gap-0.5">
+            <SidebarMenu className="gap-1.5">
               {navItems.map((item) => (
                 <SidebarMenuItem key={item.mode} data-tour={`view-${item.mode}`}>
                   <SidebarMenuButton
-                    className={cn('relative', !showLabels && 'justify-center!')}
+                    className={cn(
+                      'relative text-subtle-foreground hover:bg-hover hover:text-foreground data-active:bg-selected data-active:text-foreground',
+                      showLabels ? 'rounded-[9px]' : 'mx-auto size-[38px]! justify-center! rounded-[11px]',
+                    )}
                     aria-label={item.label}
                     tooltip={{ children: item.label, hidden: showLabels }}
                     isActive={railViewMode === item.mode}
@@ -234,14 +221,14 @@ export function NavRail() {
                       <UnreadBadge
                         count={item.count}
                         size={showLabels ? 'default' : 'corner'}
-                        className={cn(showLabels ? 'ml-auto' : 'absolute right-0 top-0', item.mode === 'issues' && 'cursor-pointer hover:ring-2 hover:ring-destructive/30')}
+                        className={cn(showLabels ? 'ml-auto' : 'absolute right-0 top-0', item.mode === 'issues' && 'cursor-pointer hover:ring-2 hover:ring-ring/40')}
                         aria-label={t('nav.unreadCount', { count: item.count })}
                         {...(item.mode === 'issues' ? { title: t('nav.openLatestUnreadIssue'), onClick: openLatestUnreadIssue } : {})}
                       />
                     ) : (
                       <Badge
                         variant="secondary"
-                        className={cn('justify-center tabular-nums', showLabels ? 'ml-auto h-4 min-w-4 px-1' : 'absolute right-0 top-0 h-3.5 min-w-3.5 px-0.5 leading-none', item.mode === 'issues' && 'cursor-pointer hover:ring-2 hover:ring-destructive/30')}
+                        className={cn('justify-center tabular-nums', showLabels ? 'ml-auto h-4 min-w-4 px-1' : 'absolute right-0 top-0 h-3.5 min-w-3.5 px-0.5 leading-none', item.mode === 'issues' && 'cursor-pointer hover:ring-2 hover:ring-ring/40')}
                         aria-label={t('nav.unreadCount', { count: item.count })}
                         {...(item.mode === 'issues' ? { title: t('nav.openLatestUnreadIssue'), onClick: openLatestUnreadIssue } : {})}
                       >
