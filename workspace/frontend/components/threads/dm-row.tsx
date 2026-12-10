@@ -90,7 +90,7 @@ export function DmRow({ convo, shortcutKey, onlinePeople, pendingDm, onSelect, o
         <div className="mb-0.5 flex items-center justify-between gap-1">
           <span className={cn('truncate text-sm leading-tight text-foreground', isUnread ? 'font-semibold' : 'font-medium')}>
             {convo.pinned && <Pin className="mr-1 inline size-3 text-muted-foreground" aria-label={t('threads.pin')} />}
-            {convo.starred && <Star className="mr-1 inline size-3 fill-warning text-warning" aria-label={t('threads.star')} />}
+            {convo.starred && <Star className="mr-1 inline size-3 fill-foreground text-foreground" aria-label={t('threads.star')} />}
             {title}
           </span>
           <div className="flex shrink-0 items-center gap-1">

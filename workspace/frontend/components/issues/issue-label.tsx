@@ -6,16 +6,16 @@ import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /**
- * Labels are free text, so each one is hashed onto this fixed palette. Three
- * entries are the theme's status tokens; violet and rose have no token and
- * stay as palette colours, defined once here.
+ * Labels are free text. They render as neutral outlined chips — colour in the
+ * interface is reserved for agents and for things waiting on a person — and
+ * the dot's shade, hashed from the label, still tells labels apart.
  */
 const LABEL_PALETTE = [
-  'border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  'border-info/20 bg-info/10 text-info',
-  'border-success/20 bg-success/10 text-success',
-  'border-warning/20 bg-warning/10 text-warning',
-  'border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+  'text-foreground',
+  'text-foreground [&>span:first-child]:opacity-45',
+  'text-muted-foreground',
+  'text-foreground [&>span:first-child]:opacity-25',
+  'text-muted-foreground [&>span:first-child]:opacity-40',
 ];
 
 /** The same label keeps its color across the list, board, and issue details. */

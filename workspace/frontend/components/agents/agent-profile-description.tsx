@@ -72,7 +72,7 @@ export function AgentDescriptionCard({ agent, canManage, refreshWorkspace }: { a
             >
               {generatingDesc
                 ? <Spinner data-icon="inline-start" />
-                : <Sparkles data-icon="inline-start" className="text-warning" />}
+                : <Sparkles data-icon="inline-start" />}
               {generatingDesc ? t('agents.generating') : t('agents.autoGenerate')}
             </Button></WithTooltip>
       )}

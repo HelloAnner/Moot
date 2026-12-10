@@ -13,6 +13,13 @@ import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { useT } from '@/lib/i18n';
 import { MootMark } from '@/components/brand/moot-mark';
+import { AgentTypesProvider } from '@/components/agents/agent-avatar';
+
+/** Lets every agent avatar find its runtime type, so it gets that runtime's orb. */
+function WorkspaceAgentTypes({ children }: { children: React.ReactNode }) {
+  const { agents } = useWorkspace();
+  return <AgentTypesProvider agents={agents}>{children}</AgentTypesProvider>;
+}
 import { recallWorkspaceToken, rememberWorkspaceToken } from '@/lib/workspace-snapshot';
 
 function WorkspaceLoadingSplash() {
@@ -121,9 +128,11 @@ function BearerWorkspace({ workspaceId, idToken }: { workspaceId: string; idToke
     return (
       <WorkspaceProvider workspaceId={workspaceId} token={state.token} bearerToken={idToken}>
         <IdentityGate>
-          <LayoutProvider>
-            <Wrapper />
-          </LayoutProvider>
+          <WorkspaceAgentTypes>
+            <LayoutProvider>
+              <Wrapper />
+            </LayoutProvider>
+          </WorkspaceAgentTypes>
         </IdentityGate>
       </WorkspaceProvider>
     );

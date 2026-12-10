@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, ChevronDown, ChevronUp, ExternalLink, User, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { Item, ItemActions, ItemContent, ItemMedia } from '@/components/ui/item'
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { useHumanNames } from '@/hooks/use-team-roster';
 import { agentLabel } from '@/lib/helpers';
-import { humanColor } from '@/lib/human-color';
+import { HumanAvatarFace } from '@/components/chat/human-avatar-face';
 import { useFormatters, useT } from '@/lib/i18n';
 import { inboxActionKind } from '@/lib/inbox';
 import type { NotificationItem } from '@/lib/types';
@@ -37,17 +37,10 @@ function KindChip({ resolved }: { resolved: boolean }) {
   return <Badge variant="warning" className="shrink-0">{t('inbox.chipApproval')}</Badge>;
 }
 
-/** Who sent the row: a person's colour chip, or the agent's avatar. */
+/** Who sent the row: a person's initial, or the agent's avatar. */
 function SenderMark({ fromPerson, name }: { fromPerson: boolean; name: string }) {
   if (!fromPerson) return <AgentAvatar name={name} size={20} />;
-  return (
-    <span
-      className="flex size-5 shrink-0 items-center justify-center rounded-full"
-      style={{ backgroundColor: humanColor(name) }}
-    >
-      <User className="size-3 text-foreground" />
-    </span>
-  );
+  return <HumanAvatarFace seed={name} name={name} className="size-5" />;
 }
 
 export function NotificationCard({

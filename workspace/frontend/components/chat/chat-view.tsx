@@ -175,17 +175,16 @@ export function ChatView() {
             onSuggestion={canCompose ? (text, metadata) => {
               void handleSend(text, [], [], [], metadata ? { metadata } : {});
             } : undefined}
-            className="flex-1 overflow-y-auto px-4 py-3 lg:px-8"
+            className="flex-1 overflow-y-auto pt-3 pb-6"
           />
         )}
 
         {/* Input — shown for channels and for DMs the viewer participates in
             (human↔agent / human↔human); hidden only for read-only agent↔agent
-            DM observation views. Capped at a fixed reading width rather than
-            tracking the pane, but the cap steps up on large displays: 768px is
-            cramped on a 27" 4K, where the pane itself is 2000px+ wide. */}
+            DM observation views. Docked under the same 820px column as the
+            messages. */}
         {canCompose && (
-          <div className="mx-auto w-full max-w-3xl px-3 pt-1 pb-2 lg:px-5 lg:pb-3 xl:max-w-4xl 2xl:max-w-6xl">
+          <div className="mx-auto w-full max-w-[820px] px-6 pt-2 pb-2">
             <ThreadStatusBar channelName={currentSessionId} />
             {replyTarget && <ReplyCitation citation={citationFor(replyTarget)} onCancel={() => setReplyTargets(previous => ({ ...previous, [currentSessionId]: undefined }))} />}
             <ChatInput conversationId={currentSessionId}

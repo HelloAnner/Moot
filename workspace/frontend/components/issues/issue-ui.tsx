@@ -89,7 +89,7 @@ export function StatusIcon({
         status === 'open'
           ? 'text-muted-foreground'
           : status === 'in_progress'
-            ? 'text-warning'
+            ? 'text-foreground'
             : status === 'closed'
               ? 'text-success'
               : 'text-muted-foreground',

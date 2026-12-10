@@ -233,10 +233,10 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
           left and the round send button on the right. */}
       <InputGroup
         data-dragging={files.isDragging || undefined}
-        className="bg-background data-dragging:border-dashed data-dragging:border-primary data-dragging:bg-primary/5"
+        className="rounded-[24px] border-line-strong bg-card px-1.5 pt-1.5 pb-1 shadow-pop dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:border-subtle-foreground has-[[data-slot=input-group-control]:focus-visible]:ring-0 data-dragging:border-dashed data-dragging:border-primary data-dragging:bg-primary/5"
       >
         {files.isDragging && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px]">
             <span className="text-sm font-medium text-primary">{t('chatInput.dropFilesHere')}</span>
           </div>
         )}
@@ -263,7 +263,7 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
           rows={1}
           disabled={disabled}
           data-chat-input
-          className="min-h-0 p-3"
+          className="min-h-0 px-3 pt-2 pb-1 text-[15px] leading-[1.6] placeholder:text-subtle-foreground"
         />
 
         <InputGroupAddon align="block-end">
@@ -272,9 +272,9 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
           <div className="ml-auto flex items-center gap-2">
             {/* Keyboard affordance for the global 'type anywhere' shortcut */}
             {isFocused ? (
-              <Kbd className="hidden sm:inline-flex" title={t('chatInput.escHint')}>esc</Kbd>
+              <Kbd className="hidden bg-transparent text-subtle-foreground sm:inline-flex" title={t('chatInput.escHint')}>esc</Kbd>
             ) : !message ? (
-              <Kbd className="hidden sm:inline-flex" title={t('chatInput.typeHint')}>i</Kbd>
+              <Kbd className="hidden bg-transparent text-subtle-foreground sm:inline-flex" title={t('chatInput.typeHint')}>i</Kbd>
             ) : null}
 
             {/* aria-disabled rather than disabled: a disabled control inside the
@@ -282,7 +282,7 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
             <InputGroupButton
               variant="default"
               size="icon-sm"
-              className="rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="size-[34px] rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
               onClick={handleSend}
               aria-disabled={!canSend}
               aria-label={t('chatInput.sendMessage')}

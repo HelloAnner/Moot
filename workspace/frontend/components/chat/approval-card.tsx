@@ -170,11 +170,11 @@ export function ApprovalCard({
     <Item
       variant="outline"
       size="sm"
-      className={cn('mt-1.5 max-w-xl items-start', isPending && 'border-warning/60')}
+      className={cn('mt-1.5 max-w-xl items-start rounded-[16px] bg-card shadow-panel', isPending && 'border-attention-line bg-[linear-gradient(var(--attention-soft),var(--attention-soft))]')}
       data-testid="approval-card"
       data-kind-class="approval"
     >
-      <ItemMedia variant="icon" className={cn(isPending ? 'text-warning' : 'text-muted-foreground')}>
+      <ItemMedia variant="icon" className={cn(isPending ? 'text-attention-ink' : 'text-muted-foreground')}>
         <Lock aria-hidden="true" />
       </ItemMedia>
       <ItemContent className="min-w-0">
@@ -209,7 +209,8 @@ export function ApprovalCard({
             {busy === 'reject' ? <Spinner data-icon="inline-start" /> : <X data-icon="inline-start" />}
             {busy === 'reject' ? t('approvals.sending') : t('approvals.reject')}
           </Button>
-          <Button size="sm" disabled={busy !== null} onClick={() => decide('approve')}>
+          {/* Approving is the one amber action: it is the decision. */}
+          <Button size="sm" disabled={busy !== null} onClick={() => decide('approve')} className="bg-attention font-semibold text-attention-foreground hover:bg-attention/90">
             {busy === 'approve' ? <Spinner data-icon="inline-start" /> : <Check data-icon="inline-start" />}
             {busy === 'approve' ? t('approvals.sending') : t('approvals.approve')}
           </Button>

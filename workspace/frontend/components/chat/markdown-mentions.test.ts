@@ -72,6 +72,6 @@ describe('file references', () => {
     }));
     expect(html).toContain('<button type="button" data-file-ref="report.md"');
     expect(html.match(/data-file-ref/g)).toHaveLength(1);
-    expect(html).toContain('<code class="text-sm px-1.5 py-0.5 rounded bg-muted font-mono">other.md</code>');
+    expect(html).toContain('<code class="rounded-md bg-muted px-1.5 py-px font-mono text-[12.5px]">other.md</code>');
   });
 });

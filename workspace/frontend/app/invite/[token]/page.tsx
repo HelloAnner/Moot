@@ -11,6 +11,7 @@ import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { redirectToLogin, signOutAndRedirect } from '@/lib/auth-redirects';
 import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/ui/spinner';
+import { AUTH_BUTTON, AUTH_INPUT, AUTH_LABEL, AuthShell } from '@/components/brand/auth-shell';
 
 /**
  * The invitee's landing page for /invite/{token} links. The token in the URL
@@ -97,19 +98,15 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   }, [needsPassword, authLoading, user, idToken, peek?.status, token, join]);
 
   const card = (children: React.ReactNode) => (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-8 text-center shadow-sm">
-        <img src="/logo-icon.png" alt="Moot" className="mx-auto size-12 dark:hidden" />
-        <img src="/logo-white.png" alt="Moot" className="mx-auto hidden size-12 dark:block" />
-        {children}
-      </div>
-    </div>
+    <AuthShell>
+      <div className="space-y-4 text-center">{children}</div>
+    </AuthShell>
   );
 
   if (peekError) {
     return card(
       <>
-        <h1 className="text-lg font-semibold">{t('invitePage.invalidTitle')}</h1>
+        <h1 className="text-2xl font-[650] tracking-[-0.02em]">{t('invitePage.invalidTitle')}</h1>
         <p className="text-sm text-muted-foreground">{t('invitePage.invalidBody')}</p>
       </>,
     );
@@ -122,7 +119,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   if (peek.status !== 'pending') {
     return card(
       <>
-        <h1 className="text-lg font-semibold">{t('invitePage.unavailableTitle')}</h1>
+        <h1 className="text-2xl font-[650] tracking-[-0.02em]">{t('invitePage.unavailableTitle')}</h1>
         <p className="text-sm text-muted-foreground">
           {t(`invitePage.status_${peek.status}` as Parameters<typeof t>[0], {
             workspace: peek.workspaceName,
@@ -134,7 +131,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
 
   return card(
     <>
-      <h1 className="text-lg font-semibold">
+      <h1 className="text-2xl font-[650] tracking-[-0.02em]">
         {t('invitePage.title', { workspace: peek.workspaceName })}
       </h1>
       <p className="text-sm text-muted-foreground">
@@ -151,7 +148,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         </p>
       )}
       {peek.note && (
-        <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+        <p className="rounded-[12px] border bg-card px-3.5 py-2.5 text-[13px] text-muted-foreground">
           {t('collab.inviteNote', { note: peek.note })}
         </p>
       )}
@@ -163,24 +160,24 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
       )}
 
       {needsPassword ? (
-        <form className="space-y-3 text-left" onSubmit={register}>
-          <label className="block space-y-1 text-sm">
-            <span>{t('localAccount.displayName')}</span>
-            <Input autoComplete="name" maxLength={120} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <form className="pt-3 text-left" onSubmit={register}>
+          <label className="mb-3.5 block">
+            <span className={AUTH_LABEL}>{t('localAccount.displayName')}</span>
+            <Input className={AUTH_INPUT} autoComplete="name" maxLength={120} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
           </label>
-          <label className="block space-y-1 text-sm">
-            <span>{t('localAccount.newPassword')}</span>
-            <Input type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <label className="mb-3.5 block">
+            <span className={AUTH_LABEL}>{t('localAccount.newPassword')}</span>
+            <Input className={AUTH_INPUT} type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
-          <label className="block space-y-1 text-sm">
-            <span>{t('localAccount.confirmPassword')}</span>
-            <Input type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+          <label className="mb-3.5 block">
+            <span className={AUTH_LABEL}>{t('localAccount.confirmPassword')}</span>
+            <Input className={AUTH_INPUT} type="password" autoComplete="new-password" minLength={10} maxLength={1024} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
           </label>
-          <Button type="submit" className="w-full" disabled={joining}>{t('localAccount.registerAndJoin')}</Button>
+          <Button type="submit" className={`${AUTH_BUTTON} mt-2`} disabled={joining}>{t('localAccount.registerAndJoin')}</Button>
         </form>
       ) : user && idToken ? (
-        <div className="space-y-3">
-          <Button className="w-full" onClick={join} disabled={joining}>
+        <div className="space-y-3 pt-3">
+          <Button className={AUTH_BUTTON} onClick={join} disabled={joining}>
             {joining ? <Spinner aria-hidden="true" className="size-4" /> : <UserPlus className="size-4" />}
             {t('invitePage.join', { workspace: peek.workspaceName })}
           </Button>
@@ -197,9 +194,9 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 pt-3">
           {/* Sign-in returns back to this invite URL. */}
-          <Button className="w-full" onClick={() => {
+          <Button className={AUTH_BUTTON} onClick={() => {
             try { sessionStorage.setItem('oa-accept-invite', token); } catch { /* Join button remains available after login. */ }
             redirectToLogin();
           }}>

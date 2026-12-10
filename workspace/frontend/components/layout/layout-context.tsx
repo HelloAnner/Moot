@@ -101,8 +101,9 @@ const RAIL_COOKIE = 'oa-rail-expanded';
 
 function readRailPref(): boolean {
   if (typeof document === 'undefined') return false;
-  // Expanded by default — only an explicit collapse (cookie =0) folds the rail.
-  return !new RegExp(`(?:^|; )${RAIL_COOKIE}=0`).test(document.cookie);
+  // Icon-only by default, as in the design; only an explicit expand (cookie
+  // =1) shows the labels.
+  return new RegExp(`(?:^|; )${RAIL_COOKIE}=1`).test(document.cookie);
 }
 
 function writeRailPref(expanded: boolean) {
@@ -117,6 +118,8 @@ function writeRailPref(expanded: boolean) {
  */
 export const RAIL_WIDTH_COLLAPSED = 52;
 export const RAIL_WIDTH_EXPANDED = 208;
+/** The floating list panel beside the rail, including the gutter before it. */
+export const LIST_PANEL_WIDTH = 300;
 
 /** On mobile, which pane is showing: the list or the detail */
 export type MobilePane = 'list' | 'detail';

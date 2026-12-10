@@ -59,7 +59,7 @@ export function FileTypeTile({
 }
 
 /** The warning token, the same colour the folder panel uses for its rows. */
-const FOLDER_COLOR = 'var(--warning)';
+const FOLDER_COLOR = 'var(--ink-3)';
 
 /**
  * A folder in the grid. It takes the same 76px slot as a file tile so the two

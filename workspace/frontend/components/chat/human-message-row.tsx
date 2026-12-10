@@ -2,7 +2,6 @@
 
 import type { WorkspaceAgent, WorkspaceMessage, ApprovalRequest } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
-import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageAvatar, MessageContent, MessageHeader } from '@/components/ui/message';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useT } from '@/lib/i18n';
@@ -35,10 +34,9 @@ export interface HumanMessageRowProps {
   onRecall?: (message: WorkspaceMessage) => Promise<void>;
 }
 
-// Everyone reads the same way: avatar + name + time on the left, like the
-// agent turns. A shared workspace has several people in it, so your own turns
-// stay in the same column as theirs rather than becoming right-aligned
-// bubbles — the thread reads as one transcript.
+// People's turns are grey bubbles on the right, Grok-style; agent turns are
+// unboxed prose on the left (agent-message-row). Other people's bubbles carry
+// their name above, so a shared thread still says who spoke.
 export function HumanMessageRow({ message, agents, agentNames, agentLabels, humanNames, selfMention, timestamp, attachments, approval, onMentionPerson, onReply, onRecall }: HumanMessageRowProps) {
   const { currentUser } = useWorkspace();
   const t = useT();
@@ -62,21 +60,12 @@ export function HumanMessageRow({ message, agents, agentNames, agentLabels, huma
     && (message.metadata.routing_choice as { status?: string } | undefined)?.status !== 'assigned';
 
   return (
-    <Message className="gap-3 py-1.5">
-      <MessageAvatar className="self-start">
-        <HumanAvatar email={senderEmail || (isCurrentUser ? currentUser.id : seed)} className="size-8" />
+    <Message align="end" className="gap-2.5 py-[11px]">
+      <MessageAvatar className="self-start bg-transparent">
+        <HumanAvatar email={senderEmail || (isCurrentUser ? currentUser.id : seed)} className="size-7" />
       </MessageAvatar>
-      <MessageContent className="gap-0.5">
-        <MessageHeader className="flex-wrap items-baseline gap-x-2 gap-y-1">
-          {onMentionPerson && mentionEmail ? (
-            <WithTooltip label={t('peopleMessaging.mentionName', { name: displayName })}>
-              <Button variant="link" onClick={() => onMentionPerson(mentionEmail.toLowerCase())}
-                className="h-auto p-0 text-sm font-semibold text-foreground">
-                {displayName}
-              </Button>
-            </WithTooltip>
-          ) : <span className="text-sm font-semibold text-foreground">{displayName}</span>}
-          {timestamp && <span className="font-normal">{timestamp}</span>}
+      <MessageContent className="items-end gap-1">
+        <MessageHeader className="flex-wrap items-baseline justify-end gap-x-2 gap-y-1 px-0 text-subtle-foreground">
           {/* v1.1 M5 — information vs execution in directed threads */}
           {message.metadata?.informational === true && (
             <WithTooltip label={t('brief.infoTagHint')}><Badge variant="outline">{t('brief.infoTag')}</Badge></WithTooltip>
@@ -84,20 +73,35 @@ export function HumanMessageRow({ message, agents, agentNames, agentLabels, huma
           {message.metadata?.from_non_director === true && (
             <WithTooltip label={t('brief.nonDirectorHint')}><Badge variant="secondary">{t('brief.nonDirectorTag')}</Badge></WithTooltip>
           )}
+          {/* Your own bubbles need no name: they are the ones on the right. */}
+          {isCurrentUser ? null : onMentionPerson && mentionEmail ? (
+            <WithTooltip label={t('peopleMessaging.mentionName', { name: displayName })}>
+              <Button variant="link" onClick={() => onMentionPerson(mentionEmail.toLowerCase())}
+                className="h-auto p-0 text-xs font-medium text-muted-foreground">
+                {displayName}
+              </Button>
+            </WithTooltip>
+          ) : <span className="text-xs font-medium text-muted-foreground">{displayName}</span>}
+          {timestamp && <span className="font-normal">{timestamp}</span>}
         </MessageHeader>
-        <Bubble variant="ghost" className="w-full">
-          <BubbleContent className="w-full overflow-visible [&_.markdown-content>*:last-child]:mb-0">
-            {recalled ? <p className="text-xs text-muted-foreground italic">{t('messageReply.recalled')}</p> : approval ? <ApprovalCard approval={approval} /> : <>
+        {approval ? (
+          <div className="w-full"><ApprovalCard approval={approval} /></div>
+        ) : (
+          <div
+            data-slot="human-bubble"
+            className="max-w-[min(70%,36rem)] min-w-0 self-end rounded-[18px_18px_6px_18px] bg-muted px-3.5 py-2.5 text-foreground [&_.markdown-content>*:last-child]:mb-0"
+          >
+            {recalled ? <p className="text-xs text-muted-foreground italic">{t('messageReply.recalled')}</p> : <>
               <ReplyCitation citation={message.metadata.reply_to as ReplyCitationData | undefined} />
               {humanContent && <MarkdownContent content={humanContent} agentNames={agentNames} agentLabels={agentLabels} humanNames={humanNames} selfMention={selfMention} />}
               <MessageAttachments items={attachments} />
             </>}
-          </BubbleContent>
-        </Bubble>
-        {!approval && !recalled && <MessageAudience message={message} isSender={isCurrentUser} agents={agents} />}
-        {!approval && !recalled && <MessageReactions messageId={message.messageId}
+          </div>
+        )}
+        {!approval && !recalled && <div className="flex flex-col items-end"><MessageAudience message={message} isSender={isCurrentUser} agents={agents} /></div>}
+        {!approval && !recalled && <div className="flex justify-end"><MessageReactions messageId={message.messageId}
           onReply={onReply ? () => onReply(message) : undefined}
-          onRecall={canRecall ? () => onRecall(message) : undefined} />}
+          onRecall={canRecall ? () => onRecall(message) : undefined} /></div>}
       </MessageContent>
     </Message>
   );

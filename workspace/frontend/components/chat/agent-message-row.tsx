@@ -51,20 +51,20 @@ export function AgentMessageRow({ message, agents, agent, agentNames, agentLabel
     ? message.metadata.suggestions.filter((entry): entry is string => typeof entry === 'string').slice(0, 4) : [];
 
   return (
-    <Message className="gap-3 py-2">
-      <MessageAvatar className="self-start">
-        <AgentAvatar name={message.senderName} size={32} />
+    <Message className="gap-3 py-[11px]">
+      <MessageAvatar className="self-start bg-transparent">
+        <AgentAvatar name={message.senderName} agentType={agent?.agentType} size={28} />
       </MessageAvatar>
       <MessageContent className="gap-0.5">
-        <MessageHeader className="flex-wrap items-baseline gap-x-2 gap-y-1">
+        <MessageHeader className="mt-[3px] mb-0.5 flex-wrap items-baseline gap-x-2 gap-y-1 px-0 text-subtle-foreground">
           <span className="truncate text-sm font-semibold text-foreground">
             {agent?.displayName ? agentLabel(agent) : message.senderName}
           </span>
           {agent && <AgentOwnershipBadge agent={agent} model={messageModel(message, agent)} />}
-          {timestamp && <span className="font-normal">{timestamp}</span>}
+          {timestamp && <span className="ml-auto font-normal">{timestamp}</span>}
         </MessageHeader>
         <Bubble variant="ghost" className="w-full">
-          <BubbleContent className="w-full overflow-visible">
+          <BubbleContent className="w-full overflow-visible text-foreground">
             {approval ? (
               <ApprovalCard approval={approval} />
             ) : handoff ? (
@@ -100,7 +100,7 @@ export function AgentMessageRow({ message, agents, agent, agentNames, agentLabel
             )}
 
             {/* Action bar — revealed on hover, as in ChatGPT */}
-            <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+            <div className="mt-1.5 -ml-1.5 flex items-center gap-0.5 text-subtle-foreground opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
               {onReply && !approval && !message.messageId.startsWith('optimistic-') && (
                 <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onReply(message)} aria-label={t('reactions.reply')}>
                   <Reply data-icon="inline-start" />{t('reactions.reply')}

@@ -170,8 +170,9 @@ export function AppHeader() {
   return (
     <header
       className={cn(
-        "flex h-(--header-height) min-w-0 shrink-0 items-center gap-1 border-b border-border px-2 py-1.5",
-        "sm:gap-1.5 sm:px-4",
+        // Floats on the canvas: the title and the toolbar are capsules, with no
+        // rule under the bar.
+        "flex h-(--header-height) min-w-0 shrink-0 items-center gap-2 py-1.5 pr-1 pl-0",
       )}
     >
       {/* Bring the list back when it has been collapsed away */}
@@ -184,12 +185,14 @@ export function AppHeader() {
 
       {/* Title slot. The derived title is a fallback: once a view portals its
           own title in, the fallback is no longer the only child and hides. */}
-      <div
-        id={TITLE_SLOT_ID}
-        className="flex w-0 flex-1 items-center gap-2 [&>[data-header-title-fallback]:not(:only-child)]:hidden"
-      >
-        <div data-header-title-fallback className="contents">
-          {title}
+      <div className="flex w-0 flex-1 items-center">
+        <div
+          id={TITLE_SLOT_ID}
+          className="flex h-8 max-w-full min-w-0 items-center gap-2 rounded-full border bg-card/60 pr-1.5 pl-3.5 [&>[data-header-title-fallback]:not(:only-child)]:hidden [&_h2]:text-sm [&_h3]:w-auto [&_h3]:flex-initial [&_h3]:text-sm"
+        >
+          <div data-header-title-fallback className="contents">
+            {title}
+          </div>
         </div>
       </div>
 
@@ -198,7 +201,7 @@ export function AppHeader() {
         id={ACTIONS_SLOT_ID}
         role="toolbar"
         aria-label={t("nav.viewActions")}
-        className="ml-auto flex shrink-0 items-center gap-1"
+        className="ml-auto flex shrink-0 items-center gap-1 [&_[data-slot=button]]:rounded-full"
       />
     </header>
   )

@@ -4,7 +4,6 @@ import { memo, type ReactNode, useMemo, isValidElement, cloneElement } from 'rea
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Root } from 'mdast';
-import { getAgentColor } from '@/lib/helpers';
 import { cn } from '@/lib/utils';
 import { MarkdownCodeBlock } from './markdown-code-block';
 import { MermaidBlock } from './mermaid-block';
@@ -87,7 +86,6 @@ function renderMentions(children: ReactNode, agentNames: string[], agentLabels?:
         keyCounter++;
         if (part.startsWith('@') && (names.includes(part.slice(1)) || part.toLowerCase() === '@all')) {
           const name = part.slice(1);
-          const color = getAgentColor(name, agentNames);
           return (
             <span
               key={`mention-${keyCounter}`}
@@ -95,10 +93,9 @@ function renderMentions(children: ReactNode, agentNames: string[], agentLabels?:
               data-mention={name}
               data-self-mention={selfMention && name === selfMention ? 'true' : undefined}
               className={cn(
-                'font-medium rounded px-0.5',
-                selfMention && name === selfMention
-                  ? 'bg-warning/20 text-warning'
-                  : (humanNames[name] || name.toLowerCase() === 'all') ? 'bg-muted text-foreground' : color.text,
+                // Mentions are ink, not colour: colour belongs to agent orbs.
+                'rounded font-semibold text-foreground',
+                selfMention && name === selfMention && 'bg-selected px-0.5',
               )}
             >
               @{humanNames[name] || agentLabels?.[name] || name}
@@ -151,7 +148,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
       <h3 className="font-semibold text-sm mt-3 mb-1 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</h3>
     ),
     p: ({ children }) => (
-      <p className="leading-relaxed mb-2 last:mb-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</p>
+      <p className="mb-2 leading-[1.6] last:mb-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</p>
     ),
     blockquote: ({ children }) => (
       <blockquote className="border-l-2 border-border pl-3 my-2 text-muted-foreground italic">
@@ -207,13 +204,13 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
       if (open) {
         return (
           <button type="button" onClick={open} data-file-ref={text!}
-            className="inline rounded bg-muted px-1.5 py-0.5 font-mono text-sm text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+            className="inline rounded-md bg-muted px-1.5 py-px font-mono text-[12.5px] text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
             {children}
           </button>
         );
       }
       return (
-        <code className="text-sm px-1.5 py-0.5 rounded bg-muted font-mono">
+        <code className="rounded-md bg-muted px-1.5 py-px font-mono text-[12.5px]">
           {children}
         </code>
       );
