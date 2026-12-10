@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import {
-  BookOpen, Check, EllipsisVertical, KeyRound, LayoutGrid, LogIn, LogOut, Monitor, Moon, Settings, Shield, Sun, User, UserPlus, MessageSquarePlus } from 'lucide-react';
+  BookOpen, Check, EllipsisVertical, KeyRound, LayoutGrid, LogIn, LogOut, Monitor, Moon, Settings, Shield, Sun, User, UserPlus } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import {
@@ -26,14 +26,13 @@ import { useConfirm } from '@/components/ui/dialogs-provider';
 import { useMe } from '@/hooks/use-me';
 import { canAdminister } from '@/components/settings/admin-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { goToCentralLogin, goToCentralLogout } from '@/lib/auth-redirects';
-import { useI18n, useT } from '@/lib/i18n';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
+import { redirectToLogin, signOutAndRedirect } from '@/lib/auth-redirects';
+import { useT } from '@/lib/i18n';
 import { docsUrl } from '@/lib/docs-links';
 import { currentRouteSearch } from '@/lib/route-search';
 import { LanguageMenuSub } from './language-menu';
 import { HumanAvatar } from '@/components/chat/human-avatar';
-import { FeedbackDialog } from '@/components/feedback/feedback-dialog';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 
@@ -53,12 +52,10 @@ const THEME_OPTIONS = [
 ] as const;
 
 export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProps = {}) {
-  const { locale } = useI18n();
   const { workspace, token, currentUser } = useWorkspace();
-  const { user, isOpenAgentsDomain, signIn, signOut } = useOpenAgentsAuth();
+  const { user, signOut } = useWorkspaceAuth();
   const me = useMe(workspace?.slug || workspace?.workspaceId);
   const isAdmin = canAdminister(me);
-  const [showFeedback, setShowFeedback] = useState(false);
   const { theme, setTheme } = useTheme();
   const confirm = useConfirm();
   const router = useRouter();
@@ -120,7 +117,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
       confirmText: t('userMenu.signOut'),
       destructive: true,
     });
-    if (ok) goToCentralLogout(signOut);
+    if (ok) signOutAndRedirect(signOut);
   };
 
   // The row names the person: their display name over their email, or just
@@ -182,7 +179,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
             </>
           )}
 
-          {isOpenAgentsDomain && user && (
+          {user && (
             <>
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => router.push('/')}>
@@ -240,24 +237,17 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
             </DropdownMenuItem>
           )}
 
-          {/* Feedback goes to POST /v1/feedback (stored + forwarded to the
-              team) — the cheapest possible path from an annoyed user to us. */}
-          <DropdownMenuItem onClick={() => setShowFeedback(true)}>
-            <MessageSquarePlus />
-            {t('userMenu.sendFeedback')}
-          </DropdownMenuItem>
-
           {/* The user guide, opened outside the app (the desktop app hands
               new windows to the system browser), and the guided tour again. */}
           <DropdownMenuItem asChild>
-            <a href={docsUrl(locale)} target="_blank" rel="noopener noreferrer">
+            <a href={docsUrl()} target="_blank" rel="noopener noreferrer">
               <BookOpen />
               {t('userMenu.docs')}
             </a>
           </DropdownMenuItem>
 
           {/* Full-page admin dashboard (general / members / security / devices /
-              integrations / preferences). currentRouteSearch() carries an
+              preferences). currentRouteSearch() carries an
               incoming ?token= through so token-link visitors keep access. */}
           <DropdownMenuItem
             onClick={() => {
@@ -270,8 +260,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           </DropdownMenuItem>
           </DropdownMenuGroup>
 
-          {isOpenAgentsDomain && (
-            <>
+          <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
               {user ? (
@@ -280,14 +269,13 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
                   {t('userMenu.signOut')}
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem onClick={() => goToCentralLogin(signIn)}>
+                <DropdownMenuItem onClick={redirectToLogin}>
                   <LogIn />
                   {t('userMenu.signIn')}
                 </DropdownMenuItem>
               )}
               </DropdownMenuGroup>
-            </>
-          )}
+          </>
         </DropdownMenuContent>
       </DropdownMenu>
   );
@@ -299,7 +287,6 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           <SidebarMenuItem>{menu}</SidebarMenuItem>
         </SidebarMenu>
       ) : menu}
-      {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
     </>
   );
 }

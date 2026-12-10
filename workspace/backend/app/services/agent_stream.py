@@ -213,13 +213,7 @@ def _ui_topic_map():
         m.KnowledgeEntry: ("knowledge", "workspace_id", None),
         m.KnowledgeFolder: ("knowledge", "workspace_id", None),
         m.FileRecord: ("files", "workspace_id", None),
-        m.BrowserTab: ("browser_tabs", "workspace_id", None),
-        m.BrowserContext: ("browser_contexts", "workspace_id", None),
         m.TodoRecord: ("todos", "workspace_id", None),
-        m.KanbanTask: ("tasks", "workspace_id", None),
-        m.Workflow: ("workflows", "workspace_id", None),
-        m.WorkflowRun: ("workflows", "workspace_id", None),
-        m.RoutineRecord: ("routines", "workspace_id", None),
         m.NotificationRecord: ("notifications", "workspace_id", None),
         m.ApprovalRequest: ("approvals", "workspace_id", None),
         m.Channel: ("discover", "workspace_id", None),
@@ -368,7 +362,7 @@ class Subscription:
 
 
 class LiveSubscription:
-    """A browser tab's workspace stream: raw events (filtered later by the
+    """A web client's workspace stream: raw events (filtered later by the
     endpoint) plus panel topics. Bounded: if a tab falls far behind it gets one
     ``resync`` instead of an unbounded backlog, and catches up by polling."""
 
@@ -418,7 +412,7 @@ class LiveSubscription:
 
 class WakeHub:
     """One Redis pattern subscription per worker process, fanned out in memory
-    to that worker's open agent and browser streams."""
+    to that worker's open agent and web client streams."""
 
     def __init__(self):
         self._subs: dict[str, set] = {}

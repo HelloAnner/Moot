@@ -92,7 +92,6 @@ describe('groupInboxRows', () => {
 
 describe('inboxDestination', () => {
   it('tells task threads, DMs and ordinary threads apart', () => {
-    expect(inboxDestination(row({ channelName: 'task:42' }))).toEqual({ kind: 'task', channel: 'task:42' });
     expect(inboxDestination(row({ channelName: 'dm:a,b' }))).toEqual({ kind: 'dm', channel: 'dm:a,b' });
     expect(inboxDestination(row({ channelName: 'launch' }))).toEqual({ kind: 'thread', channel: 'launch' });
     expect(inboxDestination(row({ channelName: null }))).toBeNull();

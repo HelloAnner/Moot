@@ -1,3 +1,4 @@
+import { submitLocalAuth, type WorkspaceSessionResponse } from './workspace-session';
 import { getApiBaseUrl } from '@/lib/api-base';
 // Invitation API — the invitee's side of workspace invites, served by the
 // public /v1/invites/{token} endpoints. Standalone (not workspaceApi): the
@@ -9,7 +10,8 @@ const API_URL = getApiBaseUrl();
 /** What the accept page may show before (and without) login. */
 export interface InvitePeek {
   workspaceName: string;
-  role: 'admin' | 'member' | 'viewer';
+  role: 'owner' | 'admin' | 'member' | 'viewer';
+  accountState?: 'needs_password' | 'has_password' | null;
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
   /** Inviter's display name (or their email's local part) — never the raw
    * email address; this endpoint is unauthenticated. */
@@ -17,10 +19,10 @@ export interface InvitePeek {
   /** Masked (r***@example.com) when the invite is email-bound, else null. */
   invitedEmail: string | null;
   expiresAt: string | null;
-  // ── v1.1 M2 — targeted invites (into a thread / an agent / a task) ──
+  // ── v1.1 M2 — targeted invites (into a thread or agent) ──
   target_kind?: InviteTargetKind | null;
   target_id?: string | null;
-  /** Thread title / agent display name / task title, for the landing copy. */
+  /** Thread title or agent display name, for the landing copy. */
   target_title?: string | null;
   note?: string | null;
 }
@@ -39,7 +41,7 @@ export interface InviteAcceptResult {
 }
 
 // ── v1.1 M2 ──
-export type InviteTargetKind = 'agent' | 'channel' | 'task';
+export type InviteTargetKind = 'agent' | 'channel';
 
 /** The peek/accept endpoints are camelCase elsewhere; the v1.1 target fields
  * are specified snake_case. Accept either spelling so a backend that settles
@@ -76,6 +78,13 @@ export async function acceptInvite(token: string, idToken: string): Promise<Invi
     throw new Error(body?.message || `API error (${res.status})`);
   }
   return normaliseTargetFields((await res.json()).data as InviteAcceptResult);
+}
+
+export async function registerInvite(token: string, password: string, displayName: string) {
+  const data = await submitLocalAuth<InviteAcceptResult & WorkspaceSessionResponse>(
+    `/v1/invites/${encodeURIComponent(token)}/register`, { password, display_name: displayName },
+  );
+  return normaliseTargetFields(data);
 }
 
 /** Where to send the invitee after accepting. The redirect is a hash the

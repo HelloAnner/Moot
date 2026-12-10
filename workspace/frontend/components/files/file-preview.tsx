@@ -15,7 +15,6 @@ import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/lib/workspace-context';
-import { projectDisplayName } from '@/lib/web-projects';
 import { FileGrid } from './file-grid';
 import { FilePreviewActions } from './file-preview-actions';
 import { FilePreviewBody } from './file-preview-body';
@@ -149,7 +148,7 @@ export function FilePreview() {
             {folderSegments.length > 0 && <ChevronRight className="size-3.5 shrink-0 opacity-40" />}
             <span className="flex min-w-0 items-center gap-1.5 px-1.5">
               {getFileIcon(contentType, filename)}
-              <p className="truncate text-sm font-medium text-foreground">{projectDisplayName(basename(filename),contentType)}</p>
+              <p className="truncate text-sm font-medium text-foreground">{basename(filename)}</p>
             </span>
           </div>
         }

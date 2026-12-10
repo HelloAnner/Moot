@@ -229,21 +229,6 @@ describe('Installer', () => {
     assert.equal(info.location, 'global');
   });
 
-  it('Cursor detection searches cursor-agent/agent, not the cursor editor binary', () => {
-    // The "cursor" CLI is the editor launcher (C:\cursor\resources\app\bin\cursor),
-    // NOT the agent runtime. Detection must key off cursor-agent / agent only, so a
-    // machine with only the editor present is correctly NOT treated as runtime-installed.
-    const entry = mockRegistry.getEntry('cursor');
-    const names = [entry.install.binary, ...(entry.install.binary_aliases || [])];
-    assert.deepEqual(names, ['cursor-agent', 'agent']);
-    assert.ok(!names.includes('cursor'), 'editor binary "cursor" must not be a detection name');
-
-    // Editor present but no cursor-agent/agent CLI → _whichBinary misses → not installed.
-    const inst = new Installer(mockRegistry, tmpDir);
-    inst._whichBinary = () => null;
-    const info = inst.getInstallInfo('cursor');
-    assert.equal(info.installed, false);
-  });
 
   it('detection survives a non-ASCII home/config path (e.g. C:\\Users\\王思瑶)', () => {
     // Regression guard: the reporting user is 王思瑶, installed under
@@ -408,19 +393,6 @@ describe('Installer', () => {
     assert.equal(inst.isInstalled('kimi'), false);
   });
 
-  it('healthCheck supports API-only readiness from Kimi env vars', async () => {
-    const inst = new Installer(mockRegistry, tmpDir);
-    await inst.install('kimi');
-    process.env.MOONSHOT_API_KEY = 'sk-test';
-
-    const health = inst.healthCheck('kimi');
-
-    assert.equal(health.installed, true);
-    assert.equal(health.binary, null);
-    assert.equal(health.ready, true);
-    assert.equal(health.auth_mode, 'api_key');
-    assert.equal(health.execution_mode, 'direct');
-  });
 
   it('_getInstallCommand resolves platform-specific command', () => {
     const inst = new Installer(mockRegistry, tmpDir);

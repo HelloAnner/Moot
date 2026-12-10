@@ -1,4 +1,5 @@
 """Workspace totals must not be derived from the caller's filtered file page."""
+from tests.conftest import seed_workspace
 from app.models import FileRecord
 
 
@@ -38,7 +39,7 @@ def test_storage_empty_workspace_and_no_credentials(client, workspace):
 
 
 def test_storage_does_not_include_other_workspaces(client, db, workspace):
-    other = client.post("/v1/workspaces", json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
+    other = seed_workspace(client, json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
     _record(db, {"id": other["workspaceId"]}, "other.txt", 999)
     _record(db, workspace, "mine.txt", 17)
     assert _list(client, workspace)["data"]["storage"]["used_bytes"] == 17

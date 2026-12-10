@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { issueLinkId, requestedResource, requestedView, resourcePath, withoutRequestedView } from './resource-link';
 describe('resource links', () => {
-  it.each(['files', 'knowledge', 'issues'] as const)('round trips %s IDs without query arguments', view => {
+  it.each(['files', 'issues'] as const)('round trips %s IDs without query arguments', view => {
     const path = resourcePath('workspace', view, 'id:one/two');
     expect(path).not.toContain('?');
     expect(requestedResource(`https://example.test${path}`)).toEqual({ view, id:'id:one/two' });

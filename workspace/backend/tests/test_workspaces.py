@@ -3,6 +3,7 @@
 Tests for workspace CRUD endpoints.
 """
 
+from tests.conftest import seed_workspace
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -22,7 +23,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace(self, client):
         """Create workspace returns ID, slug, token, and default channel."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "My Workspace",
             "agent_name": "test-agent",
         })
@@ -36,7 +37,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace_has_channel_with_master(self, client):
         """Default channel has the creating agent as master and participant."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "Test",
             "agent_name": "agent-alpha",
         })
@@ -46,7 +47,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace_with_email(self, client):
         """Creator email is stored."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "Test",
             "agent_name": "agent-alpha",
             "creator_email": "user@example.com",
@@ -86,7 +87,7 @@ class TestGetWorkspace:
         assert agents[0]["agentName"] == "agent-alpha"
         assert agents[0]["role"] == "master"
 
-    @pytest.mark.parametrize("setup", ["yumi_only", "offline_device", "offline_agent", "hidden_agent"])
+    @pytest.mark.parametrize("setup", ["empty", "offline_device", "offline_agent", "hidden_agent"])
     def test_first_device_guidance_uses_entire_workspace(self, client, workspace, db, setup):
         from sqlalchemy import select
         from app.models import Node, WorkspaceMember
@@ -94,8 +95,11 @@ class TestGetWorkspace:
             WorkspaceMember.workspace_id == workspace["id"],
             WorkspaceMember.agent_name == "agent-alpha",
         )).scalar_one()
-        member.agent_type = "cloud:openagents" if setup != "offline_agent" else "claude"
-        member.status = "offline"
+        if setup == "offline_agent":
+            member.agent_type = "claude"
+            member.status = "offline"
+        else:
+            db.delete(member)
         if setup == "offline_device":
             db.add(Node(workspace_id=workspace["id"], node_key="another-owners-device",
                         owner_email="someone-else@example.com", status="offline"))
@@ -107,7 +111,7 @@ class TestGetWorkspace:
         resp = client.get(f"/v1/workspaces/{workspace['id']}",
                           headers={"X-Workspace-Token": workspace["token"]})
         data = resp.json()["data"]
-        assert data["needsFirstDevice"] is (setup == "yumi_only")
+        assert data["needsFirstDevice"] is (setup == "empty")
         assert "nodes" not in data
 
     def test_get_nonexistent_workspace(self, client):
@@ -134,68 +138,6 @@ class TestUpdateWorkspace:
         }, headers={"X-Workspace-Token": workspace["token"]})
         assert resp.status_code == 200
         assert resp.json()["data"]["settings"]["theme"] == "dark"
-
-    def test_services_setting_defaults_off_and_round_trips(self, client, workspace):
-        url = f"/v1/workspaces/{workspace['id']}"
-        headers = {"X-Workspace-Token": workspace["token"]}
-        assert client.get(url, headers=headers).json()["data"]["settings"].get("services_enabled", False) is False
-        for enabled in (True, False):
-            response = client.patch(url, json={"settings": {"services_enabled": enabled}}, headers=headers)
-            assert response.status_code == 200
-            assert client.get(url, headers=headers).json()["data"]["settings"]["services_enabled"] is enabled
-        response = client.patch(url, json={"settings": {"services_enabled": "false"}}, headers=headers)
-        assert response.status_code == 400
-
-    def test_browser_enabled_defaults_false(self, client, workspace):
-        """A fresh workspace has browserEnabled = false."""
-        resp = client.get(f"/v1/workspaces/{workspace['id']}",
-                          headers={"X-Workspace-Token": workspace["token"]})
-        assert resp.status_code == 200
-        assert resp.json()["data"]["browserEnabled"] is False
-
-    def test_update_browser_enabled_true(self, client, workspace):
-        """Flip browser_enabled on; response surfaces it at the top level."""
-        resp = client.patch(f"/v1/workspaces/{workspace['id']}", json={
-            "browser_enabled": True,
-        }, headers={"X-Workspace-Token": workspace["token"]})
-        assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["browserEnabled"] is True
-        # And it's mirrored inside the settings dict
-        assert data["settings"].get("browser_enabled") is True
-
-    def test_browser_enabled_round_trips(self, client, workspace):
-        """A subsequent GET reflects the persisted toggle."""
-        client.patch(f"/v1/workspaces/{workspace['id']}",
-                     json={"browser_enabled": True},
-                     headers={"X-Workspace-Token": workspace["token"]})
-        resp = client.get(f"/v1/workspaces/{workspace['id']}",
-                          headers={"X-Workspace-Token": workspace["token"]})
-        assert resp.json()["data"]["browserEnabled"] is True
-
-    def test_browser_enabled_preserves_other_settings(self, client, workspace):
-        """Flipping browser_enabled doesn't trample unrelated settings keys."""
-        client.patch(f"/v1/workspaces/{workspace['id']}",
-                     json={"settings": {"theme": "dark"}},
-                     headers={"X-Workspace-Token": workspace["token"]})
-        resp = client.patch(f"/v1/workspaces/{workspace['id']}", json={
-            "browser_enabled": True,
-        }, headers={"X-Workspace-Token": workspace["token"]})
-        data = resp.json()["data"]
-        assert data["settings"]["theme"] == "dark"
-        assert data["settings"]["browser_enabled"] is True
-        assert data["browserEnabled"] is True
-
-    def test_browser_enabled_false_clears_panel(self, client, workspace):
-        """Toggling off persists the false value."""
-        client.patch(f"/v1/workspaces/{workspace['id']}",
-                     json={"browser_enabled": True},
-                     headers={"X-Workspace-Token": workspace["token"]})
-        resp = client.patch(f"/v1/workspaces/{workspace['id']}", json={
-            "browser_enabled": False,
-        }, headers={"X-Workspace-Token": workspace["token"]})
-        assert resp.json()["data"]["browserEnabled"] is False
-
 
 class TestDeleteWorkspace:
     """DELETE /v1/workspaces/{id} — soft-delete workspace."""
@@ -229,8 +171,8 @@ class TestDeleteWorkspace:
         assert resp.status_code == 401
 
 
-class TestChannelOrchestrationMode:
-    """PATCH /v1/workspaces/{id}/channels/{name} — orchestration mode."""
+class TestThreadPlan:
+    """PATCH /v1/workspaces/{id}/channels/{name} — thread plan."""
 
     def _patch(self, client, workspace, body):
         return client.patch(
@@ -239,37 +181,19 @@ class TestChannelOrchestrationMode:
             headers={"X-Workspace-Token": workspace["token"]},
         )
 
-    def test_default_mode_is_dynamic(self, client, workspace):
-        assert workspace["channel"].get("orchestrationMode") == "dynamic"
-
-    def test_removed_master_mode_is_rejected(self, client, workspace):
-        resp = self._patch(client, workspace, {"orchestration_mode": "master"})
-        assert resp.status_code == 400
-
-    def test_set_workflow_mode_with_instruction_round_trips(self, client, workspace):
+    def test_thread_plan_round_trips(self, client, workspace):
         plan = "First @agent-alpha writes tests, then reviews."
-        resp = self._patch(client, workspace, {
-            "orchestration_mode": "workflow",
-            "orchestration_instruction": plan,
-        })
+        resp = self._patch(client, workspace, {"orchestration_instruction": plan})
         assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["orchestrationMode"] == "workflow"
-        assert data["orchestrationInstruction"] == plan
-        # Round-trip via GET
+        assert resp.json()["data"]["orchestrationInstruction"] == plan
         got = client.get(
             f"/v1/workspaces/{workspace['id']}/channels/{workspace['channel']['name']}",
             headers={"X-Workspace-Token": workspace["token"]},
         )
         assert got.json()["data"]["orchestrationInstruction"] == plan
 
-    def test_invalid_mode_rejected(self, client, workspace):
-        resp = self._patch(client, workspace, {"orchestration_mode": "bogus"})
-        assert resp.status_code == 400
-
     def test_empty_instruction_clears_plan(self, client, workspace):
         self._patch(client, workspace, {
-            "orchestration_mode": "workflow",
             "orchestration_instruction": "some plan",
         })
         resp = self._patch(client, workspace, {"orchestration_instruction": "   "})
@@ -780,7 +704,7 @@ class TestMemberDisplayName:
         assert by_addr["openagents:evt-agent"]["role"] == "member"
 
     def test_create_workspace_rejects_unsafe_agent_name(self, client):
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "WS",
             "agent_name": "safe\n- forged",
             "creator_email": "t@example.com",

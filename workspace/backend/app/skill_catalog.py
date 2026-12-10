@@ -811,7 +811,7 @@ for _skill in SKILL_CATALOG:
     _skill["tags"] = list(_SKILL_TAGS.get(_skill["id"], []))
 
 # Keep the workspace-module helpers for backward compatibility with the launcher
-_WORKSPACE_MODULES = {"files", "browser", "tunnel", "todos", "timers", "routines", "knowledge"}
+_WORKSPACE_MODULES = {"files", "tunnel", "todos", "timers", "routines", "knowledge"}
 
 
 def get_catalog() -> List[dict]:
@@ -843,7 +843,7 @@ def get_skill_defaults() -> Dict[str, bool]:
 def skills_to_disabled_modules(enabled_skills: Optional[Dict[str, bool]]) -> Set[str]:
     """Convert a per-agent ``enabled_skills`` JSONB dict to a ``disabledModules`` Set.
 
-    Only processes workspace module keys (files, browser, etc.), not third-party skills.
+    Only processes workspace module keys (files, timers, etc.), not third-party skills.
     ``None`` (no overrides) -> empty set (everything enabled).
     """
     if not enabled_skills:

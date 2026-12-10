@@ -21,6 +21,8 @@ it('opens a participant’s DM but rejects another person’s DM', () => {
 
 it('continues to resolve old query links and rejects inaccessible path links', () => {
   expect(resolveThreadLink('?thread=old', ['old'], 'human:me@example.com')).toBe('old');
+  expect(resolveThreadLink('/team#?thread=old', ['old'], 'human:me@example.com')).toBe('old');
+  expect(resolveThreadLink('/team#?thread=other', ['old'], 'human:me@example.com')).toBeNull();
   expect(resolveThreadLink('/team/threads/private', ['public'], 'human:me@example.com')).toBeNull();
   expect(resolveThreadLink('/team/threads/%ZZ', [], 'human:me@example.com')).toBeNull();
 });

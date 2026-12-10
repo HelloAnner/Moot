@@ -1,4 +1,4 @@
-"""Regressions for concurrent identity creation, browser recovery and idle SSE."""
+"""Regressions for concurrent identity creation and idle SSE."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -10,10 +10,8 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 
 from app import access
-from app.browser import BrowserManager, guard_browser_url
-from app.models import BrowserContext, BrowserTab, User
-from app.net_security import UnsafeURLError
-from app.routers import browser, events
+from app.models import User
+from app.routers import events
 
 
 def _miss_first_lookup(db, monkeypatch):
@@ -44,10 +42,9 @@ def test_user_creation_race_preserves_outer_transaction(db, monkeypatch, invite)
         user = access.get_or_create_user_by_email(db, " RACE@example.com ")
     else:
         user = access.get_or_create_user(db, {
-            "email": " RACE@example.com ", "firebase_uid": "verified-uid",
+            "email": " RACE@example.com ",
             "email_verified": True, "display_name": "Do not overwrite",
         })
-        assert user.firebase_uid == "verified-uid"
         assert user.email_verified_at is not None
         assert user.last_login_at is not None
     assert user.id == winner_id
@@ -76,75 +73,6 @@ def test_new_user_remains_owned_by_caller_transaction(db, invite):
         access.get_or_create_user(db, {"email": "rollback@example.com"})
     db.rollback()
     assert db.execute(select(User)).scalar_one_or_none() is None
-
-
-@pytest.fixture
-def dead_browser(db, workspace, monkeypatch):
-    context = BrowserContext(workspace_id=workspace["id"], name="Saved", bb_context_id="saved-cookies", created_by="human:test")
-    db.add(context)
-    db.flush()
-    tab = BrowserTab(workspace_id=workspace["id"], context_id=context.id,
-                     url="chrome-error://chromewebdata/", session_id="dead-session",
-                     status="active", created_by="human:test")
-    db.add(tab)
-    db.commit()
-    mgr = MagicMock()
-    mgr._pages = {}
-    mgr._sessions = {}
-    mgr._live_urls = {}
-    mgr.reconnect = AsyncMock()
-    mgr.probe_session = AsyncMock(return_value={"status": "dead"})
-    mgr.close_tab = AsyncMock(return_value=(True, None))
-    mgr.get_session_id.return_value = "replacement-session"
-    mgr.get_live_url.return_value = "https://example.com/live"
-
-    async def open_checked(_tab, url, **kwargs):
-        await guard_browser_url(url)
-        return {"url": url, "title": "", "warnings": []}
-
-    mgr.open_tab = AsyncMock(side_effect=open_checked)
-    mgr.screenshot = AsyncMock(return_value=b"png-test")
-    mgr.get_current_url = AsyncMock(return_value=None)
-    monkeypatch.setattr(BrowserManager, "get", lambda: mgr)
-    monkeypatch.setattr(browser, "resolve_tab_key", lambda *_: "test-key")
-    monkeypatch.setattr(browser, "_resolve_bf_key", AsyncMock(return_value=("test-key", "global")))
-    return tab, mgr
-
-
-@pytest.mark.parametrize("operation", ["screenshot", "reconnect"])
-def test_browser_recovers_chromium_error_page(client, db, workspace, dead_browser, operation):
-    tab, mgr = dead_browser
-    request = client.get if operation == "screenshot" else client.post
-    response = request(f"/v1/browser/tabs/{tab.id}/{operation}",
-                       headers={"X-Workspace-Token": workspace["token"]})
-    assert response.status_code == 200
-    if operation == "screenshot":
-        assert response.content == b"png-test"
-    mgr.open_tab.assert_awaited_once_with(tab.id, "about:blank", bb_context_id="saved-cookies", api_key="test-key")
-    db.refresh(tab)
-    assert tab.session_id == "replacement-session"
-    assert tab.url == "about:blank"
-    assert "previous page failed" in tab.last_error
-
-
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings/", "http://127.0.0.1/"])
-def test_unsafe_saved_target_returns_400(client, db, workspace, dead_browser, url):
-    tab, mgr = dead_browser
-    tab.url = url
-    db.commit()
-    response = client.get(f"/v1/browser/tabs/{tab.id}/screenshot",
-                          headers={"X-Workspace-Token": workspace["token"]})
-    assert response.status_code == 400
-    assert response.json()["data"]["error_code"]
-    mgr.screenshot.assert_not_awaited()
-    db.refresh(tab)
-    assert tab.session_id == "dead-session"
-
-
-@pytest.mark.asyncio
-async def test_error_page_is_still_forbidden_as_explicit_navigation():
-    with pytest.raises(UnsafeURLError):
-        await guard_browser_url("chrome-error://chromewebdata/")
 
 
 @pytest.mark.asyncio

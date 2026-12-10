@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { curatedModelsFitEndpoint } from '@/lib/model-picker';
-import type { CloudAgentConfig, AgentCatalogModel, NodeCommand, WorkspaceAgent, WorkspaceNode } from '@/lib/types';
+import type { AgentCatalogModel, NodeCommand, WorkspaceAgent, WorkspaceNode } from '@/lib/types';
 
 /**
  * Ask the agent's node which models its endpoint serves. The node holds the
@@ -36,16 +36,8 @@ async function listNodeAgentModels(
 
 const chatOnly = (models: AgentCatalogModel[]) => models.filter((m) => (m.category ?? 'chat') === 'chat');
 
-/**
- * Model picker — options come from the agent catalog (node agents) or the
- * cloud provider catalog (cloud agents). Saving PATCHes the member for node
- * agents (the launcher applies it on the next reply) or the cloud config.
- */
-export function useAgentModelOptions({ agent, isCloud, cloudConfig, setCloudConfig, refreshWorkspace }: {
+export function useAgentModelOptions({ agent, refreshWorkspace }: {
   agent: WorkspaceAgent | undefined;
-  isCloud: boolean;
-  cloudConfig: CloudAgentConfig | null;
-  setCloudConfig: (config: CloudAgentConfig | null) => void;
   refreshWorkspace: () => Promise<unknown> | void;
 }) {
   const t = useT();
@@ -96,77 +88,43 @@ export function useAgentModelOptions({ agent, isCloud, cloudConfig, setCloudConf
       setModelOptions([]);
       setModelLoadError(e instanceof Error ? e.message : String(e));
     };
-    if (agentType.startsWith('cloud:')) {
-      const provider = agentType.replace('cloud:', '');
-      workspaceApi.getCloudProviders().then((provs) => {
-        if (cancelled) return;
-        const p = provs.find((x) => x.name === provider);
-        setModelOptions(chatOnly(p?.models || []));
-      }).catch(failed);
-    } else {
-      Promise.all([
-        workspaceApi.getAgentCatalogDetail(agentType),
-        workspaceApi.listNodes().catch((): WorkspaceNode[] => []),
-      ]).then(async ([detail, nodes]) => {
-        if (cancelled) return;
-        setModelOptions(chatOnly(detail?.models || []));
-        setModelApplies(detail?.workspace_model === true);
-        if (detail?.workspace_model !== true) return;
-        const node = nodes.find((n) => (n.agents || []).some((a) => a.name === agentName));
-        const hosted = node?.agents.find((a) => a.name === agentName);
-        const host = hosted?.baseUrlHost || null;
-        if (!node || !host) {
-          setAccountModels(hosted?.cliModels?.length ? hosted.cliModels : null);
-          return;
-        }
-        const providers = detail?.models_provider
-          ? await workspaceApi.getCloudProviders().catch(() => [])
-          : [];
-        if (cancelled) return;
-        setEndpointHost(host);
-        const fits = curatedModelsFitEndpoint({
-          baseUrlHost: host,
-          modelsProvider: detail?.models_provider,
-          providers,
-        });
-        setCatalogFits(fits);
-        if (fits) return;
-        setLiveLoading(true);
-        const live = await listNodeAgentModels(node.nodeId, agentName, isCancelled);
-        if (cancelled) return;
-        setLiveLoading(false);
-        setLiveModels(live.models);
-        setLiveError(live.error);
-      }).catch(failed);
-    }
+    Promise.all([
+      workspaceApi.getAgentCatalogDetail(agentType),
+      workspaceApi.listNodes().catch((): WorkspaceNode[] => []),
+    ]).then(async ([detail, nodes]) => {
+      if (cancelled) return;
+      setModelOptions(chatOnly(detail?.models || []));
+      setModelApplies(detail?.workspace_model === true);
+      if (detail?.workspace_model !== true) return;
+      const node = nodes.find((n) => (n.agents || []).some((a) => a.name === agentName));
+      const hosted = node?.agents.find((a) => a.name === agentName);
+      const host = hosted?.baseUrlHost || null;
+      if (!node || !host) {
+        setAccountModels(hosted?.cliModels?.length ? hosted.cliModels : null);
+        return;
+      }
+      setEndpointHost(host);
+      const fits = curatedModelsFitEndpoint({
+        baseUrlHost: host,
+        modelsProvider: detail?.models_provider,
+        providerBaseUrl: detail?.models_provider_base_url,
+      });
+      setCatalogFits(fits);
+      if (fits) return;
+      setLiveLoading(true);
+      const live = await listNodeAgentModels(node.nodeId, agentName, isCancelled);
+      if (cancelled) return;
+      setLiveLoading(false);
+      setLiveModels(live.models);
+      setLiveError(live.error);
+    }).catch(failed);
     return () => { cancelled = true; };
   }, [agentType, agentName, modelReload]);
 
-  // A cloud agent on a custom endpoint gets that endpoint's own list; the
-  // provider catalog is the vendor's line-up, which a relay may not serve.
-  const cloudBaseUrl = cloudConfig?.baseUrl || null;
-  const cloudProvider = cloudConfig?.provider || null;
-  const [cloudLiveModels, setCloudLiveModels] = useState<AgentCatalogModel[] | null>(null);
-  useEffect(() => {
-    setCloudLiveModels(null);
-    if (!isCloud || !agentName) return;
-    if (!cloudBaseUrl && cloudProvider !== 'custom' && cloudProvider !== 'custom-anthropic') return;
-    let cancelled = false;
-    workspaceApi.listCloudAgentModels(agentName).then((r) => {
-      if (cancelled || r.source !== 'live') return;
-      setCloudLiveModels(chatOnly(r.models || []));
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [isCloud, agentName, cloudBaseUrl, cloudProvider]);
-
-  const currentModel = isCloud ? (cloudConfig?.model || '') : (agent?.model || '');
+  const currentModel = agent?.model || '';
   const [modelDraft, setModelDraft] = useState(currentModel);
   useEffect(() => { setModelDraft(currentModel); }, [currentModel]);
-  const pickerOptions = isCloud
-    ? (cloudLiveModels?.length ? cloudLiveModels : modelOptions)
-    : catalogFits
-      ? (accountModels?.length ? accountModels : modelOptions)
-      : liveModels;
+  const pickerOptions = catalogFits ? (accountModels?.length ? accountModels : modelOptions) : liveModels;
   const modelLoading = modelOptions === null || liveLoading;
   const typeModel = modelApplies && !modelLoading && (
     manualEntry
@@ -179,24 +137,18 @@ export function useAgentModelOptions({ agent, isCloud, cloudConfig, setCloudConf
     if (!agent) return;
     setSavingModel(true);
     try {
-      if (isCloud) {
-        await workspaceApi.updateCloudAgent(agent.agentName, { model: value });
-        const configs = await workspaceApi.listCloudAgents();
-        setCloudConfig(configs.find((c) => c.agentName === agent.agentName) || null);
-      } else {
-        await workspaceApi.updateMember(agent.agentName, { model: value });
-        await refreshWorkspace();
-      }
+      await workspaceApi.updateMember(agent.agentName, { model: value });
+      await refreshWorkspace();
       toast.success(t('agents.modelSaved'));
     } catch {
       toast.error(t('agents.modelSaveFailed'));
     } finally {
       setSavingModel(false);
     }
-  }, [agent, isCloud, refreshWorkspace, t]);
+  }, [agent, refreshWorkspace, t]);
 
   return {
-    isCloud, cloudConfig, currentModel, modelDraft, setModelDraft, pickerOptions, modelLoading, typeModel,
+    currentModel, modelDraft, setModelDraft, pickerOptions, modelLoading, typeModel,
     savingModel, modelApplies, endpointHost, catalogFits, liveModels, liveLoading, liveError,
     accountModels, setManualEntry, modelLoadError, reload: () => setModelReload((value) => value + 1),
     handleModelChange,

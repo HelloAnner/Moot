@@ -258,7 +258,6 @@ class TestHumanMentionDeterministicRouting:
         ws = multi_agent_workspace["workspace"]
         ch = multi_agent_workspace["channel"]
         ch.master_agent = None
-        ch.orchestration_mode = "dynamic"
         db.add(WorkspaceMember(workspace_id=ws.id, agent_name="agent-bystander", role="member", status="online"))
         db.add(ChannelMember(channel_id=ch.id, agent_name="agent-bystander"))
         db.flush()
@@ -314,80 +313,6 @@ class TestHumanMentionDeterministicRouting:
         out = _run(_handle_message_posted(event, ctx))
         assert out.metadata.get("target_agents") == ["agent-master"]
         mock_router.assert_called_once()
-
-    def test_legacy_master_mode_honors_explicit_recipient(self, db, multi_agent_workspace):
-        """Retired master mode uses normal addressing semantics."""
-        ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "master"
-        db.flush()
-        event = _make_event("human:user", "channel/session-test", "@agent-worker can you check the logs?")
-        ctx = PipelineContext(network_id=str(ws.id), agent_address="human:user", db=db, workspace=ws)
-        out = _run(_handle_message_posted(event, ctx))
-        assert out.metadata.get("target_agents") == ["agent-worker"]
-
-
-class TestWorkflowMode:
-    """'workflow' mode reuses the LLM router but injects a user-authored
-    natural-language collaboration plan into the prompt."""
-
-    @patch("app.mods.workspace_mod._get_llm_client")
-    @patch("app.mods.workspace_mod._get_router_api_key", return_value="test-key")
-    @patch("app.mods.workspace_mod._get_router_model", return_value="claude-haiku-4-5-20251001")
-    def test_plan_injected_into_prompt(self, _m, _k, mock_get_client, db, multi_agent_workspace):
-        mock_client = MagicMock()
-        mock_client.messages.create.return_value = _mock_anthropic_response("next:agent-worker")
-        mock_get_client.return_value = (mock_client, "anthropic")
-
-        ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        plan = "First @agent-worker writes tests, then @agent-master reviews."
-        event = _make_event("human:user", "channel/session-test", "start the task")
-
-        result = _run(_route_with_llm(ch, event, db, ws, workflow_instruction=plan))
-        assert result == ["agent-worker"]
-        # The plan must appear in the prompt sent to the model.
-        sent_prompt = mock_client.messages.create.call_args.kwargs["messages"][0]["content"]
-        assert plan in sent_prompt
-        assert "COLLABORATION PLAN" in sent_prompt
-
-    @patch("app.mods.workspace_mod._get_llm_client")
-    @patch("app.mods.workspace_mod._get_router_api_key", return_value="test-key")
-    @patch("app.mods.workspace_mod._get_router_model", return_value="claude-haiku-4-5-20251001")
-    def test_dynamic_mode_has_no_plan_block(self, _m, _k, mock_get_client, db, multi_agent_workspace):
-        mock_client = MagicMock()
-        mock_client.messages.create.return_value = _mock_anthropic_response("stop")
-        mock_get_client.return_value = (mock_client, "anthropic")
-
-        ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        event = _make_event("openagents:agent-master", "channel/session-test", "some update")
-
-        _run(_route_with_llm(ch, event, db, ws))  # no workflow_instruction
-        sent_prompt = mock_client.messages.create.call_args.kwargs["messages"][0]["content"]
-        assert "COLLABORATION PLAN" not in sent_prompt
-
-    @patch("app.mods.workspace_mod._get_llm_client")
-    @patch("app.mods.workspace_mod._get_router_api_key", return_value="test-key")
-    @patch("app.mods.workspace_mod._get_router_model", return_value="claude-haiku-4-5-20251001")
-    def test_handle_message_posted_workflow_passes_instruction(self, _m, _k, mock_get_client, db, multi_agent_workspace):
-        """mode='workflow' → the channel's stored instruction reaches the prompt."""
-        mock_client = MagicMock()
-        mock_client.messages.create.return_value = _mock_anthropic_response("next:agent-worker")
-        mock_get_client.return_value = (mock_client, "anthropic")
-
-        ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "workflow"
-        ch.orchestration_instruction = "Have @agent-worker do the coding first."
-        db.flush()
-        event = _make_event("human:user", "channel/session-test", "go")
-        ctx = PipelineContext(network_id=str(ws.id), agent_address="human:user", db=db, workspace=ws)
-        out = _run(_handle_message_posted(event, ctx))
-        assert out.metadata.get("target_agents") == ["agent-worker"]
-        sent_prompt = mock_client.messages.create.call_args.kwargs["messages"][0]["content"]
-        assert "Have @agent-worker do the coding first." in sent_prompt
-
 
 class TestRouteWithOpenAI:
     """Tests for _route_with_llm with OpenAI provider."""
@@ -575,9 +500,6 @@ class TestStopRestsTheThread:
     def test_a_human_message_lifts_the_rest(self, db, multi_agent_workspace):
         """The user asking for more is the one thing that restarts the thread."""
         ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "master"
-        db.flush()
         self._human_message(db, ws, 1_000)
         self._stop(db, ws, 2_000)
         self._human_message(db, ws, 3_000, content="keep going")
@@ -603,9 +525,6 @@ class TestStopRestsTheThread:
 
     def test_a_stop_in_another_channel_is_not_this_thread(self, db, multi_agent_workspace):
         ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "master"
-        db.flush()
         self._human_message(db, ws, 1_000)
         self._stop(db, ws, 2_000, channel="session-elsewhere")
 
@@ -619,9 +538,6 @@ class TestStopRestsTheThread:
     def test_a_humans_own_message_is_never_gated(self, db, multi_agent_workspace):
         """Pressing Stop and then typing must work — the gate is for agents."""
         ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "master"
-        db.flush()
         self._stop(db, ws, 2_000)
 
         event = _make_event("human:user", "channel/session-test", "@agent-master kick things off")
@@ -633,9 +549,6 @@ class TestStopRestsTheThread:
     def test_a_mode_change_is_not_a_stop(self, db, multi_agent_workspace):
         """Only `stop` rests the thread; other control events must not."""
         ws = multi_agent_workspace["workspace"]
-        ch = multi_agent_workspace["channel"]
-        ch.orchestration_mode = "master"
-        db.flush()
         self._human_message(db, ws, 1_000)
         self._add_event(
             db, ws,

@@ -23,15 +23,11 @@ const { EnvManager } = require('./env');
 const { nodeDistUrls, installRegistry, userConfiguredRegistry } = require('./mirrors');
 const { resolveInstallableVersion, fetchPackument, unpinnedPackage } = require('./node-engines');
 const { readinessReason, REASON } = require('./adapters/health-status');
-const { resolveCursorNodeEntry } = require('./adapters/cursor-node-entry');
 const { checkInstallPrereqs, missingPrereqError } = require('./install-preflight');
 const { detectShadowedNodeShims, shadowedNodeWarning } = require('./node-shims');
 const { fixSpawnHelpers } = require('./node-pty-perms');
 const { isPostinstallStub } = require('./postinstall-stub');
 const { nativeBuildFor } = require('./native-build');
-const { classifyClineAuth } = require('./adapters/cline-stream');
-const { compareDshVersions } = require('./adapters/deepseek-runtime');
-const { codebuddySessionState } = require('./adapters/codebuddy-stream');
 
 /**
  * OPENAGENTS_NO_SCRIPT_REPAIR=1: never run an install script npm skipped
@@ -72,9 +68,6 @@ const CREDS_CLASSIFIERS = {
   // credential outside the file, so without a stored key it is unknown, never
   // "signed out". Keys in the environment are judged by env_vars before this,
   // which lists every key the adapter takes (CLINE_AUTH_ENV_VARS).
-  cline_providers(creds) {
-    return classifyClineAuth(creds, {}).state;
-  },
   // ~/.copilot/config.json lists the GitHub accounts `copilot` /login signed
   // in. An empty list (or no file) is not "signed out": a GH_TOKEN or a gh
   // sign-in works without it, so that stays for the run to decide.
@@ -85,9 +78,6 @@ const CREDS_CLASSIFIERS = {
   // The session file CodeBuddy's `/login` leaves. It looks the same for either
   // site and the CLI keeps only one, so a session for the site the agent is
   // not pinned to signs it in to nothing (codebuddySessionState).
-  codebuddy_session(creds, env) {
-    return codebuddySessionState(creds, env);
-  },
 };
 
 /**
@@ -921,37 +911,6 @@ class Installer {
    *   supported_version.
    */
   _evaluateCompatibility(entry, version) {
-    const supported = (entry && entry.install && entry.install.supported_version) || null;
-    if (supported) {
-      // Compare the version-shaped token from each side, prerelease included.
-      // `compareVersions` cannot be used: it strips `-rc.N`, so rc.4 and rc.5
-      // would compare equal and the floor would admit the older preview.
-      const norm = (v) => {
-        const m = String(v == null ? '' : v).match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/);
-        return m ? m[0] : null;
-      };
-      const got = norm(version);
-      const want = norm(supported);
-      const cmp = got && want ? compareDshVersions(got, want) : null;
-      if (cmp === null) {
-        return {
-          compatible: null,
-          minVersion: supported,
-          message: `Version unknown (requires ${supported} or newer)`,
-        };
-      }
-      if (cmp < 0) {
-        return {
-          compatible: false,
-          minVersion: supported,
-          message:
-            `${(entry.label || entry.name || 'This agent')} ${got} is too old — ` +
-            `it needs ${want} or newer.`,
-        };
-      }
-      return { compatible: true, minVersion: supported, message: null };
-    }
-
     // Opt-in floor declared under either install.min_version or
     // check_ready.min_version (e.g. cline pins check_ready.min_version).
     const minVersion = (entry && (
@@ -1478,15 +1437,7 @@ class Installer {
       timeout: LOGIN_STATUS_TIMEOUT_MS,
       windowsHide: true,
     };
-    if (bridgedCommandString(binary, args)) return run(command, { ...opts, shell: true });
-    if (process.platform === 'win32') {
-      const own = resolveCursorNodeEntry(binary, opts.env);
-      if (!own) return run(command, { ...opts, shell: true });
-      const [node, entry] = own;
-      // What cursor-agent.cmd would have set before handing over to node.
-      if (!opts.env.CURSOR_INVOKED_AS) opts.env = { ...opts.env, CURSOR_INVOKED_AS: path.basename(binary) };
-      return run(node, [entry, ...args], { ...opts, shell: false });
-    }
+    if (bridgedCommandString(binary, args) || process.platform === 'win32') return run(command, { ...opts, shell: true });
     if (/\.(mjs|cjs|js)$/i.test(binary) || isNodeShebangScript(binary)) {
       return run(this._nodeBinary(), [binary, ...args], { ...opts, shell: false });
     }

@@ -2,30 +2,28 @@
 """
 Tests for the server-side fetch chain (POST /v1/fetch).
 
-Static HTTP and browser rendering are mocked; the chain logic
-(static → JS-shell detection → render → wall detection) is real.
+HTTP is mocked; text extraction and access-wall detection are real.
 """
 
+from tests.conftest import seed_workspace
 import logging
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.browser import BrowserNavigationError
 from app.net_security import OUTBOUND_USER_AGENT
 from app.routers.fetch import (
     ASSET_LIMIT,
     _detect_wall,
     _extract_text,
     _looks_like_js_shell,
-    _normalize_rendered_assets,
     _redact_url,
 )
 
 
 def _create_workspace(client):
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "Fetch Test Workspace",
         "agent_name": "agent-fetch",
         "creator_email": "test@example.com",
@@ -75,11 +73,7 @@ class TestFetchChain:
         mock_static.return_value = {"html": STATIC_HTML, "final_url": "https://example.com/a", "status_code": 200}
         workspace = _create_workspace(client)
 
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock()
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://example.com/a")
+        resp = _fetch(client, workspace, "https://example.com/a")
 
         assert resp.status_code == 200
         data = resp.json()["data"]
@@ -87,73 +81,13 @@ class TestFetchChain:
         assert "A real article" in data["content"]
         assert "console.log" not in data["content"]
         assert data["title"] == "Article"
-        manager.render_page_text.assert_not_awaited()
 
-    @patch("app.routers.fetch._resolve_bf_key", new_callable=AsyncMock, return_value=(None, None))
     @patch("app.routers.fetch._static_fetch")
-    def test_js_shell_escalates_to_browser_render(self, mock_static, _key, client):
-        mock_static.return_value = {"html": JS_SHELL_HTML, "final_url": "https://notion.site/x", "status_code": 200}
+    def test_login_wall_returns_auth_required(self, mock_static, client):
+        mock_static.return_value = {"html": "<h1>Please sign in to continue.</h1>", "final_url": "https://notion.site/p", "status_code": 200}
         workspace = _create_workspace(client)
 
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock(return_value={
-                "url": "https://notion.site/x",
-                "title": "Lunchbox",
-                "text": "Rendered Notion page content here. " * 100,
-            })
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://notion.site/x")
-
-        assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["content_source"] == "browser"
-        assert "Rendered Notion page" in data["content"]
-        manager.render_page_text.assert_awaited_once()
-        # No configured key must reach the renderer as None, so local
-        # Playwright is used. Passing the (key, source) tuple is truthy and
-        # makes the renderer call Browser Fabric with "Bearer (None, None)".
-        assert manager.render_page_text.await_args.kwargs["api_key"] is None
-
-    @patch(
-        "app.routers.fetch._resolve_bf_key",
-        new_callable=AsyncMock,
-        return_value=("bf_live_key", "workspace"),
-    )
-    @patch("app.routers.fetch._static_fetch")
-    def test_browser_render_passes_resolved_key_not_tuple(self, mock_static, _key, client):
-        mock_static.return_value = {"html": JS_SHELL_HTML, "final_url": "https://notion.site/x", "status_code": 200}
-        workspace = _create_workspace(client)
-
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock(return_value={
-                "url": "https://notion.site/x",
-                "title": "Lunchbox",
-                "text": "Rendered Notion page content here. " * 100,
-            })
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://notion.site/x")
-
-        assert resp.status_code == 200
-        assert resp.json()["data"]["content_source"] == "browser"
-        assert manager.render_page_text.await_args.kwargs["api_key"] == "bf_live_key"
-
-    @patch("app.routers.fetch._resolve_bf_key", new_callable=AsyncMock, return_value=(None, None))
-    @patch("app.routers.fetch._static_fetch")
-    def test_login_wall_returns_auth_required(self, mock_static, _key, client):
-        mock_static.return_value = {"html": JS_SHELL_HTML, "final_url": "https://notion.site/p", "status_code": 200}
-        workspace = _create_workspace(client)
-
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock(return_value={
-                "url": "https://notion.site/p",
-                "title": "Notion",
-                "text": "Please sign in to continue.",
-            })
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://notion.site/p")
+        resp = _fetch(client, workspace, "https://notion.site/p")
 
         assert resp.status_code == 400
         body = resp.json()
@@ -165,31 +99,11 @@ class TestFetchChain:
         mock_static.return_value = {"html": JS_SHELL_HTML, "final_url": "https://spa.example.com", "status_code": 200}
         workspace = _create_workspace(client)
 
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock()
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://spa.example.com", mode="static")
+        resp = _fetch(client, workspace, "https://spa.example.com", mode="static")
 
         assert resp.status_code == 200
-        manager.render_page_text.assert_not_awaited()
-
-    @patch("app.routers.fetch._resolve_bf_key", new_callable=AsyncMock, return_value=(None, None))
-    @patch("app.routers.fetch._static_fetch")
-    def test_render_timeout_surfaces_error_code(self, mock_static, _key, client):
-        mock_static.return_value = {"html": JS_SHELL_HTML, "final_url": "https://slow.example.com", "status_code": 200}
-        workspace = _create_workspace(client)
-
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock(
-                side_effect=BrowserNavigationError("NAV_TIMEOUT", "Timeout 30000ms exceeded")
-            )
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://slow.example.com")
-
-        assert resp.status_code == 400
-        assert resp.json()["data"]["error_code"] == "JS_RENDER_TIMEOUT"
+        auto = _fetch(client, workspace, "https://spa.example.com")
+        assert auto.json()["data"]["error_code"] == "UNSUPPORTED_CONTENT"
 
     def test_truncates_to_max_chars(self, client):
         workspace = _create_workspace(client)
@@ -259,40 +173,11 @@ class TestAssetsInResponse:
         }
         workspace = _create_workspace(client)
 
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock()
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://mp.weixin.qq.com/s/x")
+        resp = _fetch(client, workspace, "https://mp.weixin.qq.com/s/x")
 
         assets = resp.json()["data"]["assets"]
         assert [a["url"] for a in assets] == ["https://mmbiz.qpic.cn/x/640?wx_fmt=jpeg"]
         assert assets[0]["alt"] == "figure"
-
-    @patch("app.routers.fetch._resolve_bf_key", new_callable=AsyncMock, return_value=(None, None))
-    @patch("app.routers.fetch._static_fetch")
-    def test_rendered_read_returns_image_assets(self, mock_static, _key, client):
-        mock_static.return_value = {
-            "html": JS_SHELL_HTML, "final_url": "https://app.example/x", "status_code": 200,
-        }
-        workspace = _create_workspace(client)
-
-        with patch("app.routers.fetch.BrowserManager") as mock_bm:
-            manager = MagicMock()
-            manager.render_page_text = AsyncMock(return_value={
-                "url": "https://app.example/x",
-                "title": "App",
-                "text": "Rendered content. " * 100,
-                "images": [{"url": "https://cdn.example.com/hero.png", "alt": "hero"}],
-            })
-            mock_bm.get.return_value = manager
-            resp = _fetch(client, workspace, "https://app.example/x")
-
-        data = resp.json()["data"]
-        assert data["content_source"] == "browser"
-        assert [a["url"] for a in data["assets"]] == ["https://cdn.example.com/hero.png"]
-        assert data["assets"][0]["source"] == "browser"
-
 
 class TestHeuristics:
 
@@ -422,30 +307,6 @@ class TestAssetExtraction:
         assert _extract_text(html, "https://example.com/")["title"] == "Real"
 
 
-class TestRenderedAssets:
-
-    def test_rendered_images_are_normalized_and_deduped(self):
-        assets = _normalize_rendered_assets(
-            [
-                {"url": "https://cdn.example.com/a.png", "alt": "A"},
-                {"url": "https://cdn.example.com/a.png", "alt": "dup"},
-                {"url": "data:image/png;base64,AAA", "alt": ""},
-                {"url": "/rel/b.jpg", "alt": ""},
-                "not-a-dict",
-                {"alt": "no url"},
-            ],
-            "https://site.example/page",
-        )
-        assert [a["url"] for a in assets] == [
-            "https://cdn.example.com/a.png",
-            "https://site.example/rel/b.jpg",
-        ]
-        assert all(a["source"] == "browser" for a in assets)
-
-    def test_missing_image_list_is_not_an_error(self):
-        assert _normalize_rendered_assets(None, "https://site.example/") == []
-
-
 FIXTURES = Path(__file__).parent / "fixtures" / "cn_walls"
 
 
@@ -539,11 +400,7 @@ class TestFetchObservability:
         }
         workspace = _create_workspace(client)
         with caplog.at_level(logging.INFO, logger="app.routers.fetch"):
-            with patch("app.routers.fetch.BrowserManager") as mock_bm:
-                manager = MagicMock()
-                manager.render_page_text = AsyncMock()
-                mock_bm.get.return_value = manager
-                _fetch(client, workspace, "https://example.com/a?token=SECRET")
+            _fetch(client, workspace, "https://example.com/a?token=SECRET")
 
         line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("fetch "))
         assert "host=example.com" in line

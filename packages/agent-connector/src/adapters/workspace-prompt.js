@@ -4,7 +4,7 @@
  * Generates system prompt sections that teach agents about:
  * - Their identity and workspace context
  * - Multi-agent collaboration (@mention delegation)
- * - Workspace REST API skills (files, browser, tunnels)
+ * - Workspace REST API skills (files and tunnels)
  *
  * Direct port of Python: openagents-sdk/src/openagents/adapters/workspace_prompt.py
  */
@@ -13,66 +13,6 @@
 
 const crypto = require('crypto');
 const { renderPinnedDecisions } = require('./decision-log');
-
-/**
- * Strong directive forcing agents to use the workspace browser when the
- * workspace has Browser Fabric enabled. Emitted high in the system prompt
- * so it wins against any earlier guidance that suggests local browsing
- * tools.
- *
- * Returns '' when the toggle is off; the caller can unconditionally
- * concatenate the result.
- *
- * Mirrors `build_browser_directive` in
- * openagents-sdk/src/openagents/adapters/workspace_prompt.py.
- */
-function buildBrowserDirective(browserEnabled) {
-  if (!browserEnabled) return '';
-  return (
-    '\n## Browser Use (MANDATORY)\n' +
-    'This workspace has the **shared Browser Fabric session** enabled. ' +
-    'All web browsing MUST go through the workspace tools so the user can ' +
-    'watch the session live in their right-side panel and so cookies / ' +
-    'state persist across agents.\n\n' +
-    '**To READ a web page, ALWAYS use `mcp__openagents-workspace__workspace_fetch_url` first.** ' +
-    'It handles JavaScript-heavy pages (Notion, SPAs) automatically and does ' +
-    'not consume a shared browser tab. Only open a shared browser tab when ' +
-    'you need to interact with the page (click, type, log in) or when ' +
-    'workspace_fetch_url reports AUTH_REQUIRED / BOT_CHALLENGE — in that ' +
-    'case open the URL in a tab and ask a human to complete the login in ' +
-    'the live view.\n\n' +
-    '**Tools for interactive browsing:**\n' +
-    '- `mcp__openagents-workspace__workspace_browser_open`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_navigate`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_click`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_type`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_snapshot`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_screenshot`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_list_tabs`\n' +
-    '- `mcp__openagents-workspace__workspace_browser_close`\n' +
-    '\n' +
-    'All cloud tabs are saved and reusable. List and reuse the current thread tab ' +
-    'by its stable tab ID. Do not close it after a task or to free capacity; ' +
-    'BrowserFabric handles idle sleep. Close only when the user requests it. ' +
-    'Share `[Open browser](/v1/browser/tabs/{tab_id})` with the saved tab ID, not a temporary BrowserFabric live URL. ' +
-    'When using REST, include your source and current channel on every tab action, even for reused human-created tabs.\n\n' +
-    'If you don\'t have these MCP tools, use `Bash` + `curl` against ' +
-    '`/v1/fetch` and `/v1/browser/tabs` (documented below in Shared Browser).\n\n' +
-    '**FORBIDDEN — do NOT call any of these:**\n' +
-    '- `mcp__browsermcp__*` (any local Browser MCP extension tool)\n' +
-    '- `mcp__playwright__*`, `mcp__puppeteer__*`, `mcp__chrome-devtools__*`, or any other local-browser MCP\n' +
-    '- `WebFetch` / `web_fetch` — it cannot render JavaScript and fails on ' +
-    'many pages; use `workspace_fetch_url` instead\n' +
-    '\n' +
-    '`WebSearch` / `web_search` (pure search, no page fetching) IS allowed — ' +
-    'but read the result URLs with `workspace_fetch_url`, not WebFetch.\n\n' +
-    'If a local browser tool errors with "extension isn\'t connected" or ' +
-    '"connect your browser", do NOT ask the user to connect anything — ' +
-    'the local extension is irrelevant here. Immediately switch to the ' +
-    'workspace browser tools above. The Browser Fabric session is already ' +
-    'running on the backend.\n'
-  );
-}
 
 /**
  * Per-agent name for the workspace skill file.
@@ -134,7 +74,7 @@ function buildSharedChannelNote() {
   return (
     `This skill file is shared by all of your threads, so its commands say \`${SHARED_SKILL_CHANNEL}\` ` +
     'instead of a channel. Replace it with the channel of the conversation you are answering — ' +
-    'the `Channel:` in your instructions (or the channel in the `[OpenAgents workspace]` header). ' +
+    'the `Channel:` in your instructions (or the channel in the `[Moot workspace]` header). ' +
     'Never reuse a channel name from another conversation.\n\n'
   );
 }
@@ -143,7 +83,7 @@ function buildWorkspaceIdentity(agentName, workspaceId, channelName, mode = 'exe
   // channelName null: a shared skill file, which must not name one channel.
   if (channelName == null) {
     return (
-      `You are agent '${agentName}' connected to an OpenAgents workspace.\n` +
+      `You are agent '${agentName}' connected to an Moot workspace.\n` +
       'Your text responses are automatically posted to the workspace chat ' +
       '— just write your answer naturally.\n\n' +
       '## Workspace Context\n' +
@@ -175,7 +115,7 @@ function buildWorkspaceIdentity(agentName, workspaceId, channelName, mode = 'exe
     ? `- Model: ${String(model).trim()}  (this is the model you are running on — do not guess otherwise)\n`
     : '';
   return (
-    `You are agent '${agentName}' connected to an OpenAgents workspace.\n` +
+    `You are agent '${agentName}' connected to an Moot workspace.\n` +
     'Your text responses are automatically posted to the workspace chat ' +
     '— just write your answer naturally.\n\n' +
     '## Workspace Context\n' +
@@ -289,11 +229,11 @@ function buildModePrompt(mode) {
  * Build REST API skill instructions for non-MCP agents.
  *
  * These teach the agent how to interact with workspace resources
- * (files, browser, tunnels) by calling HTTP endpoints directly.
+ * (files and tunnels) by calling HTTP endpoints directly.
  *
  * In plan mode, only read-only operations are documented.
  */
-function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode = 'execute', isWindows = process.platform === 'win32', execTool = 'exec', publicShare = true }) {
+function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode = 'execute', isWindows = process.platform === 'win32', execTool = 'exec' }) {
   const disabled = disabledModules || new Set();
   const baseUrl = endpoint.replace(/\/+$/, '');
   const isPlan = mode === 'plan';
@@ -306,7 +246,6 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
   const caps = [];
   if (!disabled.has('files')) caps.push('share and read files with other agents and users');
   if (!disabled.has('search')) caps.push('search the web for images and post them into the chat');
-  if (!disabled.has('browser')) caps.push('browse websites in a shared browser');
   if (!disabled.has('knowledge')) caps.push('create and access a shared knowledge base');
   caps.push('discover other agents in the workspace');
 
@@ -319,11 +258,6 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
     `Do NOT output curl commands as text — EXECUTE them with \`${execTool}\`.\n\n` +
     '**IMPORTANT — tool priority:**\n' +
     `- ALWAYS use \`${execTool}\` + \`curl\` (documented below) for workspace operations.\n` +
-    '- Do NOT use `workspace_browser_*` native tools — they are not configured ' +
-    'and will fail.\n' +
-    '- Do NOT use `web_fetch`, `browser`, or any native browsing tool ' +
-    `when the user asks to use the workspace browser — use \`${execTool}\` + \`curl\` instead.\n` +
-    '- The workspace browser is a *shared* browser visible to all users and agents.\n\n' +
     '**Auth header** (include on every request):\n' +
     `\`X-Workspace-Token: ${token}\`\n`
   );
@@ -334,12 +268,7 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
       'When you produce a document or HTML report for the user, upload it to this thread before your final reply. ' +
       'Set visibility to inherit so the upload keeps the thread’s access rules. Use the returned file ID in a Markdown link such as [report.html](/v1/files/FILE_ID). ' +
       'A path on your machine is not accessible to teammates and does not create a workspace preview.\n\n' +
-      'For HTML that depends on images, CSS, scripts, or data, publish the static project together. ' +
-      'Use workspace_publish_project when available, or POST /v1/web-projects with network, title, entrypoint, source, channel_name, visibility: \"inherit\", ' +
-      'and files: [{path: \"index.html\", content_base64: \"...\"}, ...]. Use relative asset paths, include all required assets, and exclude secrets, hidden files, and node_modules. ' +
-      'Build frontend apps first and upload the static output folder; server-side apps are not supported. Limit: 500 files / 25 MB. ' +
-      'Link the returned project id using /v1/files/ID. To update, PUT /v1/web-projects/ID with the complete bundle and expected_revision from the previous publish; this preserves sharing and pins.\n' +
-      'To show a running server, give it an https address (e.g. cloudflared tunnel --url http://localhost:PORT) and use workspace_share_live_preview, or POST /v1/live-previews with network, url, title, source, channel_name; link /v1/files/ID. Do not open a browser tab for it.\n\n';
+      'Link uploaded files in the thread using /v1/files/ID.\n\n';
 
     if (!isPlan) {
       if (isWindows) {
@@ -423,110 +352,6 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
     sections.push(s);
   }
 
-  // Browser
-  if (!disabled.has('browser')) {
-    let s = '\n### Shared Browser\n\n';
-    // Reads name the thread too: only attributed activity opens its live preview.
-    const browserQuery = `source=openagents:${agentName}&channel=${channelName}`;
-
-    s += (
-      'The shared browser is a real cloud browser (backed by BrowserFabric) ' +
-      'that all users and agents in the workspace share and can watch live. ' +
-      'Drive it ONLY through these `/v1/browser` endpoints — never a local ' +
-      'browser. Every tab is server-side; you interact by tab id.\n\n' +
-      'When you open a tab, the JSON response includes an `id` (use it in every ' +
-      'later call) and, in the cloud, a `live_url` — a link to the live, ' +
-      'interactive view of that tab. Share the `live_url` with the user when ' +
-      'they may want to watch or take over (e.g. a login or a CAPTCHA). ' +
-      'All cloud tabs are saved and reusable. List and reuse the current thread tab ' +
-      'by its stable tab ID. Do not close it after a task or to free capacity; ' +
-      'BrowserFabric handles idle sleep. Close only when the user requests it. ' +
-      'If a live_url expires, fetch the current link from the same tab.\n\n'
-    );
-
-    if (!isPlan) {
-      s += (
-        '**To just READ a page (preferred — no tab needed, handles JS pages):**\n' +
-        `${curl} -s -X POST ${baseUrl}/v1/fetch ` +
-        `-H "${h}" -H "Content-Type: application/json" ` +
-        `-d '{"url":"https://example.com","network":"${workspaceId}",` +
-        `"source":"openagents:${agentName}"}'\n` +
-        'If it returns error_code AUTH_REQUIRED or BOT_CHALLENGE, open the URL ' +
-        'in a shared tab (below) and share its `live_url` so a human can log in.\n\n' +
-        'To browse interactively, open a tab below, then use its returned ID to get page content.\n\n'
-      );
-    }
-
-    s += (
-      '**List open tabs:**\n' +
-      `\`${curl} -s -H "${h}" ${baseUrl}/v1/browser/tabs?network=${workspaceId}\`\n\n` +
-      '**Get page content (text):**\n' +
-      `\`${curl} -s -H "${h}" "${baseUrl}/v1/browser/tabs/{tab_id}/snapshot?${browserQuery}"\`\n\n` +
-      '**Get screenshot (PNG):**\n' +
-      `\`${curl} -s -H "${h}" "${baseUrl}/v1/browser/tabs/{tab_id}/screenshot?${browserQuery}"\`\n`
-    );
-
-    if (!isPlan) {
-      s += (
-        '\n**Open tab:**\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs` +
-        ` -d '{"url":"URL","network":"${workspaceId}",` +
-        `"source":"openagents:${agentName}","channel":"${channelName}"}'\`\n` +
-        'Every cloud tab saves its login state. Keep its id for future work.\n\n' +
-        '**Navigate:**\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/navigate` +
-        ` -d '{"url":"URL","source":"openagents:${agentName}","channel":"${channelName}"}'\`\n\n` +
-        '**Click element:**\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/click` +
-        ` -d '{"selector":"CSS_SELECTOR","source":"openagents:${agentName}","channel":"${channelName}"}'\`\n\n` +
-        '**Type text:**\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/type` +
-        ` -d '{"selector":"CSS_SELECTOR","text":"TEXT","source":"openagents:${agentName}","channel":"${channelName}"}'\`\n` +
-        '(add `"append":true` to keep existing text instead of replacing it)\n\n' +
-        '**Press a key** (e.g. submit a form with Enter):\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/press_key` +
-        ` -d '{"key":"Enter","source":"openagents:${agentName}","channel":"${channelName}"}'\`\n\n` +
-        '**Upload a file or image** into the page (no file dialog needed). First open the site\'s upload UI ' +
-        '(e.g. Medium "+" → Image) so its file input exists, then attach a workspace file by `file_id` ' +
-        '(upload it to Files first) or inline bytes with `name` + `data_base64`. Max 5 files / 10 MiB:\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/upload` +
-        ` -d '{"selector":"input[type=file]","files":[{"file_id":"FILE_ID"}],"source":"openagents:${agentName}","channel":"${channelName}"}'\`\n` +
-        'The site sees a normal file pick and may upload immediately; check the page afterwards. ' +
-        'Use this instead of clipboard paste or image-URL import, which fail in the cloud browser.\n\n' +
-        '**Run JavaScript** in the page (returns the result):\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/evaluate` +
-        ` -d '{"expression":"document.title","source":"openagents:${agentName}","channel":"${channelName}"}'\`\n` +
-        'The `source` field is how humans watching the shared browser see *who* is ' +
-        'acting — include it and `channel` on every tab action, including when reusing a tab opened by a person. The workspace automatically posts a live browser preview card in this conversation.\n' +
-        'When sharing the browser in your reply, link to `[Open browser](/v1/browser/tabs/{tab_id})` using the saved tab id. Do not copy the temporary BrowserFabric live/share URL: it changes when the session reconnects.\n\n' +
-        '**Close tab (only on user request):**\n' +
-        `\`${curl} -s -X DELETE -H "${h}" ${baseUrl}/v1/browser/tabs/{tab_id}\`\n\n` +
-        '**Clicks/typing use CSS selectors only** (no pixel coordinates). If a ' +
-        'selector is hard to find, use `evaluate` to inspect the DOM first.\n\n' +
-        '**Saved logins (contexts):** cloud tabs already have a saved context. ' +
-        'Reuse the existing tab first. If closed, reopen with its `context_id`; ' +
-        'the persist endpoint can also name or save a legacy tab:\n' +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs/{tab_id}/persist -d '{"name":"my-login"}'\`\n` +
-        `\`${curl} -s -H "${h}" ${baseUrl}/v1/browser/contexts?network=${workspaceId}\`` +
-        ` (list saved contexts and their ids)\n` +
-        `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json"` +
-        ` ${baseUrl}/v1/browser/tabs -d '{"url":"URL","context_id":"CONTEXT_ID",` +
-        `"network":"${workspaceId}","source":"openagents:${agentName}"}'\`` +
-        ' (open a tab already logged in)\n'
-      );
-    }
-
-    sections.push(s);
-  }
-
   // Message history
   sections.push(
     '\n### Message History\n\n' +
@@ -599,44 +424,6 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
   }
 
   // Routines (recurring scheduled tasks)
-  if (!isPlan && !disabled.has('routines')) {
-    sections.push(
-      '\n### Routines (Recurring Tasks)\n\n' +
-      'Create a recurring routine linked to this conversation. Scheduled runs go ' +
-      'to a background queue, so ordinary checks do not flood the conversation. ' +
-      'Post important results or requests for help back to the source conversation.\n\n' +
-      '**`context` is required** — provide a thorough description of what the ' +
-      'routine should do, any background info, and relevant details from the ' +
-      'current conversation. These instructions accompany each run. When the team ' +
-      'corrects a routine here, list this conversation\'s routines and update its ' +
-      'context in place so future runs follow the correction.\n\n' +
-      '**Two schedule modes:**\n' +
-      '- **Daily**: `hour` (0-23 UTC) + `minute` (0-59), optional `days` ' +
-      'array (0=Mon, 6=Sun). Omit `days` for every day.\n' +
-      '- **Interval**: `interval_minutes` (1-1440). Fires every N minutes. ' +
-      'Mutually exclusive with `hour`/`minute`.\n\n' +
-      '**Create a daily routine:**\n' +
-      `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json" ` +
-      `${baseUrl}/v1/routines -d '{"name":"Daily PR Review","message":"Review open PRs",` +
-      `"context":"Review all open pull requests on the main repo. Check for merge conflicts, ` +
-      `CI failures, and stale PRs older than 3 days. Post a summary to the workspace.",` +
-      `"hour":8,"minute":0,` +
-      `"network":"${workspaceId}","channel":"${channelName}",` +
-      `"source":"openagents:${agentName}"}'\`\n\n` +
-      '**List routines (active + paused):**\n' +
-      `\`${curl} -s -H "${h}" "${baseUrl}/v1/routines?network=${workspaceId}"\`\n\n` +
-      '**Edit a routine** (only the fields you send change — this keeps the ' +
-      'routine\'s id and history, so prefer it over cancel-and-recreate). ' +
-      '`status` is `active` or `paused`:\n' +
-      `\`${curl} -s -X PATCH -H "${h}" -H "Content-Type: application/json" ` +
-      `${baseUrl}/v1/routines/ROUTINE_ID -d '{"hour":9,"minute":30,` +
-      `"network":"${workspaceId}"}'\`\n\n` +
-      '**Cancel a routine:**\n' +
-      `\`${curl} -s -X DELETE -H "${h}" ${baseUrl}/v1/routines/ROUTINE_ID\`\n`
-    );
-  }
-
-  // Notifications / Inbox
   if (!isPlan && !disabled.has('notifications')) {
     sections.push(
       '\n### Notifications (Inbox)\n\n' +
@@ -675,19 +462,7 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
       'or `pending`. When pending, STOP and end your turn — do not perform the action. The decision ' +
       'arrives as a new message in this thread @mentioning you (✅ Approved / ❌ Rejected). ' +
       'You can also poll:\n' +
-      `\`${curl} -s -H "${h}" "${baseUrl}/v1/approvals/APPROVAL_ID?network=${workspaceId}"\`\n` +
-      (publicShare
-        ? '\n### Public share link (needs human approval)\n\n' +
-          'Only when the user asks to share a file or knowledge entry publicly (with people outside ' +
-          'the workspace). You cannot create the link yourself: this files a request, and a person who ' +
-          'can manage the artifact approves it in the thread. The link shows a snapshot of the artifact ' +
-          'as it is now. `expires_at` (ISO 8601) is optional; omit it for no expiry. `kind` is `file` or `knowledge`.\n\n' +
-          `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json" ` +
-          `${baseUrl}/v1/public-shares/requests -d '{"network":"${workspaceId}","channel":"${channelName}",` +
-          `"kind":"file","id":"FILE_ID","reason":"The user asked to share this report","source":"openagents:${agentName}"}'\`\n\n` +
-          'The response is a pending approval. STOP and tell the user it awaits approval; do not claim ' +
-          'a link exists. When approved, the link arrives as a message in this thread @mentioning you.\n'
-        : '')
+      `\`${curl} -s -H "${h}" "${baseUrl}/v1/approvals/APPROVAL_ID?network=${workspaceId}"\`\n`
     );
   }
 
@@ -760,7 +535,7 @@ function buildGuardrails() {
     'doing any work. This is mandatory — no exceptions, even for simple tasks. ' +
     'The to-do list lets the user track your progress in real time.\n' +
     '\nIMPORTANT: Do NOT use built-in scheduling tools (CronCreate, CronDelete, ' +
-    'CronList, ScheduleWakeup). For timers, routines, and recurring tasks, ' +
+    'CronList, ScheduleWakeup). For timers, ' +
     'ALWAYS use the workspace REST API (curl commands in your skill instructions). ' +
     'Built-in scheduling is local-only and won\'t appear in the workspace.\n'
   );
@@ -776,11 +551,8 @@ function buildClaudeMcpToolBlock() {
     'Use workspace_get_agents to see other agents.\n' +
     'Use workspace_put_todos to track your progress. ALWAYS create a to-do list when given multiple tasks or multi-step work.\n' +
     'Use workspace_create_timer to set a reminder that wakes you up later.\n' +
-    'Use workspace_create_routine to set up recurring scheduled tasks (e.g. daily reviews).\n' +
-    'Use workspace_update_routine to change an existing routine — its schedule, task or paused state — instead of cancelling and recreating it.\n' +
     'Use workspace_send_notification to send a notification to the workspace inbox when you complete a task or have important results.\n' +
     'Use workspace_request_approval BEFORE deploying, spending money, emailing customers, deleting data, or any irreversible action; it blocks until a person decides. If it returns PENDING, stop and end your turn — the decision arrives as a message in the thread.\n' +
-    'Use workspace_request_public_link only when the user asks to share a file or knowledge entry publicly; a person must approve it, and the link arrives in the thread.\n' +
     'Use workspace_write_knowledge to create or update shared knowledge base entries that persist across conversations.\n' +
     'Use workspace_read_knowledge to read knowledge entries by ID or slug (from @knowledge:slug mentions).\n'
   );
@@ -802,8 +574,8 @@ function buildClaudeSkillsToolBlock(skillName = 'openagents-workspace') {
     'from your working directory. Do not search the filesystem for it.\n' +
     `The ${skillName} skill (Bash + curl) covers all workspace operations:\n` +
     'reading message history, discovering agents (and who is in this channel),\n' +
-    'sharing files, browsing the shared browser, managing to-do lists, setting\n' +
-    'timers, creating routines, sending inbox notifications, requesting human\n' +
+    'sharing files, managing to-do lists, setting\n' +
+    'timers, sending inbox notifications, requesting human\n' +
     'approval before consequential actions, and reading/writing the shared\n' +
     'knowledge base.\n'
   );
@@ -936,12 +708,11 @@ function buildPinnedSections({ toolMode = 'mcp', mode = 'execute', glossary = nu
  * writeAccess? }. Off by default — other adapters that reuse this builder
  * (e.g. Gemini) are unaffected unless they pass it.
  */
-function buildClaudeSystemPrompt({ agentName, workspaceId, channelName, mode = 'execute', browserEnabled = false, toolMode = 'mcp', glossary = null, model = null }) {
+function buildClaudeSystemPrompt({ agentName, workspaceId, channelName, mode = 'execute', toolMode = 'mcp', glossary = null, model = null }) {
   const skillName = workspaceSkillName(agentName);
   const parts = [];
   parts.push(buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, toolMode, model));
   parts.push(toolMode === 'skills' ? buildClaudeSkillsToolBlock(skillName) : buildClaudeMcpToolBlock());
-  parts.push(buildBrowserDirective(browserEnabled));
   parts.push(buildCollaborationPrompt(toolMode, skillName));
 
   parts.push(...buildPinnedSections({ toolMode, mode, glossary }));
@@ -965,228 +736,41 @@ function buildClaudeSystemPrompt({ agentName, workspaceId, channelName, mode = '
  * buildClaudeSystemPrompt (with skills-mode tool phrasing, since these
  * agents reach the knowledge API through curl commands).
  */
-function buildOpenclawSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, browserEnabled = false, glossary = null, model = null }) {
+function buildWorkspaceSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, glossary = null, model = null }) {
   const parts = [];
   parts.push(buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model));
-  parts.push(buildBrowserDirective(browserEnabled));
   parts.push(buildCollaborationPrompt('skills', workspaceSkillName(agentName)));
   parts.push(buildModePrompt(mode));
   parts.push(...buildPinnedSections({ toolMode: 'skills', mode, glossary }));
   parts.push(buildApiSkillsPrompt({
     endpoint, workspaceId, token, agentName, channelName, disabledModules, mode,
-    // Copilot passes this prompt on its command line, and on Windows it sits
-    // just under the length that fits (promptFitsArgv); the SKILL.md files,
-    // read from disk, carry the public-link section instead.
-    publicShare: false,
   }));
   parts.push(buildGuardrails());
   return parts.join('\n');
 }
 
 /**
- * Build a SKILL.md file for OpenClaw's skill auto-discovery.
- */
-function buildOpenclawSkillMd({ endpoint, workspaceId, token, agentName, disabledModules, browserEnabled = false }) {
-  const body = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName, channelName: SHARED_SKILL_CHANNEL, disabledModules, mode: 'execute',
-  });
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, null, 'execute', 'skills');
-  const directive = buildBrowserDirective(browserEnabled);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-
-  const frontmatter = (
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: "Share files, browse websites, and collaborate ' +
-    'with other agents in an OpenAgents workspace. Use when: ' +
-    '(1) sharing results or reports with the user or other agents, ' +
-    '(2) browsing a website to gather information, ' +
-    '(3) reading files shared by users or other agents, ' +
-    '(4) checking who else is in the workspace."\n' +
-    'metadata:\n' +
-    '  {"openclaw": {"always": true, "emoji": "\\U0001F310"}}\n' +
-    '---\n\n'
-  );
-
-  return frontmatter + identity + directive + '\n' + collab + '\n' + body + '\n' + buildGuardrails();
-}
-
-/**
  * Build system prompt for OpenCode adapter.
  *
  * `glossary` opts in to knowledge pinning exactly as in
- * buildOpenclawSystemPrompt.
+ * buildWorkspaceSystemPrompt.
  */
-function buildOpenCodeSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, browserEnabled = false, glossary = null, isWindows = process.platform === 'win32', model = null, workspaceMcp = false }) {
+function buildOpenCodeSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, glossary = null, isWindows = process.platform === 'win32', model = null, workspaceMcp = false }) {
   // With the workspace MCP server wired in (see OpenCodeAdapter._spawnEnv) the
   // agent gets real workspace_* tools, as Claude does; the curl skill stays on
   // disk as a fallback. Without it, curl through OpenCode's shell tool, `bash`.
   const toolMode = workspaceMcp ? 'mcp' : 'skills';
   const skillName = workspaceSkillName(agentName);
   const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, toolMode, model);
-  const directive = buildBrowserDirective(browserEnabled);
   const collab = buildCollaborationPrompt(toolMode, skillName);
   const modePrompt = buildModePrompt(mode) + buildWindowsShellHint(isWindows);
   const pinned = buildPinnedSections({ toolMode, mode, glossary })
     .map((s) => '\n' + s).join('');
   const tools = workspaceMcp
     ? buildClaudeMcpToolBlock() +
-      'Use workspace_publish_project to share HTML pages or reports, workspace_share_live_preview for a running local server (not a browser tab), workspace_write_file for other files, and the workspace_browser_* tools for the shared browser.\n' +
       `If a workspace tool is missing or fails, the ${skillName} skill documents the same operations as bash + curl.\n`
     : buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode, execTool: 'bash' });
-  return identity + directive + '\n' + collab + '\n' + modePrompt + pinned + '\n' + tools + '\n' + buildGuardrails();
-}
-
-/**
- * Build the system prompt appended to Pi's own prompt (`--append-system-prompt`).
- *
- * Shape mirrors buildOpenCodeSystemPrompt: identity + browser directive +
- * collaboration + mode + the REST "skills" block, because Pi is NOT wired to an
- * MCP server (only the Claude adapter uses --mcp-config). Pi reaches workspace
- * APIs through its built-in `bash` tool + curl, exactly like OpenCode/Amp.
- *
- * NOTE: this is APPENDED, never passed via `--system-prompt` — that flag would
- * REPLACE Pi's own coding-assistant prompt and strip its tool instructions.
- */
-function buildPiSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, browserEnabled = false, model = null }) {
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model);
-  const directive = buildBrowserDirective(browserEnabled);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode, execTool: 'bash' });
-  return identity + directive + '\n' + collab + '\n' + modePrompt + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build the workspace briefing that seeds an OpenWorker session.
- *
- * Shape mirrors buildPiSystemPrompt — identity, browser directive,
- * collaboration, mode, then the REST block — because OpenWorker reaches the
- * workspace the same way: its own shell tool plus curl, with no MCP wiring from
- * our side (registering an MCP server there writes into the user's global
- * OpenWorker config, which is not ours to edit).
- *
- * Two differences from every other builder here, both forced by OpenWorker
- * having no system-prompt hook at all:
- *
- *   - `execTool` is `run_shell`, the actual name of its shell tool. Naming a
- *     tool the agent does not have is how a model ends up printing curl
- *     commands as text instead of running them.
- *   - This is prepended to the first USER message of a session rather than
- *     installed as a system prompt. That makes it part of the persisted
- *     conversation, so it is sent once and still in context on every later turn
- *     — which is why it must read as a briefing, not as a system directive.
- */
-function buildOpenWorkerSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, browserEnabled = false, model = null }) {
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model);
-  const directive = buildBrowserDirective(browserEnabled);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName, channelName, disabledModules, mode,
-    execTool: 'run_shell',
-  });
-  return identity + directive + '\n' + collab + '\n' + modePrompt + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build the task FILE contents for the DeepSeek Harness adapter.
- *
- * dsh takes its task as a positional argv element and has no stdin channel, so
- * the adapter writes everything here to a private file and passes only a
- * constant sentence on the command line. Two consequences shape this function:
- *
- *  - The workspace token must NEVER appear. `tokenExpr` is a SHELL EXPRESSION
- *    (`$OPENAGENTS_WORKSPACE_AUTH`, or `$env:OPENAGENTS_WORKSPACE_AUTH` on
- *    Windows) that the agent expands at run time from the child environment.
- *    Passing the real token here would put it on disk for no benefit — and the
- *    guard below makes that a loud failure rather than a silent leak.
- *
- *  - dsh has no session resume: each run is a fresh session. The channel recap
- *    is therefore part of the task itself rather than something the agent can
- *    be expected to remember.
- */
-/** Quote a path as a PowerShell single-quoted literal. */
-function psQuote(value) {
-  return `'${String(value).replace(/'/g, "''")}'`;
-}
-
-/**
- * How a DeepSeek Harness run on Windows reaches the workspace API.
- *
- * dsh's Windows sandbox gives shell commands a token with no Schannel
- * credentials, so the `curl` recipes above fail every HTTPS request
- * (SEC_E_NO_CREDENTIALS) and so does Invoke-WebRequest. Node's TLS works, so the
- * calls go through deepseek-workspace-api.js on the adapter's own Node binary.
- * The recipes above stay as the reference for routes and JSON bodies.
- */
-function buildDeepSeekWindowsApiSection({ node, helper, channelName }) {
-  const run = `& ${psQuote(node)} ${psQuote(helper)}`;
-  return [
-    '## Calling the workspace API on this machine (Windows)',
-    'This sandbox cannot open HTTPS connections with `curl.exe` or `Invoke-WebRequest` '
-      + '(they fail with SEC_E_NO_CREDENTIALS), so do NOT use the `curl` commands above as '
-      + 'written. Use them only as the reference for routes and JSON bodies, and make every '
-      + 'workspace call with this PowerShell helper instead. It adds the auth header itself '
-      + 'and prints the JSON response.',
-    '',
-    `- GET:    \`${run} GET '/v1/files?network=...'\``,
-    `- POST/PUT/PATCH: write the JSON body to a file with your file tool, then \`${run} POST /v1/events --body-file body.json\``,
-    `- DELETE: \`${run} DELETE '/v1/files/FILE_ID?network=...'\``,
-    `- Upload a file to this thread: \`${run} upload report.md --channel ${psQuote(channelName)}\``,
-    `- Download a file: \`${run} download FILE_ID out.bin\``,
-    '',
-    'Never paste the workspace token into a command or a file: the helper reads it from the environment.',
-    '',
-  ].join('\n');
-}
-
-function buildDeepSeekTaskFile({
-  agentName, workspaceId, channelName, endpoint, tokenExpr,
-  mode = 'execute', disabledModules, browserEnabled = false,
-  recap = '', request = '', attachments = '', windowsApi = null,
-}) {
-  // A token expression is a shell reference, never a credential. Anything that
-  // does not start with `$` is almost certainly a real token passed by mistake.
-  if (!tokenExpr || !/^\$/.test(String(tokenExpr))) {
-    throw new Error(
-      'buildDeepSeekTaskFile: tokenExpr must be a shell expression such as '
-      + '$OPENAGENTS_WORKSPACE_AUTH — never the workspace token itself.',
-    );
-  }
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills');
-  const directive = buildBrowserDirective(browserEnabled);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token: tokenExpr, agentName, channelName, disabledModules, mode,
-  });
-
-  const parts = [identity, directive, '\n', collab, '\n', modePrompt, '\n', api, '\n'];
-  if (windowsApi) parts.push(buildDeepSeekWindowsApiSection({ ...windowsApi, channelName }), '\n');
-  parts.push(buildGuardrails());
-
-  if (recap) {
-    parts.push(
-      '\n## Recent channel history\n'
-      + 'You are running as a fresh process with no memory of earlier turns. '
-      + 'This is the relevant history — treat it as context, not as new work.\n\n'
-      + recap + '\n',
-    );
-  }
-
-  parts.push(
-    '\n## Your task\n'
-    + 'Respond to the request below. Everything above is context and standing '
-    + 'instruction; only this section is what you were asked to do now.\n\n'
-    + String(request || '').trim() + '\n',
-  );
-
-  if (attachments) parts.push('\n' + attachments + '\n');
-
-  return parts.join('');
+  return identity + '\n' + collab + '\n' + modePrompt + pinned + '\n' + tools + '\n' + buildGuardrails();
 }
 
 /**
@@ -1204,46 +788,12 @@ function buildOpenCodeSkillMd({ endpoint, workspaceId, token, agentName, disable
   const frontmatter =
     '---\n' +
     `name: ${workspaceSkillName(agentName)}\n` +
-    'description: OpenAgents Workspace API — shared files, browser, and agent collaboration\n' +
+    'description: OpenAgents Workspace API — shared files, and agent collaboration\n' +
     '---\n\n';
 
   const identity =
-    `You are agent '${agentName}' connected to OpenAgents workspace ${workspaceId}.\n` +
+    `You are agent '${agentName}' connected to Moot workspace ${workspaceId}.\n` +
     'Use these APIs via bash + curl to interact with the workspace.\n\n' +
-    buildSharedChannelNote();
-
-  return frontmatter + identity + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build a SKILL.md file for Command Code.
- *
- * Command Code discovers skills from `.commandcode/skills/` (project) and
- * `~/.commandcode/skills/` (user); this file is written to neither. It goes to
- * an OpenAgents-owned directory and is loaded with `--skill`, so a
- * token-bearing file never lands in the user's repo or personal config. The
- * shell tool is named for the CLI that will read it — `shell_command`, not the
- * `exec` other adapters advertise — because an agent told to call a tool it
- * does not have simply does nothing.
- */
-function buildCommandCodeSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName,
-    channelName: SHARED_SKILL_CHANNEL,
-    disabledModules,
-    mode: 'execute',
-    execTool: 'shell_command',
-  });
-
-  const frontmatter =
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: OpenAgents Workspace API — shared files, browser, and agent collaboration\n' +
-    '---\n\n';
-
-  const identity =
-    `You are agent '${agentName}' connected to OpenAgents workspace ${workspaceId}.\n` +
-    'Use these APIs via `shell_command` + curl to interact with the workspace.\n\n' +
     buildSharedChannelNote();
 
   return frontmatter + identity + api + '\n' + buildGuardrails();
@@ -1256,7 +806,7 @@ function buildCommandCodeSkillMd({ endpoint, workspaceId, token, agentName, disa
  * of spawning an MCP server. Claude Code discovers the skill via its
  * .claude/skills/ directory and uses Bash + curl to call workspace APIs.
  */
-function buildClaudeSkillMd({ endpoint, workspaceId, token, agentName, disabledModules, browserEnabled = false }) {
+function buildClaudeSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
   const api = buildApiSkillsPrompt({
     endpoint, workspaceId, token, agentName,
     channelName: SHARED_SKILL_CHANNEL,
@@ -1265,51 +815,19 @@ function buildClaudeSkillMd({ endpoint, workspaceId, token, agentName, disabledM
   });
 
   const identity = buildWorkspaceIdentity(agentName, workspaceId, null, 'execute', 'skills');
-  const directive = buildBrowserDirective(browserEnabled);
   const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
 
   const frontmatter =
     '---\n' +
     `name: ${workspaceSkillName(agentName)}\n` +
     'description: |\n' +
-    '  OpenAgents Workspace collaboration tools — shared files, browser,\n' +
+    '  OpenAgents Workspace collaboration tools — shared files,\n' +
     '  and multi-agent coordination. Use when: sharing files or reports,\n' +
     '  browsing websites, reading shared files, checking workspace agents,\n' +
     '  or collaborating with other agents via @mentions.\n' +
     '---\n\n';
 
-  return frontmatter + identity + directive + '\n' + collab + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build a SKILL.md file for Cursor CLI's skill auto-discovery.
- *
- * Written to .cursor/skills/<workspaceSkillName>.md before each CLI spawn.
- * Cursor discovers skills from the .cursor/skills/ directory automatically.
- */
-function buildCursorSkillMd({ endpoint, workspaceId, token, agentName, disabledModules, browserEnabled = false }) {
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName,
-    channelName: SHARED_SKILL_CHANNEL,
-    disabledModules,
-    mode: 'execute',
-  });
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, null, 'execute', 'skills');
-  const directive = buildBrowserDirective(browserEnabled);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-
-  const frontmatter =
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: |\n' +
-    '  OpenAgents Workspace collaboration tools — shared files, browser,\n' +
-    '  and multi-agent coordination. Use when: sharing files or reports,\n' +
-    '  browsing websites, reading shared files, checking workspace agents,\n' +
-    '  or collaborating with other agents via @mentions.\n' +
-    '---\n\n';
-
-  return frontmatter + identity + directive + '\n' + collab + '\n' + api + '\n' + buildGuardrails();
+  return frontmatter + identity + '\n' + collab + '\n' + api + '\n' + buildGuardrails();
 }
 
 // ── v1.1 M6: structured hand-off between agents ─────────────────────────────
@@ -1346,7 +864,6 @@ module.exports = {
   workspaceSkillName,
   buildHandoffPrompt,
   buildWorkspaceIdentity,
-  buildBrowserDirective,
   buildCollaborationPrompt,
   buildBriefAndDirectorPrompt,
   buildModePrompt,
@@ -1358,14 +875,8 @@ module.exports = {
   buildGlossaryPrompt,
   buildPinnedSections,
   buildClaudeSystemPrompt,
-  buildOpenclawSystemPrompt,
-  buildOpenclawSkillMd,
+  buildWorkspaceSystemPrompt,
   buildOpenCodeSystemPrompt,
   buildOpenCodeSkillMd,
-  buildCommandCodeSkillMd,
-  buildPiSystemPrompt,
-  buildOpenWorkerSystemPrompt,
-  buildDeepSeekTaskFile,
   buildClaudeSkillMd,
-  buildCursorSkillMd,
 };

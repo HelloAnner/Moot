@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 # Same people (adam admin, mia member, vic viewer), stubs and helpers as M1.
 from tests.test_visibility import (  # noqa: F401
-    _bearer, _create_thread, _discover, _join, _post, _revoke_everyone, _tok, no_push, people,
+    _bearer, _create_thread, _discover, _join, _post, _revoke_everyone, _tok, people,
 )
 
 E = {n: f"{n}@acme.test" for n in ("adam", "mia", "vic")}

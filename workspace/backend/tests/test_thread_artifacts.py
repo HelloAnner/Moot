@@ -1,8 +1,8 @@
 """Pinned artifacts keep their original access controls and belong to the thread owner."""
 import pytest
 from sqlalchemy import select
-from app.models import BrowserTab, Channel, FileRecord, KnowledgeEntry, Workspace
-from tests.test_visibility import _bearer, _create_thread, people, no_push  # noqa: F401
+from app.models import Channel, FileRecord, KnowledgeEntry, Workspace
+from tests.test_visibility import _bearer, _create_thread, people  # noqa: F401
 from tests.test_thread_agent_settings import setup_thread
 
 
@@ -15,8 +15,6 @@ def artifact(db, workspace, kind, visibility='public'):
     elif kind == 'knowledge':
         row = KnowledgeEntry(**common, slug='report', title='Report', created_by='human:mia@acme.test',
                              owner='human:mia@acme.test', visibility=visibility)
-    else:
-        row = BrowserTab(**common, url='https://example.com', created_by='human:mia@acme.test')
     db.add(row); db.commit()
     return row
 
@@ -30,7 +28,7 @@ def read(client, workspace, user='mia'):
     return client.get(f"/v1/channels/settings-test/artifact?network={workspace['id']}", headers=_bearer(user, workspace))
 
 
-@pytest.mark.parametrize('kind', ['file', 'knowledge', 'browser'])
+@pytest.mark.parametrize('kind', ['file', 'knowledge'])
 def test_owner_pin_restore_and_clear(client, workspace, people, db, kind):
     setup_thread(client, workspace, db)
     row = artifact(db, workspace, kind)
@@ -64,8 +62,8 @@ def test_cross_workspace_and_inaccessible_thread(client, workspace, people, db):
     setup_thread(client, workspace, db)
     other = Workspace(name='Other',slug='artifact-other',password_hash='secret')
     db.add(other); db.commit()
-    row = artifact(db, {'id':other.id}, 'browser')
-    assert pin(client, workspace, {'kind':'browser','id':row.id}).status_code == 404
+    row = artifact(db, {'id':other.id}, 'file')
+    assert pin(client, workspace, {'kind':'file','id':row.id}).status_code == 404
     _create_thread(client, workspace, name='private-artifacts', by='mia', visibility='private')
     assert client.get(f"/v1/channels/private-artifacts/artifact?network={workspace['id']}", headers=_bearer('vic', workspace)).status_code == 404
     assert pin(client, workspace, {'kind':'invalid','id':'x'}).status_code == 422

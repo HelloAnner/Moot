@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for the connect-a-node flow: pairing codes + node register/heartbeat."""
 
+from tests.conftest import seed_workspace
 from datetime import datetime, timedelta, timezone
 
 from app.models import NodePairingCode, Workspace
@@ -19,7 +20,7 @@ def _owner():
 
 
 def _make_workspace(client, name="WS"):
-    r = client.post("/v1/workspaces", json={"name": name, "creator_email": "a@x.com"})
+    r = seed_workspace(client, json={"name": name, "creator_email": "a@x.com"})
     assert r.status_code == 200
     return r.json()["data"]  # {workspaceId, slug, name, token, ...}
 
@@ -286,7 +287,7 @@ class TestNodeCommands:
         assert client.post(url, json={"action": "create_agent", "args": args}, headers=_tok(ws["device_token"])).status_code == 200
         hb = client.post("/v1/nodes/heartbeat", json={"node_id": node_id}, headers=_tok(ws["device_token"])).json()["data"]
         assert hb["commands"][0]["args"] == args
-        for field, value in (("apiKey", "secret"), ("config", {}), ("modelAccessId", "saved-key")):
+        for field, value in (("apiKey", "secret"), ("config", {})):
             assert client.post(url, json={"action": "create_agent", "args": {**args, field: value}}, headers=_tok(ws["device_token"])).status_code == 400
 
     def test_result_wrong_token_rejected(self, client):

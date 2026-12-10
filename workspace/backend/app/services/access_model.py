@@ -35,8 +35,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 from sqlalchemy import and_, event, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from app.config import config
 from app.models import (
-    AgentService,
     Channel,
     ChannelHumanMember,
     ChannelMember,
@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 RIGHTS = ("read", "act", "share")
 DEFAULT_RIGHTS = ["read", "act"]
-RESOURCE_KINDS = ("service", "channel", "agent", "file", "knowledge", "browser_context")
+RESOURCE_KINDS = ("channel", "agent", "file", "knowledge")
 GRANTEE_KINDS = ("human", "agent", "group")
 PRINCIPAL_KINDS = ("human", "agent")
 BUILTIN_GROUPS = (("everyone", "Everyone"), ("guest", "Guests"))
@@ -215,10 +215,14 @@ def is_machine_caller(workspace: Optional[Workspace], token: Optional[str], db: 
     if workspace.password_hash and token == workspace.password_hash:
         return True
     if db is not None:
-        row = db.execute(
-            select(Node.id).where(Node.token == token, Node.workspace_id == workspace.id,
-                                  Node.scope_channel.is_(None))
-        ).first()
+        from app.access import node_owner_allows_token
+
+        row = db.execute(select(Node.id).where(
+            Node.token == token,
+            Node.workspace_id == workspace.id,
+            Node.scope_channel.is_(None),
+            node_owner_allows_token(),
+        )).first()
         return row is not None
     return False
 
@@ -425,13 +429,7 @@ def workspace_human_role(db: Session, workspace: Workspace, email: Optional[str]
         .where(WorkspaceMembership.workspace_id == workspace.id, func.lower(User.email) == email)
         .limit(1)
     ).scalar()
-    if role:
-        return role
-    for c in (workspace.collaborators or []):
-        if _norm(c.email) == email:
-            r = c.role or "editor"
-            return "member" if r == "editor" else ("guest" if r == "guest" else "viewer")
-    return "owner" if _norm(workspace.creator_email) == email else None
+    return role
 
 
 def group_members(db: Session, workspace: Workspace, group: SecurityGroup) -> List[dict]:
@@ -576,40 +574,6 @@ def resource_for_agent(member: WorkspaceMember) -> Resource:
     return Resource("agent", member.agent_name, owner, None, obj=member)
 
 
-def _builtin_assistant_names(db: Session, workspace_id: str, principal: Principal) -> Set[str]:
-    """Each signed-in member can use the server-managed assistant personally.
-
-    Check both the provisioned member and its server-managed config; an agent
-    merely calling itself Yumi or declaring a cloud type must not qualify.
-    This grants use only, never management or access to other resources.
-    """
-    from app.models import CloudAgentConfig
-    from app.services.yumi import YUMI_AGENT_NAME, YUMI_AGENT_TYPE, YUMI_PROVIDER
-    wid = str(workspace_id)
-    if principal.workspace_id != wid:
-        return set()
-    if principal.kind == "human":
-        ws = db.get(Workspace, wid)
-        if not principal.email or ws is None or not role_for_email(db, ws, principal.email):
-            return set()
-    elif principal.kind == "agent":
-        caller = db.get(WorkspaceMember, (wid, principal.agent_name))
-        if caller is None or caller.status == "removed":
-            return set()
-    else:
-        return set()
-    return set(db.execute(select(WorkspaceMember.agent_name).join(
-        CloudAgentConfig,
-        (CloudAgentConfig.workspace_id == WorkspaceMember.workspace_id)
-        & (CloudAgentConfig.agent_name == WorkspaceMember.agent_name),
-    ).where(
-        WorkspaceMember.workspace_id == wid,
-        WorkspaceMember.agent_name == YUMI_AGENT_NAME,
-        WorkspaceMember.agent_type == YUMI_AGENT_TYPE,
-        WorkspaceMember.status != "removed",
-        CloudAgentConfig.provider == YUMI_PROVIDER,
-    )).scalars().all())
-
 
 def resource_for_file(record: FileRecord) -> Resource:
     owner = record.owner or record.uploaded_by
@@ -627,9 +591,6 @@ def resource_for_knowledge(entry: KnowledgeEntry) -> Resource:
 
 def load_resource(db: Session, workspace_id: str, kind: str, resource_id: str) -> Optional[Resource]:
     wid = str(workspace_id)
-    if kind == "service":
-        service = db.execute(select(AgentService).where(AgentService.workspace_id == wid, AgentService.id == resource_id)).scalar_one_or_none()
-        return Resource("service", service.id, f"human:{service.owner_email}", None, obj=service) if service else None
     if kind == "channel":
         ch = db.execute(select(Channel).where(Channel.workspace_id == wid, Channel.name == resource_id,
                                               Channel.status != "deleted")).scalar_one_or_none()
@@ -647,8 +608,6 @@ def load_resource(db: Session, workspace_id: str, kind: str, resource_id: str) -
         k = db.execute(select(KnowledgeEntry).where(KnowledgeEntry.workspace_id == wid,
                                                     KnowledgeEntry.id == resource_id)).scalar_one_or_none()
         return resource_for_knowledge(k) if k else None
-    if kind == "browser_context":
-        return Resource("browser_context", resource_id, None, "public")
     return None
 
 
@@ -712,13 +671,6 @@ def create_grant(db: Session, workspace_id: str, *, resource_kind: str, resource
                  scope=None, expires_at: Optional[datetime] = None, budget=None,
                  granted_by: Optional[str] = None, note: Optional[str] = None) -> Tuple[ResourceGrant, bool]:
     """Idempotent on (resource, grantee, rights): returns (grant, created)."""
-    from app.services.personal_assistant import require_group_agent, require_shareable_channel
-    if resource_kind == "agent":
-        require_group_agent(db, workspace_id, resource_id)
-    elif resource_kind == "channel":
-        resource = load_resource(db, workspace_id, "channel", resource_id)
-        if resource is not None:
-            require_shareable_channel(db, resource.obj)
     if grantee_kind == "human":
         grantee_id = _norm(grantee_id) or grantee_id
     rights = normalize_rights(rights)
@@ -871,18 +823,6 @@ def explain(db: Session, principal: Principal, resource: Resource, right: str = 
     if principal.machine:
         return Explanation(True, "machine", "Machine credential without agent identity (legacy full access).")
 
-    from app.services.personal_assistant import is_personal_channel, is_yumi
-    if resource.kind == "channel" and resource.obj is not None and is_personal_channel(db, resource.obj):
-        own = principal.kind == "human" and principal.email == _norm(resource.obj.owner_email)
-        # The assistant reads its conversations server-side; a token caller
-        # naming itself "yumi" gets no more than that agent's owner could see.
-        assistant = (principal.kind == "agent" and principal.agent_name == "yumi"
-                     and bool(principal.owner_email) and principal.owner_email == _norm(resource.obj.owner_email))
-        return Explanation(bool((own or assistant) and right in ("read", "act")), "personal", "This is a personal Yumi conversation.")
-    if resource.kind == "agent" and is_yumi(db, wid, resource.id):
-        usable = principal.kind == "human" and resource.id in _builtin_assistant_names(db, wid, principal)
-        return Explanation(bool(usable and right in ("read", "act")), "personal", "Yumi is a personal assistant and cannot be shared.")
-
     if _owner_matches(db, wid, principal, resource.owner):
         return Explanation(True, "owner", "You own this.")
 
@@ -946,12 +886,7 @@ def can_manage(db: Session, principal: Principal, resource: Resource, workspace_
     """May the principal change visibility / grants of this resource: owner,
     admin, machine, or a holder of the `share` right."""
     wid = str(workspace_id or principal.workspace_id or "")
-    from app.services.personal_assistant import is_yumi, is_personal_channel
-    if resource.kind == "agent" and is_yumi(db, wid, resource.id):
-        return False
-    if resource.kind == "channel" and resource.obj is not None and is_personal_channel(db, resource.obj):
-        return False
-    if resource.kind in ("agent", "service"):
+    if resource.kind == "agent":
         return _owner_matches(db, wid, principal, resource.owner)
     if principal.machine or (principal.kind == "human" and principal.is_admin):
         return True
@@ -992,14 +927,8 @@ def _hidden_channel_names(db: Session, workspace_id: str, principal: Principal) 
             Channel.visibility == "private",
         )
     ).all()
-    from app.services.personal_assistant import personal_channels
-    personal = personal_channels(db, wid)
-    personal_hidden = {c.name for c in personal if not (
-        principal.kind == "human" and principal.email == _norm(c.owner_email)
-        or principal.kind == "agent" and principal.agent_name == "yumi"
-    )}
     if not private:
-        return personal_hidden
+        return set()
     visible_ids: Set[str] = set()
     visible_names: Set[str] = set()
     emails = set()
@@ -1029,7 +958,7 @@ def _hidden_channel_names(db: Session, workspace_id: str, principal: Principal) 
     for g in grants_for_pairs(db, wid, pairs, "channel"):
         if _has_right(g.rights, "read"):
             visible_names.add(g.resource_id)
-    return personal_hidden | {name for cid, name, _ in private if cid not in visible_ids and name not in visible_names}
+    return {name for cid, name, _ in private if cid not in visible_ids and name not in visible_names}
 
 
 def can_start_agent_thread(db, workspace_id, principal, member):
@@ -1067,8 +996,6 @@ def hidden_agent_names(db: Session, workspace_id: str, principal: Principal,
     if principal.kind == "agent" and principal.owner_email:
         emails.add(principal.owner_email)
     granted: Set[str] = thread_shared_agent_names(db, wid, principal)
-    if any(m.agent_name == "yumi" for m in members):
-        granted.update(_builtin_assistant_names(db, wid, principal))
     pairs = _identity_pairs(db, wid, principal)
     for g in grants_for_pairs(db, wid, pairs, "agent", [m.agent_name for m in members]):
         if _has_right(g.rights, "read"):
@@ -1230,9 +1157,6 @@ def channel_participant_emails(db: Session, channel: Channel) -> Set[str]:
 
 
 def add_channel_participant(db: Session, channel: Channel, email: str) -> bool:
-    from app.services.personal_assistant import require_shareable_channel
-    if _norm(email) != _norm(channel.owner_email):
-        require_shareable_channel(db, channel)
     email = _norm(email)
     if not email:
         return False
@@ -1265,9 +1189,6 @@ def remove_channel_participant(db: Session, channel: Channel, email: str) -> boo
 
 
 def add_channel_agent(db: Session, channel: Channel, agent_name: str) -> bool:
-    from app.services.personal_assistant import require_group_agent, require_shareable_channel
-    require_group_agent(db, channel.workspace_id, agent_name)
-    require_shareable_channel(db, channel)
     existing = db.execute(
         select(ChannelMember).where(ChannelMember.channel_id == channel.id, ChannelMember.agent_name == agent_name)
     ).scalar_one_or_none()
@@ -1428,13 +1349,6 @@ def grant_preview(db: Session, workspace_id: str, resource: Resource) -> List[di
             ).order_by(FileRecord.created_at.asc())
         ).all()
         items.extend({"kind": "file", "id": fid, "title": fname} for fid, fname in files)
-        from app.models import KanbanTask
-        tasks = db.execute(
-            select(KanbanTask.id, KanbanTask.title).where(
-                KanbanTask.workspace_id == wid, KanbanTask.channel_name == ch.name,
-            )
-        ).all()
-        items.extend({"kind": "task", "id": tid, "title": title} for tid, title in tasks)
     elif resource.kind == "agent":
         m: WorkspaceMember = resource.obj
         items.append({"kind": "agent", "id": m.agent_name, "title": m.display_name or f"@{m.agent_name}"})

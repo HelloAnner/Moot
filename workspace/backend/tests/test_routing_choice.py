@@ -5,7 +5,6 @@ from sqlalchemy import select
 from app.config import config
 from app.models import Channel, ChannelMember, ChannelHumanMember, WorkspaceMember, EventRecord, ApprovalRequest, ChannelAgentSharing
 from tests.test_issues import two_members, _bearer  # noqa: F401
-from tests.test_visibility import no_push  # noqa: F401
 
 
 @pytest.fixture
@@ -43,12 +42,10 @@ def resolve(client, ws, event, agent='agent-beta', user='ann'):
 
 def test_sender_can_assign_once_with_original_context(client, workspace, thread, db):
     event = post(client, workspace, thread)
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        first = resolve(client, workspace, event)
-        assert first.status_code == 200, first.text
-        second = resolve(client, workspace, event)
-        assert second.json() == first.json()
-        assert invoke.call_count == 1
+    first = resolve(client, workspace, event)
+    assert first.status_code == 200, first.text
+    second = resolve(client, workspace, event)
+    assert second.json() == first.json()
     choice = first.json()['data']
     dispatched = db.get(EventRecord, choice['assignment_event_id'])
     assert dispatched.source == 'human:ann@acme.test'
@@ -67,10 +64,8 @@ def test_other_human_cannot_resolve_or_dismiss(client, workspace, thread):
 
 def test_dismiss_does_not_dispatch_and_cannot_be_reassigned(client, workspace, thread):
     event = post(client, workspace, thread)
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        assert resolve(client, workspace, event, agent=None).json()['data']['status'] == 'dismissed'
-        assert resolve(client, workspace, event).json()['data']['status'] == 'dismissed'
-        invoke.assert_not_called()
+    assert resolve(client, workspace, event, agent=None).json()['data']['status'] == 'dismissed'
+    assert resolve(client, workspace, event).json()['data']['status'] == 'dismissed'
 
 
 @pytest.mark.parametrize('change', ['removed', 'unshared', 'left', 'private'])
@@ -82,10 +77,8 @@ def test_permissions_rechecked_when_choosing(client, workspace, thread, db, chan
     if change == 'left': db.delete(db.get(ChannelMember, (thread.id, 'agent-beta')))
     if change == 'private': db.delete(db.get(ChannelHumanMember, (thread.id, 'ann@acme.test')))
     db.commit()
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        response = resolve(client, workspace, event)
-        assert response.status_code == 403, response.text
-        invoke.assert_not_called()
+    response = resolve(client, workspace, event)
+    assert response.status_code == 403, response.text
     assert db.get(EventRecord, event['id']).metadata_['routing_choice']['status'] == 'pending'
 
 
@@ -128,12 +121,10 @@ def continuation_choice(db, workspace, thread, root):
 def test_continuation_selection_preserves_request_and_result_once(client, workspace, thread, db):
     root = post(client, workspace, thread)
     event = continuation_choice(db, workspace, thread, root)
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        assert resolve(client, workspace, event, user='ben').status_code == 403
-        result = resolve(client, workspace, event)
-        assert result.status_code == 200, result.text
-        assert resolve(client, workspace, event).json() == result.json()
-        assert invoke.call_count == 1
+    assert resolve(client, workspace, event, user='ben').status_code == 403
+    result = resolve(client, workspace, event)
+    assert result.status_code == 200, result.text
+    assert resolve(client, workspace, event).json() == result.json()
     dispatch = db.get(EventRecord, result.json()['data']['assignment_event_id'])
     assert dispatch.source == 'human:ann@acme.test'
     assert dispatch.metadata_['target_agents'] == ['agent-beta']
@@ -154,9 +145,7 @@ def test_old_continuation_choice_cannot_restart_work(client, workspace, thread, 
             source='human:ann@acme.test', target=f'channel/{thread.name}', timestamp=root['timestamp'] + 2,
             payload={'action': 'stop', 'channel': thread.name}, metadata_={}))
     db.commit()
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        assert resolve(client, workspace, event).status_code == 409
-        invoke.assert_not_called()
+    assert resolve(client, workspace, event).status_code == 409
 
 
 def reclassify(client, ws, event, user='ann', agent='agent-beta'):
@@ -175,13 +164,11 @@ def test_sender_can_reclassify_conversation_once(client, workspace, thread, db, 
     metadata['routing_decision'] = 'stop'
     original.metadata_ = metadata
     db.commit()
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        first = reclassify(client, workspace, event)
-        assert first.status_code == 200, first.text
-        assert reclassify(client, workspace, event).json() == first.json()
-        # A stale picker choosing a different agent must retain the first assignment.
-        assert reclassify(client, workspace, event, agent='agent-alpha').json() == first.json()
-        assert invoke.call_count == 1
+    first = reclassify(client, workspace, event)
+    assert first.status_code == 200, first.text
+    assert reclassify(client, workspace, event).json() == first.json()
+    # A stale picker choosing a different agent must retain the first assignment.
+    assert reclassify(client, workspace, event, agent='agent-alpha').json() == first.json()
     dispatched = db.get(EventRecord, first.json()['data']['assignment_event_id'])
     assert dispatched.metadata_['target_agents'] == ['agent-beta']
     assert dispatched.payload['content'] == event['payload']['content']
@@ -203,7 +190,5 @@ def test_reclassify_checks_current_eligibility(client, workspace, thread, db, ch
     if change == 'approval': metadata['approval_id'] = 'pending'
     original.metadata_ = metadata
     db.commit()
-    with patch('app.services.cloud_agent.invoke_cloud_agents') as invoke:
-        response = reclassify(client, workspace, event, user='ben' if change == 'other-sender' else 'ann')
-        assert response.status_code == code, response.text
-        invoke.assert_not_called()
+    response = reclassify(client, workspace, event, user='ben' if change == 'other-sender' else 'ann')
+    assert response.status_code == code, response.text

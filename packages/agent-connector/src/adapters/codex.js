@@ -1,7 +1,7 @@
 /**
- * Codex adapter for OpenAgents workspace.
+ * Codex adapter for Moot workspace.
  *
- * Bridges OpenAI Codex CLI to an OpenAgents workspace via:
+ * Bridges OpenAI Codex CLI to an Moot workspace via:
  * - Codex CLI subprocess (exec --json --full-auto) as primary mode
  * - Direct HTTP mode for OpenAI-compatible LLM APIs as fallback
  *
@@ -30,7 +30,7 @@ const BaseAdapter = require('./base');
 const { createCliEventQueue } = require('./cli-event-queue');
 const { pendingImport } = require('../session-imports');
 const { redactSecrets, formatAttachmentsForPrompt, decodeConsoleOutput, BENIGN_CLI_OUTPUT, networkErrorText, stripAnsi } = require('./utils');
-const { buildOpenclawSystemPrompt } = require('./workspace-prompt');
+const { buildWorkspaceSystemPrompt } = require('./workspace-prompt');
 
 const IS_WINDOWS = process.platform === 'win32';
 const MAX_HISTORY_ENTRIES = 50;
@@ -432,7 +432,7 @@ class CodexAdapter extends BaseAdapter {
   }
 
   _buildSystemContext(channelName) {
-    const base = buildOpenclawSystemPrompt({
+    const base = buildWorkspaceSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
       channelName,
@@ -776,7 +776,7 @@ class CodexAdapter extends BaseAdapter {
             attempt--;
             continue;
           }
-          await this.sendError(msgChannel, "⚠️ **Codex couldn't run** — the Codex CLI is no longer installed on this device. Reinstall it from OpenAgents Launcher (Agents → Codex), then try again.");
+          await this.sendError(msgChannel, "⚠️ **Codex couldn't run** — the Codex CLI is no longer installed on this device. Reinstall it from a terminal on the device (Agents → Codex), then try again.");
           return;
         }
         this._log(`Error in subprocess: ${e.message}`);
@@ -1428,7 +1428,7 @@ class CodexAdapter extends BaseAdapter {
     // Ahead of the network check: a model that needs a newer Codex can
     // arrive with connection warnings in stderr, and the upgrade is the fix.
     if (/requires a newer version|upgrade to the latest (app|version)/i.test(detail)) {
-      return `${detail}\n\nUpdate the Codex CLI from OpenAgents Launcher ` +
+      return `${detail}\n\nUpdate the Codex CLI from a terminal on the device ` +
         '(Agents → Codex → Update), or run `npm install -g @openai/codex@latest`, ' +
         'then try again. Picking an older model also works around it for now.';
     }

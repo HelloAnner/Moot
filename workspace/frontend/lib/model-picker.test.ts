@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { curatedModelsFitEndpoint, hostOf } from './model-picker';
 
-const providers = [
-  { name: 'openai', base_url: null },
-  { name: 'anthropic', base_url: null },
-  { name: 'google', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai/' },
-];
-
 describe('hostOf', () => {
   it('keeps only the lowercased hostname', () => {
     expect(hostOf('https://user:secret@Relay.Example.com:8443/v1')).toBe('relay.example.com');
@@ -24,13 +18,13 @@ describe('hostOf', () => {
 
 describe('curatedModelsFitEndpoint', () => {
   it('keeps the list when the node reports no endpoint', () => {
-    expect(curatedModelsFitEndpoint({ baseUrlHost: null, modelsProvider: 'openai', providers })).toBe(true);
-    expect(curatedModelsFitEndpoint({ baseUrlHost: undefined, modelsProvider: null, providers })).toBe(true);
+    expect(curatedModelsFitEndpoint({ baseUrlHost: null, modelsProvider: 'openai' })).toBe(true);
+    expect(curatedModelsFitEndpoint({ baseUrlHost: undefined, modelsProvider: null })).toBe(true);
   });
 
   it('drops the list for a relay', () => {
     expect(
-      curatedModelsFitEndpoint({ baseUrlHost: 'relay.example.com', modelsProvider: 'openai', providers }),
+      curatedModelsFitEndpoint({ baseUrlHost: 'relay.example.com', modelsProvider: 'openai' }),
     ).toBe(false);
   });
 
@@ -39,23 +33,22 @@ describe('curatedModelsFitEndpoint', () => {
       curatedModelsFitEndpoint({
         baseUrlHost: 'generativelanguage.googleapis.com',
         modelsProvider: 'google',
-        providers,
+        providerBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
       }),
     ).toBe(true);
   });
 
   it('knows the SDK default host of a provider with no base_url', () => {
-    expect(curatedModelsFitEndpoint({ baseUrlHost: 'api.openai.com', modelsProvider: 'openai', providers })).toBe(true);
+    expect(curatedModelsFitEndpoint({ baseUrlHost: 'api.openai.com', modelsProvider: 'openai' })).toBe(true);
   });
 
   it("drops it when another vendor's endpoint drives the agent", () => {
-    // A saved Anthropic key on an OpenAI-protocol agent is sent to api.anthropic.com.
     expect(
-      curatedModelsFitEndpoint({ baseUrlHost: 'api.anthropic.com', modelsProvider: 'openai', providers }),
+      curatedModelsFitEndpoint({ baseUrlHost: 'api.anthropic.com', modelsProvider: 'openai' }),
     ).toBe(false);
   });
 
   it('drops a vendor-curated list once any endpoint is set', () => {
-    expect(curatedModelsFitEndpoint({ baseUrlHost: 'api.moonshot.cn', modelsProvider: null, providers })).toBe(false);
+    expect(curatedModelsFitEndpoint({ baseUrlHost: 'api.moonshot.cn', modelsProvider: null })).toBe(false);
   });
 });

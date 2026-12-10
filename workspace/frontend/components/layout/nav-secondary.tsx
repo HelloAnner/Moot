@@ -18,7 +18,7 @@ export function NavSecondary({ onNavigate }: { onNavigate?: () => void }) {
   const { viewMode, openView } = useLayout();
   const { agents } = useWorkspace();
   const t = useT();
-  const hasConnectedAgents = agents.some((a) => !a.builtin);
+  const hasConnectedAgents = (agents.length > 0);
   const isActive = viewMode === 'connect';
   const connectLabel = hasConnectedAgents ? t('nav.manageAgents') : t('nav.connectAgent');
 

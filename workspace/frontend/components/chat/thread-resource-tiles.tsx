@@ -5,7 +5,6 @@ import { ArrowUpRight } from 'lucide-react';
 import { Item, ItemContent, ItemHeader, ItemTitle } from '@/components/ui/item';
 import { FileTile } from '@/components/files/file-utils';
 import { openArtifactPreview } from '@/lib/thread-artifacts';
-import { projectDisplayName } from '@/lib/web-projects';
 import type { WorkspaceFile } from '@/lib/types';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 
@@ -35,7 +34,7 @@ export function ResourceTile({ label, hint = label, pressed, onOpen, preview }: 
 }
 
 export function FileResourceTile({ file, pressed }: { file: WorkspaceFile; pressed: boolean }) {
-  const label = projectDisplayName(file.filename.split('/').at(-1) || file.filename, file.contentType);
+  const label = file.filename.split('/').at(-1) || file.filename;
   return (
     <ResourceTile label={label} pressed={pressed} onOpen={() => openArtifactPreview({ kind: 'file', id: file.id })} preview={
       <FileTile file={file} className="h-16 w-full rounded-md shadow-none" />

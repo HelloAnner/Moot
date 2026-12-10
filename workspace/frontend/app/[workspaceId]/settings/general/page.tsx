@@ -13,7 +13,7 @@ import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { shareOrigin } from '@/lib/share-origin';
 
-type Part = 'name' | 'experimental' | 'services';
+type Part = 'name' | 'experimental';
 
 export default function GeneralSettingsPage() {
   const { workspace, me, refreshWorkspace } = useAdminSettings();
@@ -22,7 +22,6 @@ export default function GeneralSettingsPage() {
 
   const [name, setName] = useState(workspace.name);
   const [monitorMode, setMonitorMode] = useState(!!workspace.settings?.monitorMode);
-  const [servicesEnabled, setServicesEnabled] = useState(workspace.settings?.services_enabled === true);
   const [saving, setSaving] = useState<Part | null>(null);
 
   // Deliberately without any ?token= — links we surface for sharing must
@@ -32,7 +31,6 @@ export default function GeneralSettingsPage() {
     : '';
 
   const nameDirty = name.trim() !== workspace.name;
-  const servicesDirty = servicesEnabled !== (workspace.settings?.services_enabled === true);
   const monitorDirty = monitorMode !== !!workspace.settings?.monitorMode;
 
   // Each card saves only its own part, so an unsaved edit in another card is
@@ -44,7 +42,7 @@ export default function GeneralSettingsPage() {
       await workspaceApi.updateWorkspace(
         part === 'name'
           ? { name: name.trim() }
-          : { settings: part === 'services' ? { services_enabled: servicesEnabled } : { monitorMode } },
+          : { settings: { monitorMode } },
       );
       await refreshWorkspace();
       toast.success(t('settings.saved'));
@@ -84,18 +82,6 @@ export default function GeneralSettingsPage() {
         </SettingsRow>
         <SettingsRow label={t('settings.workspaceId')} htmlFor="general-workspace-id">
           <CopyInput id="general-workspace-id" value={workspace.slug} />
-        </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard
-        title={t('settings.services')}
-        description={t('settings.servicesHint')}
-        footer={editable && (
-          <SaveButton dirty={servicesDirty} saving={saving === 'services'} onClick={() => save('services')} />
-        )}
-      >
-        <SettingsRow label={t('settings.enableServices')} htmlFor="general-services-enabled">
-          <Switch id="general-services-enabled" checked={servicesEnabled} onCheckedChange={setServicesEnabled} disabled={!editable} />
         </SettingsRow>
       </SettingsCard>
 

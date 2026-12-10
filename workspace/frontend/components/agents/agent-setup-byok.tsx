@@ -1,7 +1,6 @@
 'use client';
 import React from 'react';
-import { CheckCircle2, Key, Plus, RefreshCw } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Key, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -9,13 +8,13 @@ import { SelectGroup, Select, SelectContent, SelectItem, SelectTrigger, SelectVa
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { DEVICE_KEY, KEEP_CURRENT, NO_ACCESS, SIGN_IN, type AgentSetupProps } from './agent-setup-types';
-import { ByokModelPicker } from './agent-setup-byok-models';
+import { OptionalCredentialFields } from './agent-setup-credentials';
 import type { AgentSetupForm } from './use-agent-setup-form';
 
-/** Bring-your-own-provider: saved model access → model, live-verified. */
-export function ByokSection({ form, node, editAgent, extensions }: { form: AgentSetupForm } & Pick<AgentSetupProps, 'node' | 'editAgent' | 'extensions'>) {
+/** Bring-your-own-provider: credentials stored on the device. */
+export function ByokSection({ form, node, editAgent }: { form: AgentSetupForm } & Pick<AgentSetupProps, 'node' | 'editAgent'>) {
   const t = useT();
-  const { isEdit, selected, selectedEntry, selectedStatus, editOnKey, byokProtocol, byokState: b, creds: c, runtimeByType, detecting, reDetect } = form;
+  const { isEdit, selected, selectedEntry, selectedStatus, editOnKey, creds: c, runtimeByType, detecting, reDetect } = form;
   const label = selectedEntry?.label || selected || '';
   const reDetectButton = (
     <Button variant="link" size="xs" className="h-auto px-0" onClick={reDetect} disabled={detecting}>
@@ -29,14 +28,11 @@ export function ByokSection({ form, node, editAgent, extensions }: { form: Agent
     c.setCredsTouched(true);
     if (v === KEEP_CURRENT) {
       c.setKeepCurrent(true);
-      b.setAccessId('');
       form.setModel(editAgent?.model ?? '');
-      b.setCustomModel(false);
-      b.resetChecks();
       return;
     }
     c.setKeepCurrent(false);
-    b.pickAccess([NO_ACCESS, SIGN_IN, DEVICE_KEY].includes(v) ? '' : v);
+    form.setModel('');
   };
   return (
     // A neutral bordered group inside the config card, titled like a field
@@ -47,18 +43,11 @@ export function ByokSection({ form, node, editAgent, extensions }: { form: Agent
           <Key className="size-4 text-muted-foreground" />{t('connect.byokTitle')}
           {c.keyOnly && <span data-testid="agent-setup-title-required" className="text-destructive">*</span>}
         </span>
-        {b.test.state === 'ok' && (
-          <Badge variant="success"><CheckCircle2 data-icon="inline-start" />{t('connect.byokVerifiedShort')}</Badge>
-        )}
       </div>
 
-      {/* Add-new + saved model access */}
-      <div ref={c.credsFieldRef} className="flex gap-2">
-        <Button variant="outline" onClick={() => b.setShowAccessDialog(true)} className="h-10 shrink-0 sm:min-w-48">
-          <Plus data-icon="inline-start" />{t('connect.byokAddAccess')}
-        </Button>
+      <div ref={c.credsFieldRef} className="flex flex-col gap-2">
         <Select
-          value={b.accessId || (c.keepCurrent ? KEEP_CURRENT : c.onSignIn ? SIGN_IN : c.onDeviceKey ? DEVICE_KEY : NO_ACCESS)}
+          value={c.keepCurrent ? KEEP_CURRENT : c.onSignIn ? SIGN_IN : c.onDeviceKey ? DEVICE_KEY : NO_ACCESS}
           onValueChange={pickCredential}
         >
           <SelectTrigger aria-label={t('connect.byokTitle')} className="h-10 min-w-0 flex-1">
@@ -82,11 +71,7 @@ export function ByokSection({ form, node, editAgent, extensions }: { form: Agent
             {c.deviceKeyOffered && (
               <SelectItem value={DEVICE_KEY}>{t('connect.byokDeviceKey')}</SelectItem>
             )}
-            {b.accessOptions.map((a) => (
-              <SelectItem key={a.id} value={a.id}>
-                {a.label} · {a.apiKeyMasked}
-              </SelectItem>
-            ))}</SelectGroup>
+            </SelectGroup>
           </SelectContent>
         </Select>
       </div>
@@ -134,7 +119,7 @@ export function ByokSection({ form, node, editAgent, extensions }: { form: Agent
           {isEdit && editOnKey && <> {t('connect.byokSwitchToSignInHint')}</>}
         </p>
       )}
-      {c.keepCurrent && !b.accessId && (
+      {c.keepCurrent && (
         <Field>
           <FieldLabel>{t('connect.nodeAgentModelOptional')}</FieldLabel>
           <Input
@@ -148,30 +133,7 @@ export function ByokSection({ form, node, editAgent, extensions }: { form: Agent
         </Field>
       )}
 
-      {/* Optional host-provided one-click access for OpenAI-protocol agents
-          (extension point; unused in the open-source build). */}
-      {selected && byokProtocol !== 'anthropic' && extensions?.promo?.({
-        agentType: selected, accesses: b.accesses, selectedAccessId: b.accessId,
-        onUse: (entry, created) => {
-          if (created) b.setAccesses((prev) => [entry, ...(prev || [])]);
-          b.pickAccess(entry.id);
-        },
-      })}
-
-      {b.accesses !== null && b.accesses.length === 0 && !b.accessId && (
-        <p className="text-xs text-muted-foreground">{t('connect.byokNoAccessHint')}</p>
-      )}
-
-      {b.accessId && <ByokModelPicker form={form} />}
-
-      {b.showAccessDialog && extensions?.modelAccessDialog?.({
-        onClose: () => b.setShowAccessDialog(false),
-        onSaved: (entry) => {
-          b.setShowAccessDialog(false);
-          b.setAccesses((prev) => [entry, ...(prev || [])]);
-          b.pickAccess(entry.id);
-        },
-      })}
+      {!c.keepCurrent && <OptionalCredentialFields form={form} editAgent={editAgent} />}
     </div>
   );
 }

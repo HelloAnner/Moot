@@ -21,8 +21,9 @@ services:
       dockerfile: backend.Dockerfile
     environment:
       DATABASE_URL: postgresql://postgres:dev@db:5432/openagents_workspace
-      AUTH_MODE: workspace_token
       IDENTITY_MODE: standalone
+      WORKSPACE_SESSION_SECRET: ${WORKSPACE_SESSION_SECRET:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
       CORS_ORIGINS: http://localhost:3000
     ports:
       - "8000:8000"

@@ -3,9 +3,8 @@
 /**
  * One place that opens "Import past sessions", from wherever it is offered:
  * the notice when an agent joins (also during onboarding, when the page that
- * added the agent is already gone), an agent's row on the Devices page, and
- * the desktop app's own Add agent page (which opens the workspace with
- * `?import=<agent>`). Mounted once in the app shell.
+ * added the agent is already gone), an agent's row on the Devices page, or
+ * a `?import=<agent>` link.
  *
  *   openImportSessions('my-codex')   // from anywhere
  */
@@ -22,7 +21,7 @@ export function openImportSessions(agent: string) {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(OPEN_IMPORT_SESSIONS, { detail: { agent } }));
 }
 
-/** The agent `?import=` names, in the page URL or (desktop app) its hash route. */
+/** The agent `?import=` names, in the page URL or hash. */
 export function importRequestedInUrl(href: string): string | null {
   try {
     const url = new URL(href);

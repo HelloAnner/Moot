@@ -15,27 +15,6 @@ from app.services.notify import notify
 from sqlalchemy import select
 
 
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-    import app.services.notify as notify_mod
-    import app.services.push as push_mod
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-    # The post-commit push fan-out opens its own engine (real Postgres); keep
-    # the unit tests on SQLite.
-    monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
-    # Post-message background hooks that open their own SessionLocal (real
-    # Postgres): cloud-agent invocation, Slack relay, watches. Not under test.
-    import app.routers.events as events_mod
-    import app.services.cloud_agent as cloud_mod
-    import app.services.integrations as integ_mod
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((events_mod, "invoke_cloud_agents"), (cloud_mod, "invoke_cloud_agents"),
-                      (integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
-
-
 def _claims(email, name=None):
     return {"provider": "firebase", "email": email, "firebase_uid": email,
             "apple_sub": None, "display_name": name or email.split("@")[0]}

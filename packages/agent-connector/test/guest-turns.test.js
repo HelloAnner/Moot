@@ -252,7 +252,8 @@ describe('Codex guest turns', () => {
     const out = JSON.stringify({ type: 'thread.started', thread_id: 'guest-thread' }) + '\n'
       + JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'hi' } }) + '\n'
       + JSON.stringify({ type: 'turn.completed' }) + '\n';
-    await adapter._spawnCodex([process.execPath, '-e', `process.stdout.write(${JSON.stringify(out)})`], process.env, 'share-abc', 'x');
+    const simulatedCli = `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(out)}));`;
+    await adapter._spawnCodex([process.execPath, '-e', simulatedCli], process.env, 'share-abc', 'x');
     assert.equal(adapter._channelThreads['share-abc'], undefined);
   });
 });

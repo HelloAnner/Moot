@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('./mermaid-block', () => ({ MermaidBlock: () => null }));
-vi.mock('@/lib/openagents-auth-context', () => ({ useOpenAgentsAuth: () => ({ idToken: 'viewer-token' }) }));
+vi.mock('@/lib/workspace-auth-context', () => ({ useWorkspaceAuth: () => ({ idToken: 'viewer-token' }) }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key }));
 import { MarkdownContent } from './markdown-content';
 import { workspaceApi } from '@/lib/api';

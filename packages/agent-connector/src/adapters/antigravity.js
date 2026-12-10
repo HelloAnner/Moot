@@ -1,5 +1,5 @@
 /**
- * Antigravity CLI (agy) adapter for OpenAgents workspace.
+ * Antigravity CLI (agy) adapter for Moot workspace.
  *
  * Successor to the Gemini CLI adapter: Google transitioned Gemini CLI into
  * Antigravity CLI in May 2026 and cut individual-account access to the old
@@ -122,9 +122,9 @@ class AntigravityAdapter extends BaseAdapter {
       return `Antigravity CLI could not start: this agent's working directory does not exist (${dir}). Create it, or pick another folder in the agent's settings, then try again.`;
     }
     if (bin && fs.existsSync(bin)) {
-      return `Antigravity CLI could not start: ${bin} is there but this system could not run it: a broken install, a build for another system, or a script whose interpreter is not on PATH. Reinstalling it from OpenAgents Launcher (Agents → Antigravity) fixes the first two.`;
+      return `Antigravity CLI could not start: ${bin} is there but this system could not run it: a broken install, a build for another system, or a script whose interpreter is not on PATH. Run agn install antigravity on the device to reinstall it.`;
     }
-    return 'Antigravity CLI could not start: the agy CLI is no longer installed on this device. Reinstall it from OpenAgents Launcher (Agents → Antigravity), then try again.';
+    return 'Antigravity CLI could not start: the agy CLI is no longer installed on this device. Reinstall it from the device’s terminal (Agents → Antigravity), then try again.';
   }
 
   _findAgyBinary() {

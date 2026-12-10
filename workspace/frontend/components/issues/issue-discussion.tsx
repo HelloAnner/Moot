@@ -62,7 +62,7 @@ export function IssueDiscussion({
   const people = new Map((issue?.participants || []).map((p) => [p.source, p.name]));
   // Agents the viewer may ask for work; mentioning one not yet on the issue
   // adds it before the comment is posted.
-  const usableAgents = new Set(sidebarAgents(agents ?? [], currentUser.id).filter(a => !a.builtin).map(a => `openagents:${a.agentName}`));
+  const usableAgents = new Set(sidebarAgents(agents ?? [], currentUser.id).map(a => `openagents:${a.agentName}`));
   const mentions = useIssueMentions(issue);
   const participantNames = new Map(mentions.map(person => [person.source.toLowerCase(), person.name]));
   const labels = {

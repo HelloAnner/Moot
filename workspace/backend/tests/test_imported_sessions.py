@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Importing a person's own local CLI session as a private thread."""
 
+from tests.conftest import seed_workspace
 from app.models import Channel, ChannelHumanMember, ChannelMember, EventRecord, WorkspaceMember
 from tests.test_nodes import _connect_node, _owner, _tok, pairing_identity  # noqa: F401
 
 
 def _make_workspace(client):
-    r = client.post("/v1/workspaces", json={"name": "WS", "creator_email": "a@x.com", "agent_name": "agent-alpha"})
+    r = seed_workspace(client, json={"name": "WS", "creator_email": "a@x.com", "agent_name": "agent-alpha"})
     assert r.status_code == 200
     return r.json()["data"]
 

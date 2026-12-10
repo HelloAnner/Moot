@@ -2,7 +2,7 @@
 """
 Notification endpoints — workspace inbox for agent-to-human notifications.
 
-POST   /v1/notifications              Create a notification (and push it)
+POST   /v1/notifications              Create a notification
 GET    /v1/notifications              List notifications
 GET    /v1/notifications/{id}         Read one notification
 PATCH  /v1/notifications/{id}/read    Mark a notification as read
@@ -48,17 +48,6 @@ class CreateNotificationRequest(BaseModel):
     channel: Optional[str] = None
     thread_id: Optional[str] = None
     link_url: Optional[str] = None
-    # Which switch on the phone's Notifications screen can mute the push, and
-    # nothing else — the inbox record is filed either way. Free-form to match
-    # the client (`PushReason`): a value this backend has never heard of is
-    # still delivered, it simply passes the preference gate unfiltered.
-    # Defaults to `task_completed`, i.e. the Task Completions switch.
-    reason: Optional[str] = None
-    # Set false for something worth finding later but not worth interrupting
-    # anyone for.
-    push: Optional[bool] = True
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -123,8 +112,6 @@ def create_notification(
         channel_name=body.channel,
         thread_id=body.thread_id,
         link_url=body.link_url,
-        reason=body.reason,
-        push=body.push is not False,
     )
     db.commit()
 

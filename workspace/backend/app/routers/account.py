@@ -1,22 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Account-level endpoints for the signed-in end user (Google or Apple identity).
-
-DELETE /v1/account    Permanently delete the calling user's account data.
-
-This exists to satisfy App Store Review Guideline 5.1.1(v), which requires apps
-that support account creation to let users initiate account deletion from inside
-the app. Auth is the user's identity bearer token (Authorization: Bearer <id>)
-— NOT a workspace token — because deletion spans every workspace the user
-touched, so it can't be scoped to a single workspace's token.
-
-Scope of deletion: the user is identified only by email (the app has no
-app-managed credential; identity is delegated to Google / Apple). We purge every
-row keyed to that email — workspace collaborator memberships, channel human
-memberships, and registered device push tokens — across all workspaces. We do
-NOT delete whole workspaces the user created, since those may hold other
-collaborators' data; their `creator_email` is left intact.
-"""
+"""Workspace memberships and account profiles."""
 
 import logging
 from typing import Optional
@@ -26,19 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app.access import (
-    default_workspace_name,
-    memberships_need_backfill,
-    provision_workspace,
-    reconcile_memberships,
-    resolve_current_user,
-)
+from app.access import resolve_current_user
 from app.database import get_db
-from app.firebase_auth import verify_identity_token
+from app.session_auth import verify_identity_token
 from app.models import (
     ChannelHumanMember,
     EventRecord,
-    DeviceToken,
     User,
     Workspace,
     WorkspaceCollaborator,
@@ -66,45 +41,10 @@ def _authed_email(authorization: Optional[str]) -> Optional[str]:
 def list_account_workspaces(
     db: Session = Depends(get_db),
     authorization: Optional[str] = Header(None),
-    accept_language: Optional[str] = Header(None),
 ):
-    """List the signed-in user's workspaces — the Membership Home (v1.0).
-
-    Side effects (idempotent): resolves/creates the User row for the verified
-    identity, reconciles any pre-v1.0 email-keyed access (creator_email +
-    collaborator rows) into first-class WorkspaceMembership rows, and — for a
-    brand-new user with no memberships — auto-provisions an empty workspace they
-    own (Overleaf-style first run). This is why a GET writes.
-
-    Each entry includes the workspace's shared access token (`token`) so the
-    client can connect directly; the caller is a verified member, which is
-    exactly who is entitled to that token.
-    """
     user = resolve_current_user(db, authorization)
     if not user:
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid identity token")
-
-    # A returning, fully migrated user (the common case on every sign-in) has
-    # nothing to reconcile or provision: skip the row lock and those writes.
-    created = None
-    if memberships_need_backfill(db, user):
-        # One list request per user at a time past this point. The client
-        # retries a request that is slow to answer, and two first-run requests
-        # side by side could each see no membership and each provision a
-        # workspace.
-        db.execute(select(User.id).where(User.id == user.id).with_for_update()).first()
-
-        # Migration bridge: pull legacy email-keyed access into memberships.
-        reconcile_memberships(db, user)
-
-        # Brand-new user (no access anywhere) → give them an empty workspace to own.
-        has_membership = db.execute(
-            select(WorkspaceMembership.workspace_id)
-            .where(WorkspaceMembership.user_id == user.id)
-            .limit(1)
-        ).first()
-        if not has_membership:
-            created = provision_workspace(db, user, name=default_workspace_name(user, accept_language))
 
     db.commit()
 
@@ -144,8 +84,7 @@ def list_account_workspaces(
             "role": role,
             "lastActivityAt": ws.last_activity_at.isoformat() if ws.last_activity_at else None,
             "autoProvisioned": auto_provisioned(ws, role),
-            # Created by this very request: the user has just been given it.
-            "justCreated": created is not None and str(ws.id) == str(created.id),
+            "justCreated": False,
             "untouched": untouched(ws) if invited and auto_provisioned(ws, role) else None,
         }
         for ws, role in rows
@@ -164,14 +103,13 @@ MAX_AVATAR_URL_LENGTH = 200_000
 
 
 class ProfileUpdateRequest(BaseModel):
-    # Accept both the wire name ("welcomeSeen") and the field name.
+    # Accept both the wire name ("displayName") and the field name.
     model_config = ConfigDict(populate_by_name=True)
 
     display_name: Optional[str] = Field(default=None, max_length=120)
     # "" clears the avatar; None leaves it untouched.
     avatar_url: Optional[str] = None
     # First-run welcome dismissed on this account; None leaves it untouched.
-    welcome_seen: Optional[bool] = Field(default=None, alias="welcomeSeen")
 
 
 def _profile_row(user) -> dict:
@@ -179,7 +117,6 @@ def _profile_row(user) -> dict:
         "email": user.email,
         "displayName": user.display_name,
         "avatarUrl": user.avatar_url,
-        "welcomeSeen": bool(user.welcome_seen),
     }
 
 
@@ -228,8 +165,6 @@ def update_profile(
                 return json_response(ResponseCode.BAD_REQUEST, "Avatar image is too large")
             user.avatar_url = avatar
 
-    if body.welcome_seen is not None:
-        user.welcome_seen = body.welcome_seen
 
     db.commit()
     return success_response(_profile_row(user))
@@ -264,15 +199,11 @@ def delete_account(
         ChannelHumanMember.user_email == email_lower
     ).delete(synchronize_session=False)
 
-    devices_deleted = db.query(DeviceToken).filter(
-        DeviceToken.user_email == email_lower
-    ).delete(synchronize_session=False)
-
     db.commit()
 
     logger.info(
-        "account: deleted account for %s (collaborators=%s channel_members=%s devices=%s)",
-        email_lower, collaborators_deleted, channel_memberships_deleted, devices_deleted,
+        "account: deleted account for %s (collaborators=%s channel_members=%s)",
+        email_lower, collaborators_deleted, channel_memberships_deleted,
     )
 
     return success_response({
@@ -280,6 +211,5 @@ def delete_account(
         "deleted": {
             "collaborators": collaborators_deleted,
             "channel_memberships": channel_memberships_deleted,
-            "devices": devices_deleted,
         },
     })

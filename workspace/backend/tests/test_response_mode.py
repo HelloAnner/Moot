@@ -154,10 +154,9 @@ def test_direct_agent_messages_keep_normal_behavior(db, multi_agent_workspace, m
     assert _run(_handle_message_posted(event, ctx)).metadata['target_agents'] == ['agent-worker']
 
 
-@pytest.mark.parametrize('prefix', ['task:', 'routines:', 'routine:', 'dm:'])
-def test_job_streams_are_not_conversation_gated(db, multi_agent_workspace, prefix):
+def test_dm_streams_are_not_conversation_gated(db, multi_agent_workspace):
     ch, ws = multi_agent_workspace['channel'], multi_agent_workspace['workspace']
-    ch.name = prefix + 'test'
+    ch.name = 'dm:test'
     ch.response_mode = 'passive'
     assert _run(_conversation_targets(_make_event('human:user', f'channel/{ch.name}', 'continue'), ch, db, ws, ['agent-master'])) is None
 
@@ -177,7 +176,6 @@ def test_response_mode_api_round_trip(client, workspace):
 def test_passive_overrides_master_for_explicit_recipient(db, multi_agent_workspace):
     ch = multi_agent_workspace['channel']
     ch.response_mode = 'passive'
-    ch.orchestration_mode = 'master'
     assert route(db, multi_agent_workspace, '@agent-worker help') == ['agent-worker']
     assert route(db, multi_agent_workspace, '@agent-master @agent-worker help') == ['agent-master', 'agent-worker']
 
@@ -188,70 +186,10 @@ def test_proactive_nonleading_mention_routes_directly(db, multi_agent_workspace)
         router.assert_not_called()
 
 
-@pytest.mark.parametrize('stored_mode', ['dynamic', 'master'])
-@pytest.mark.parametrize('response_mode', ['proactive', 'passive'])
-def test_stale_workflow_cannot_override_selected_conversation_mode(db, multi_agent_workspace, stored_mode, response_mode):
-    from app.models import WorkflowRun
-    from app.services.workflow import run_advance
-    ch, ws = multi_agent_workspace['channel'], multi_agent_workspace['workspace']
-    ch.orchestration_mode = stored_mode
-    ch.response_mode = response_mode
-    ch.workflow_id = 'old-workflow'
-    run = WorkflowRun(workspace_id=str(ws.id), channel_name=ch.name, workflow_id='old-workflow',
-                      snapshot={'steps': [{'id': 'review', 'instruction': 'Approve deployment',
-                                           'assignee': {'kind': 'human'}}]},
-                      current_step='review', status='running')
-    db.add(run)
-    db.flush()
-    with patch('app.mods.workspace_mod._route_with_llm', new_callable=AsyncMock, return_value=[]) as router:
-        assert route(db, multi_agent_workspace, 'Maya can you take this up') == ['__no_response__']
-        if response_mode == 'proactive':
-            router.assert_awaited_once()
-        else:
-            router.assert_not_called()
-    # The independent workflow hook must also be inert, even if a completion
-    # classifier would consider this message sufficient to advance.
-    with patch('app.services.workflow._judge', return_value='done') as judge:
-        assert run_advance(db, str(ws.id), {
-            'target': f'channel/{ch.name}', 'source': 'human:user',
-            'payload': {'content': 'Approved'},
-        }) is False
-        judge.assert_not_called()
-    assert run.status == 'running'
-    assert route(db, multi_agent_workspace, '@agent-worker help') == ['agent-worker']
 
 
-@pytest.mark.parametrize('initial_mode', ['master', 'dynamic', 'workflow'])
-@pytest.mark.parametrize('response_mode', ['proactive', 'passive'])
-def test_selecting_conversation_mode_cancels_stale_runs(client, workspace, db, initial_mode, response_mode):
-    from app.models import WorkflowRun
-    ch = db.query(Channel).filter_by(workspace_id=workspace['id'], name=workspace['channel']['name']).one()
-    ch.orchestration_mode = initial_mode
-    ch.workflow_id = 'old-workflow'
-    for status in ['running', 'paused']:
-        db.add(WorkflowRun(workspace_id=workspace['id'], channel_name=ch.name, workflow_id='old-workflow',
-                           snapshot={'steps': []}, current_step='review', status=status))
-    db.commit()
-    result = client.patch(f"/v1/workspaces/{workspace['id']}/channels/{ch.name}",
-                          headers={'X-Workspace-Token': workspace['token']},
-                          json={'response_mode': response_mode})
-    assert result.status_code == 200, result.text
-    assert result.json()['data']['orchestrationMode'] == 'dynamic'
-    assert result.json()['data']['workflowId'] is None
-    db.expire_all()
-    assert {r.status for r in db.query(WorkflowRun).filter_by(workspace_id=workspace['id'], channel_name=ch.name)} == {'cancelled'}
 
 
-def test_explicit_workflow_selection_still_routes_its_step(db, multi_agent_workspace):
-    from app.models import WorkflowRun
-    ch, ws = multi_agent_workspace['channel'], multi_agent_workspace['workspace']
-    ch.orchestration_mode = 'workflow'
-    ch.workflow_id = 'selected-workflow'
-    db.add(WorkflowRun(workspace_id=str(ws.id), channel_name=ch.name, workflow_id=ch.workflow_id,
-                       snapshot={'steps': [{'id': 'work', 'assignee': {'kind': 'agent', 'agent': 'agent-worker'}}]},
-                       current_step='work', status='running'))
-    db.flush()
-    assert route(db, multi_agent_workspace, 'Perform current step', 'system:workflow') == ['agent-worker']
 
 @pytest.mark.parametrize('mode', ['proactive', 'passive'])
 def test_all_never_invokes_agent_router(db, multi_agent_workspace, mode):

@@ -2,7 +2,7 @@
 import pytest
 from app.config import config
 from app.services.thread_collaboration import save, settings, instruction_blocks
-from tests.test_visibility import people, no_push, _bearer
+from tests.test_visibility import people, _bearer
 from tests.test_agent_request_sharing import private_agent
 
 @pytest.fixture(autouse=True)

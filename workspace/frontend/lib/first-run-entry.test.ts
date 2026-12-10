@@ -10,14 +10,9 @@ const freshWorkspace = {
   viewMode: 'threads',
 };
 
-it('keeps Welcome available with only Yumi, hides it for added agents even offline, and restores it after removal', () => {
-  const yumi = { builtin: true, status: 'online' };
-  const addedAgent = { builtin: false, status: 'online' };
+it('hides Welcome after a device adds an agent, even when it goes offline', () => {
   expect(hasAddedWorkspaceAgent([])).toBe(false);
-  expect(hasAddedWorkspaceAgent([yumi])).toBe(false);
-  expect(hasAddedWorkspaceAgent([yumi, addedAgent])).toBe(true);
-  expect(hasAddedWorkspaceAgent([yumi, { ...addedAgent, status: 'offline' }])).toBe(true);
-  expect(hasAddedWorkspaceAgent([yumi])).toBe(false);
+  expect(hasAddedWorkspaceAgent([{ status: 'offline' }])).toBe(true);
 });
 
 it('opens setup when the only conversation is the built-in Welcome thread', () => {

@@ -128,15 +128,6 @@ describe('AgyRunState', () => {
     assert.equal(run.finalResponse(), 'final answer');
   });
 
-  it('resets narration blocks after a tool step, like the gemini adapter', () => {
-    const { run } = consumeLines([
-      '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Let me check."}}',
-      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"run_command","parameters":{"CommandLine":"date"}}}}',
-      '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"It is Tuesday."}}',
-    ]);
-    // Stream died before its result event → last block only.
-    assert.equal(run.finalResponse(), 'It is Tuesday.');
-  });
 
   it('falls back to a half-flushed delta when the stream dies mid-block', () => {
     const { run } = consumeLines([
@@ -191,12 +182,6 @@ describe('classifyAgyFailure', () => {
     assert.match(message, /Individual quota reached\.\nResets in 12h3m\./);
   });
 
-  it('leaves the Gemini API per-minute throttle out of the quota message', () => {
-    const { kind } = classifyAgyFailure({
-      code: 1, stderr: 'RESOURCE_EXHAUSTED: You exceeded your current quota, please retry in 30s',
-    });
-    assert.notEqual(kind, 'quota');
-  });
 
   it('classifies unknown-model failures', () => {
     const { kind } = classifyAgyFailure({ code: 1, stderr: 'ERROR: unknown model "g9-ultra"' });
@@ -280,16 +265,6 @@ describe('classifyAgyFailure', () => {
     assert.notEqual(kind, 'eligibility');
   });
 
-  it('reads the auth phrasings the Gemini API puts in front of agy', () => {
-    for (const text of [
-      'request failed: UNAUTHENTICATED',
-      'rpc error: code = PERMISSION_DENIED desc = quota project not set',
-      'access token expired, please re-run',
-      'credentials not found',
-    ]) {
-      assert.equal(classifyAgyFailure({ code: 1, stderr: text }).kind, 'auth', text);
-    }
-  });
 
   it('does not read a file permission error as a sign-in problem', () => {
     const { kind } = classifyAgyFailure({

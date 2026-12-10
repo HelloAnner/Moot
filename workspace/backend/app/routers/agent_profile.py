@@ -71,19 +71,16 @@ def member_availability(db: Session, member: WorkspaceMember, now: Optional[date
     heartbeat, then whether it is busy. `busy` still means "will answer, later".
     """
     now = now or datetime.now(timezone.utc)
-    is_cloud = (member.agent_type or "").startswith("cloud:")
 
     status = member.status or "offline"
-    if not is_cloud and status == "online":
+    if status == "online":
         hb = _aware(member.last_heartbeat)
         if hb is None or (now - hb) > AGENT_TIMEOUT:
             status = "offline"
 
     runtime_status = None
     runtime_name = None
-    if is_cloud:
-        runtime_status = "online"
-    elif member.node_id:
+    if member.node_id:
         node = db.execute(select(Node).where(Node.id == member.node_id)).scalar_one_or_none()
         if node is not None:
             hb = _aware(node.last_heartbeat)
@@ -300,16 +297,6 @@ def agent_shared_context(
         or (director is not None and director != owner)
     )
 
-    if channel and ch is not None and ch.service_id:
-        from app.models import AgentService
-        service = db.get(AgentService, ch.service_id)
-        if service and service.agent_name == agent and service.owner_email == member.owner_email:
-            # Reuse the connector's existing shared-context protocol. Service
-            # scope applies for owner requests too, and is selected server-side.
-            apply = True
-            from types import SimpleNamespace
-            member = SimpleNamespace(shared_instructions=service.instructions, allowed_knowledge=service.allowed_knowledge,
-                cost_owner=service.cost_owner, request_approver_email=service.request_approver_email)
     result = {
         "apply": apply,
         "owner_email": owner,

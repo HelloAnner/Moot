@@ -1,5 +1,4 @@
 'use client';
-import { isRoutineSession } from '@/lib/conversation-list';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -33,7 +32,6 @@ import { useLayout } from './layout-context';
 
 /** Other words people search a setting by, in both UI languages. */
 const SETTING_KEYWORDS: Record<string, string[]> = {
-  'model-access': ['API key', 'key', 'model', 'credential', 'provider', '密钥', '模型', '凭据', '服务商'],
   devices: ['device', 'computer', 'node', '设备', '电脑'],
   members: ['invite', 'people', '邀请', '成员'],
 };
@@ -63,19 +61,16 @@ export function SearchMenu({ iconOnly = false }: { iconOnly?: boolean } = {}) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const threads = sessions.filter((s) => !isRoutineSession(s));
+  const threads = sessions;
   const recentAgents = agents.filter(isRecentAgent);
 
   // The rail's views, in its order, plus Manage Agents.
   const pages: { mode: ViewMode; label: string; icon: React.ReactNode }[] = [
-    { mode: 'connect', label: agents.some((a) => !a.builtin) ? t('nav.manageAgents') : t('nav.connectAgent'), icon: <Bot /> },
+    { mode: 'connect', label: (agents.length > 0) ? t('nav.manageAgents') : t('nav.connectAgent'), icon: <Bot /> },
     { mode: 'threads', label: t('views.threads'), icon: <MessageSquare /> },
     { mode: 'issues', label: t('views.issues'), icon: <CircleDot /> },
     { mode: 'files', label: t('views.files'), icon: <FileText /> },
     { mode: 'inbox', label: t('views.inbox'), icon: <Inbox /> },
-    ...(workspace?.settings?.services_enabled === true
-      ? [{ mode: 'agents' as const, label: t('collab.viewAgents'), icon: <Users /> }]
-      : []),
   ];
   const settings = SETTINGS_GROUPS.flatMap((group) => group.sections)
     .filter(({ slug }) => canAccessSettingsSection(me, slug));

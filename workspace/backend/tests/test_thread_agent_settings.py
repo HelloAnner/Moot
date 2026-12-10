@@ -1,7 +1,7 @@
 """Thread settings enforce membership controls beyond the UI."""
 from sqlalchemy import select, update
 from app.models import Channel, WorkspaceMember
-from tests.test_visibility import _bearer, _create_thread, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, _create_thread, people  # noqa: F401
 from tests.test_groups_grants import _patch_thread
 
 
@@ -131,8 +131,7 @@ def test_thread_settings_require_owner_or_joined_admin(client, workspace, people
         headers = _bearer(user, workspace)
         roster = client.get(roster_url, headers=headers).json()['data']
         assert not roster['can_manage'] and not roster['can_add_people'] and not roster['can_add_agents']
-        for update in ({'orchestration_mode': 'dynamic'}, {'response_mode': 'passive'},
-                       {'visibility': 'private'}, {'workflow_id': 'unknown'},
+        for update in ({'response_mode': 'passive'}, {'visibility': 'private'},
                        {'orchestration_instruction': 'do something'}, {'title': 'hijacked'}):
             assert client.patch(url, headers=headers, json=update).status_code == 403
         assert _patch_thread(client, workspace, headers, 'settings-test', visibility='private').status_code == 403
@@ -147,7 +146,6 @@ def test_thread_settings_require_owner_or_joined_admin(client, workspace, people
                        json={'network': workspace['id']}).status_code == 200
     assert client.patch(url, headers=_bearer('adam', workspace), json={'response_mode': 'passive'}).status_code == 200
     assert client.patch(url, headers=_bearer('mia', workspace), json={'response_mode': 'proactive'}).status_code == 200
-    assert client.patch(url, headers=_bearer('mia', workspace), json={'orchestration_mode': 'master'}).status_code == 400
     assert client.patch(url, headers=_bearer('mia', workspace), json={'master_agent': 'agent-alpha'}).status_code == 400
 
 

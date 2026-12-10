@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.models import Node, Workspace, WorkspaceMember, WorkspaceMembership, User
 from app.services.access_model import resolve_principal
 from app.services.legacy_ownership import workspace_owner_email, inherit_unowned_resources
-from tests.test_visibility import people, no_push, _bearer, _tok
+from tests.test_visibility import people, _bearer, _tok
 from tests.test_private_connections import pair
 
 
@@ -12,6 +12,8 @@ from tests.test_private_connections import pair
 def legacy(db, workspace):
     ws = db.get(Workspace, workspace['id'])
     ws.creator_email = None
+    owner = db.scalar(select(User).where(User.email == "test@example.com"))
+    db.delete(db.get(WorkspaceMembership, (ws.id, owner.id)))
     ws.legacy_machine_access = True
     ws.require_login = False
     agent = db.get(WorkspaceMember, (ws.id, 'agent-alpha'))
@@ -61,6 +63,9 @@ def test_owner_inheritance_preserves_explicit_device_owner(db, workspace, people
     assert own.owner_email == 'test@example.com'
     assert private.owner_email == agent.owner_email == 'mia@acme.test'
     ws.creator_email = None
+    previous_owner = db.scalar(select(User).where(User.email == "test@example.com"))
+    db.delete(db.get(WorkspaceMembership, (ws.id, previous_owner.id)))
+    db.flush()
     assert workspace_owner_email(db, ws) is None  # an admin is not an owner
     mia = db.execute(select(User).where(User.email == 'mia@acme.test')).scalar_one()
     db.get(WorkspaceMembership, (ws.id, mia.id)).role = 'owner'
@@ -115,45 +120,8 @@ def test_legacy_principal_does_not_override_human_or_private_owner(db, workspace
     assert principal.is_agent and not principal.machine
 
 
-@pytest.mark.parametrize('credential', [None, 'wrong', 'old-device-credential'])
-def test_claim_requires_workspace_credential(client, workspace, legacy, people, credential):
-    headers = _bearer('mia')
-    if credential:
-        headers['X-Workspace-Token'] = credential
-    response = client.post(f"/v1/workspaces/{workspace['id']}/claim", headers=headers)
-    assert response.status_code == 403, response.text
-
-
-def test_claim_requires_signed_in_person(client, workspace, legacy, people):
-    assert client.post(f"/v1/workspaces/{workspace['id']}/claim", headers=_tok(workspace)).status_code == 401
-    assert client.post(f"/v1/workspaces/{workspace['id']}/claim", headers=_bearer('bad', workspace)).status_code == 401
-
-
-def test_claim_inherits_resources_without_invalidating_old_credentials(client, db, workspace, legacy, people):
-    ws, node = legacy
-    preserved = Node(workspace_id=ws.id, node_key='someone-else', owner_email='adam@acme.test', token='other-device')
-    db.add(preserved); db.commit()
-    route = f'/v1/workspaces/{ws.id}/claim'
-    response = client.post(route, headers=_bearer('mia', workspace))
-    assert response.status_code == 200, response.text
-    db.expire_all()
-    assert ws.creator_email == node.owner_email == 'mia@acme.test'
-    assert db.get(WorkspaceMember, (ws.id, 'agent-alpha')).owner_email == 'mia@acme.test'
-    assert not ws.legacy_machine_access
-    assert preserved.owner_email == 'adam@acme.test'
-    for token in (workspace['token'], 'old-device-credential'):
-        assert client.post('/v1/devices/heartbeat', headers={'X-Workspace-Token': token}, json={'node_id': node.id}).status_code == 200
-        assert client.post('/v1/join', json={'network': ws.id, 'agent_name': 'agent-alpha', 'token': token}).status_code == 200
-    assert client.post(route, headers=_bearer('mia')).status_code == 200
-    assert client.post(route, headers=_bearer('adam', workspace)).status_code == 403
-
-
-def test_open_legacy_workspace_runs_but_cannot_be_claimed_by_url(client, db, workspace, legacy, people):
-    ws, _ = legacy
-    ws.password_hash = None
-    db.commit()
-    assert resolve_principal(db, ws, None, None, 'agent-alpha').machine
-    assert client.post(f'/v1/workspaces/{ws.id}/claim', headers=_bearer('mia')).status_code == 403
+def test_owner_claim_requires_the_local_bootstrap_cli(client, workspace):
+    assert client.post(f"/v1/workspaces/{workspace['id']}/claim", headers=_tok(workspace)).status_code == 404
 
 
 def test_workspace_token_does_not_cross_workspaces(client, db, workspace, legacy):

@@ -38,7 +38,6 @@ const PREVIEW_AGENTS = 5;
 export function NodeSummary({
   node,
   agents,
-  isThisComputer,
   expanded,
   busy,
   agentStatusLabel,
@@ -47,7 +46,6 @@ export function NodeSummary({
 }: {
   node: WorkspaceNode;
   agents: NodeAgent[];
-  isThisComputer: boolean;
   expanded: boolean;
   busy: boolean;
   agentStatusLabel: (status: string) => string;
@@ -77,9 +75,6 @@ export function NodeSummary({
           <div className="flex items-center gap-2">
             <span className="truncate font-medium">{node.name}</span>
             <Badge variant="secondary">{deviceLabel(t, node.deviceType)}</Badge>
-            {isThisComputer && (
-              <Badge variant="outline" data-testid="node-this-computer">{t('nav.thisComputer')}</Badge>
-            )}
           </div>
           <div className="text-xs text-muted-foreground">{t('connect.nodePrivateConnection')}</div>
           {agents.length > 0 ? (

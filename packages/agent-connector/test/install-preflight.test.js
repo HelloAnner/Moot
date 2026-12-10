@@ -107,10 +107,6 @@ test('checkInstallPrereqs: a dependency with no probe never blocks an install', 
   assert.deepStrictEqual(result, { ok: true, missing: [] });
 });
 
-test('checkInstallPrereqs: hermes declares git', () => {
-  const hermes = require('../registry.json').find((e) => e.name === 'hermes');
-  assert.ok(hermes.install.requires.includes('git'), 'hermes must require git');
-});
 
 test('checkInstallPrereqs: requires_on skips a dependency on the platforms it does not list', () => {
   const entry = { install: { requires: ['git'], requires_on: { git: ['windows'] } } };

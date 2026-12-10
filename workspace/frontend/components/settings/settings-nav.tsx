@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {
-  CircleUser, ClipboardCheck, Globe, KeyRound, Lock, MonitorSmartphone, Plug, Settings2,
+  CircleUser, ClipboardCheck, Lock, MonitorSmartphone, Settings2,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
 import { canAccessSettingsSection } from '@/components/settings/admin-context';
@@ -20,7 +20,6 @@ export const SETTINGS_GROUPS: { labelKey: MessageKey; sections: Section[] }[] = 
     sections: [
       { slug: 'profile', labelKey: 'admin.navProfile', icon: CircleUser },
       { slug: 'preferences', labelKey: 'admin.navPreferences', icon: SlidersHorizontal },
-      { slug: 'connected-apps', labelKey: 'admin.navConnectedApps', icon: Plug },
     ],
   },
   {
@@ -32,8 +31,6 @@ export const SETTINGS_GROUPS: { labelKey: MessageKey; sections: Section[] }[] = 
       { slug: 'approvals', labelKey: 'admin.navApprovals', icon: ClipboardCheck },
       { slug: 'private-threads', labelKey: 'adminThreads.navLabel', icon: Lock }, // v1.1 permission model (admin)
       { slug: 'devices', labelKey: 'admin.navDevices', icon: MonitorSmartphone },
-      { slug: 'model-access', labelKey: 'admin.navModelAccess', icon: KeyRound },
-      { slug: 'integrations', labelKey: 'admin.navIntegrations', icon: Globe },
     ],
   },
 ];

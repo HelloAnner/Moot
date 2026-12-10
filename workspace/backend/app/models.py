@@ -69,8 +69,6 @@ class EventRecord(Base):
     __table_args__ = (
         Index("idx_events_network_type", "network_id", "type"),
         # JSON ->> expression is PostgreSQL-only; SQLite (tests) skips this index.
-        Index("idx_events_routine_history", "network_id", payload["routine_id"].astext, timestamp.desc(),
-              postgresql_where=text("source = 'system:routine'")).ddl_if(dialect="postgresql"),
         Index("idx_events_network_target", "network_id", "target"),
         Index("idx_events_network_timestamp", "network_id", "timestamp"),
         Index("idx_events_network_type_target_ts", "network_id", "type", "target", "timestamp"),
@@ -205,25 +203,6 @@ class WorkspaceMember(Base):
     )
 
 
-class AgentService(Base):
-    """A separately shared offering backed by an owner's private agent."""
-    __tablename__ = "agent_services"
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    agent_name = Column(Text, nullable=False)
-    owner_email = Column(Text, nullable=False)
-    name = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    instructions = Column(Text, nullable=False, default="", server_default="")
-    example_requests = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    required_inputs = Column(Text, nullable=True)
-    allowed_knowledge = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    request_approver_email = Column(Text, nullable=True)
-    cost_owner = Column(Text, nullable=False, default="owner", server_default="owner")
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    __table_args__ = (Index("idx_agent_services_workspace", "workspace_id"),)
-
-
 class Channel(Base):
     """A channel = session / thread (named event stream)."""
     __tablename__ = "channels"
@@ -231,7 +210,6 @@ class Channel(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
     workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
     name = Column(Text, nullable=False)              # e.g. "session-{uuid}"
-    service_id = Column(Text, ForeignKey("agent_services.id", ondelete="SET NULL"), nullable=True)
     icon = Column(Text, nullable=True)
     pinned_artifact = Column(JSONB, nullable=True)  # {kind: file|knowledge|browser, id}
     title = Column(Text, nullable=True)
@@ -248,7 +226,6 @@ class Channel(Base):
     #                master; the master delegates via @mention
     #   "workflow" → a structured Workflow template drives the thread step by
     #                step (see workflow_id + the workflow_runs table)
-    orchestration_mode = Column(Text, nullable=False, server_default=text("'dynamic'"))
     # Whether conversation messages may proactively wake agents.
     response_mode = Column(Text, nullable=False, default="proactive", server_default=text("'proactive'"))
     # Legacy free-text collaboration plan — superseded by structured workflows
@@ -256,7 +233,6 @@ class Channel(Base):
     orchestration_instruction = Column(Text, nullable=True)
     # Structured workflow selected for this thread ("workflow" mode). The live
     # run lives in workflow_runs, keyed by this channel's name.
-    workflow_id = Column(Text, nullable=True)
     status = Column(Text, default="active")           # active | archived | deleted
     # A shared browsing label only; routing, privacy, and membership are unchanged.
     is_channel = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
@@ -400,15 +376,13 @@ class User(Base):
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
     email = Column(Text, nullable=False)                 # normalized lowercase
-    firebase_uid = Column(Text, nullable=True)           # Google/Firebase `uid` claim
-    apple_sub = Column(Text, nullable=True)              # Sign in with Apple `sub` claim
+    password_hash = Column(Text, nullable=True)
+    password_set_at = Column(DateTime(timezone=True), nullable=True)
+    session_epoch = Column(Integer, nullable=False, default=0, server_default=text("0"))
     display_name = Column(Text, nullable=True)
     # Profile picture: a user-set photo or the verified provider's default.
     # Uploaded images are downscaled client-side to a small data:image URL.
     avatar_url = Column(Text, nullable=True)
-    # Has this account dismissed the first-run welcome? Per-account (not
-    # per-device) so mobile onboarding shows exactly once across devices.
-    welcome_seen = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
     # Stamped the first time a verified identity token is seen (Google/Apple
     # sign-in, or an email/password account that confirmed its address).
     # Gates API-credit minting/grants — never cleared once set.
@@ -421,56 +395,6 @@ class User(Base):
     __table_args__ = (
         UniqueConstraint("email", name="uq_users_email"),
     )
-
-
-class PublicProfile(Base):
-    __tablename__ = "public_profiles"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    handle = Column(String(28), nullable=False)
-    bio = Column(String(160), nullable=False, default="", server_default="")
-    is_public = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
-    claimed_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-    # Set when the one allowed handle change is used; the change window closes then.
-    handle_changed_at = Column(DateTime(timezone=True), nullable=True)
-
-    __table_args__ = (
-        UniqueConstraint("handle", name="uq_public_profiles_handle"),
-        CheckConstraint("handle = lower(handle)", name="ck_public_profiles_handle_lowercase"),
-    )
-
-
-class ProfileLink(Base):
-    """An account's profile page at a random address (/u/~<public_id>), shown unless hidden.
-
-    Created the first time the page is needed. Once a handle is claimed the
-    random address redirects to /u/<handle>; hidden applies to both.
-    """
-    __tablename__ = "profile_links"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    public_id = Column(String(16), nullable=False)
-    hidden = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
-    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (UniqueConstraint("public_id", name="uq_profile_links_public_id"),)
-
-
-class ProfileHandlePrompt(Base):
-    """An account that answered "Not now" to the choose-a-handle prompt."""
-    __tablename__ = "profile_handle_prompts"
-
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    dismissed_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-
-
-class ProfileHandleHold(Base):
-    """A handle given up by a change, kept from other accounts until held_until."""
-    __tablename__ = "profile_handle_holds"
-
-    handle = Column(String(28), primary_key=True)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    held_until = Column(DateTime(timezone=True), nullable=False)
 
 
 class WorkspaceMembership(Base):
@@ -730,190 +654,21 @@ class FileRecord(Base):
     )
 
 
-class PublicShare(Base):
-    """An "anyone with the link" public link to a snapshot of one artifact.
-
-    Opening /share/artifact/<token> needs no sign-in and no workspace
-    membership. What it serves is a copy taken when the link was made (or last
-    refreshed), never the live artifact, so later edits — an agent rewriting
-    the file — do not reach the public until a person shares again.
-
-    ``resource_kind`` is "file" or "knowledge"; a web project is a file. An
-    artifact has at most one live link: refreshing keeps the token and
-    replaces the snapshot; revoking stamps revoked_at, and sharing again mints
-    a new token, so an old link never comes back to life. ``assets`` holds the
-    images a shared markdown document embeds, copied with it.
-    """
-    __tablename__ = "public_shares"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    resource_kind = Column(Text, nullable=False)
-    resource_id = Column(Text, nullable=False)
-    token = Column(Text, unique=True, nullable=False)
-    created_by = Column(Text, nullable=False)          # "human:<email>"
-    approval_id = Column(Text, nullable=True)          # set when an agent asked and a person approved
-    title = Column(Text, nullable=False)
-    content_type = Column(Text, nullable=True)
-    size = Column(BigInteger, nullable=True)
-    storage_key = Column(Text, nullable=False)         # the snapshot, not the artifact's own object
-    assets = Column(JSONB, nullable=True)
-    entrypoint = Column(Text, nullable=True)          # the page an HTML file or web project opens on
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    snapshot_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
-
-    __table_args__ = (
-        Index("idx_public_shares_resource", "resource_kind", "resource_id"),
-        # At most one live link per artifact, even when two creates race.
-        Index(
-            "uq_public_shares_live", "resource_kind", "resource_id", unique=True,
-            postgresql_where=text("revoked_at IS NULL"),
-            sqlite_where=text("revoked_at IS NULL"),
-        ),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Shared browser
 # ---------------------------------------------------------------------------
-
-class BrowserTab(Base):
-    """A shared browser tab in the workspace."""
-    __tablename__ = "browser_tabs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    url = Column(Text, nullable=False, default="about:blank")
-    title = Column(Text, nullable=True)
-    status = Column(Text, nullable=False, default="active")       # active | closed
-    created_by = Column(Text, nullable=False)                      # "human:user" or "openagents:agent-name"
-    shared_with = Column(JSONB, default=[])                        # list of agent names with access
-    artifact_channels = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))  # threads with a live preview card
-    context_id = Column(Text, ForeignKey("browser_contexts.id", ondelete="SET NULL"), nullable=True)  # persistent context
-    session_id = Column(Text, nullable=True)                       # Browserbase session ID
-    live_url = Column(Text, nullable=True)                         # Browserbase live view URL
-    control_owner = Column(Text, nullable=True)
-    control_token = Column(Text, nullable=True)
-    control_expires_at = Column(DateTime(timezone=True), nullable=True)
-    # --- BF credential reference (never the key itself; see app/browser_creds.py) ---
-    bf_key_source = Column(Text, nullable=True)                    # 'workspace' | 'global' | NULL (local/legacy)
-    bf_key_fingerprint = Column(Text, nullable=True)               # SHA-256 hex of the creating key
-    # --- Remote session release tracking ---
-    session_closed = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))  # BF session confirmed released
-    close_status = Column(Text, nullable=False, default="none", server_default=text("'none'"))  # none|open|closing|closed|close_failed|retry_exhausted
-    close_attempts = Column(Integer, nullable=False, default=0, server_default=text("0"))
-    last_close_attempt_at = Column(DateTime(timezone=True), nullable=True)
-    last_close_error = Column(Text, nullable=True)                 # redacted — never contains key material
-    last_error = Column(Text, nullable=True)                       # last init/navigation error (redacted)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_active_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_browser_tabs_workspace_status", "workspace_id", "status"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Persistent browser contexts (BrowserBase contexts for session persistence)
 # ---------------------------------------------------------------------------
 
-class BrowserContext(Base):
-    """A persistent browser context that preserves cookies/storage across sessions.
-
-    Users mark a tab as persistent by giving it a name (e.g. "LinkedIn Account").
-    A BrowserBase context is created and reused across tab open/close cycles,
-    so the logged-in state survives indefinitely.
-    """
-    __tablename__ = "browser_contexts"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    name = Column(Text, nullable=False)                          # user-provided label, e.g. "LinkedIn Account"
-    bb_context_id = Column(Text, nullable=True)                  # BrowserBase context ID (null in local mode)
-    domain = Column(Text, nullable=True)                         # auto-captured from tab URL, e.g. "linkedin.com"
-    status = Column(Text, nullable=False, default="active")      # active | expired
-    created_by = Column(Text, nullable=False)                    # "human:user" or "openagents:agent-name"
-    shared_with = Column(JSONB, default=[])                      # list of agent names that can use this context
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_used_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "name", name="uq_browser_context_workspace_name"),
-        Index("idx_browser_contexts_workspace_status", "workspace_id", "status"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Browser usage tracking
 # ---------------------------------------------------------------------------
 
-class BrowserUsage(Base):
-    """Tracks browser session duration for billing/monitoring."""
-    __tablename__ = "browser_usage"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    tab_id = Column(Text, nullable=False)
-    session_id = Column(Text, nullable=True)             # Browserbase session ID
-    opened_by = Column(Text, nullable=False)               # source: "human:user" or "openagents:agent-name"
-    started_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
-    ended_at = Column(DateTime(timezone=True), nullable=True)
-    duration_seconds = Column(Integer, nullable=True)     # computed on close
-
-    __table_args__ = (
-        Index("idx_browser_usage_workspace", "workspace_id"),
-        Index("idx_browser_usage_opened_by", "opened_by"),
-        Index("idx_browser_usage_started", "started_at"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Push-notification device registration
 # ---------------------------------------------------------------------------
-
-class DeviceToken(Base):
-    """A mobile device's FCM registration token, scoped to a workspace.
-
-    Created by `POST /v1/devices/register` from the OpenAgents mobile apps.
-    Used by `services/push.py` to fan out notifications through Firebase
-    Cloud Messaging when relevant workspace events fire — iOS and Android
-    alike; `device_type` is descriptive, not a transport selector.
-
-    Tied to a workspace via `workspace_id` — the same auth model as every
-    other table here. We do not link to a specific human user because the
-    workspace token is the only identity the iOS client carries today.
-    """
-
-    __tablename__ = "device_tokens"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    fcm_token = Column(Text, nullable=False)
-    device_type = Column(Text, nullable=False)            # "ios" | future: "android" | "macos"
-    bundle_id = Column(Text, nullable=True)               # e.g. "com.openagents.go"
-    # Google email of the signed-in user on the device that registered.
-    # NULL for older clients without a user identity; populated by builds
-    # that started sending `userEmail` with /v1/devices/register. The push
-    # fan-out filters by this column when a @-mention resolves to a human
-    # collaborator so only that specific human's devices get woken up.
-    user_email = Column(Text, nullable=True)
-    # Notification switches as set on the device's Notifications screen —
-    # {approvals, mentions, agentErrors, taskCompletions, allMessages,
-    # quietHours}, all booleans. Mirrored server-side because a banner the
-    # OS draws while the app is dead can only be stopped by not sending it.
-    # NULL means "registered before this existed" and is treated as all-on.
-    prefs = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    last_seen_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "fcm_token", name="uq_device_token_workspace_fcm"),
-        Index("idx_device_tokens_workspace", "workspace_id"),
-        Index("idx_device_tokens_workspace_user", "workspace_id", "user_email"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Planning: To-dos & Timers
@@ -1025,108 +780,6 @@ class IssueThread(Base):
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
 
-class KanbanTask(Base):
-    """A Kanban board task — workspace-wide, assignable to a single agent.
-
-    Distinct from ``TodoRecord`` (agent-private, in-thread planning
-    checklists). A Kanban task is a GitHub-issue-like work item on a shared
-    board. Assigning it to an agent spins up a dedicated *hidden* thread
-    (a ``task:<id>`` channel) where the agent does the long-running work; a
-    fast-model classifier watches the agent's replies there and moves the
-    card between columns (``in_progress`` → ``need_input`` / ``done``).
-    """
-    __tablename__ = "kanban_tasks"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    issue_id = Column(Text, ForeignKey("issues.id", ondelete="SET NULL"), nullable=True, index=True)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    title = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    # backlog | todo | in_progress | need_input | done
-    status = Column(Text, nullable=False, default="backlog", server_default="backlog")
-    assignee = Column(Text, nullable=True)                 # bare agent name; null = unassigned
-    # A task runs on either a single agent (assignee) OR a workflow template.
-    workflow_id = Column(Text, nullable=True)             # run this task via a Workflow
-    created_by = Column(Text, nullable=False)              # "human:..." or "openagents:..."
-    channel_name = Column(Text, nullable=True)            # the hidden `task:<id>` thread, once assigned
-    priority = Column(Text, nullable=False, default="normal", server_default="normal")  # low | normal | high
-    position = Column(Integer, nullable=False, default=0, server_default="0")  # ordering within a column
-    # Knowledge-base entries attached as context (list of KnowledgeEntry ids).
-    # Referenced in the kickoff as @knowledge:<slug> so agents fetch them.
-    knowledge_ids = Column(JSONB, nullable=True)
-    # Files attached to the task (list of FileRecord ids). Delivered as
-    # attachments on the kickoff message so the agent can open them.
-    file_ids = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_kanban_workspace_status", "workspace_id", "status"),
-        Index("idx_kanban_workspace_channel", "workspace_id", "channel_name"),
-    )
-
-
-class Workflow(Base):
-    """A reusable multi-agent collaboration template.
-
-    A workflow is an ordered list of steps (stored as JSON). Each step has an
-    instruction and an assignee (an agent or a named human), and an optional
-    natural-language **gate** — "go to step X if <condition>" — that the fast
-    model judges, enabling forward skips and backward loops.
-
-    step := {
-      "id": str, "name": str, "instruction": str,
-      "assignee": {"kind": "agent"|"human", "agent"?: str, "human"?: str},
-      "gate"?: {"condition": str, "target": <step id>}   # else falls through
-    }
-
-    Running a task/thread copies this template into a ``WorkflowRun`` snapshot,
-    so later edits never disturb work already in flight.
-    """
-    __tablename__ = "workflows"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    name = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    steps = Column(JSONB, nullable=False)                  # ordered list of step dicts
-    # Loop budget: how many times the run may cycle before it stalls. The engine
-    # also enforces a hard backstop of max_iterations * len(steps) activations.
-    max_iterations = Column(Integer, nullable=False, default=5, server_default="5")
-    created_by = Column(Text, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_workflows_workspace", "workspace_id"),
-    )
-
-
-class WorkflowRun(Base):
-    """Live execution state for a workflow driving one thread (channel).
-
-    Serves both a Kanban task and a group-chat thread — whichever owns the
-    ``channel_name``. Holds the frozen template ``snapshot`` and the cursor
-    (``current_step`` + ``iterations``).
-    """
-    __tablename__ = "workflow_runs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    workflow_id = Column(Text, nullable=True)              # origin template (reference only)
-    channel_name = Column(Text, nullable=False)            # the thread this run drives
-    snapshot = Column(JSONB, nullable=False)               # {name, steps, max_iterations}
-    current_step = Column(Text, nullable=True)             # step id, or null before start / after end
-    iterations = Column(Integer, nullable=False, default=0, server_default="0")
-    status = Column(Text, nullable=False, default="running", server_default="running")  # running | done | stalled | cancelled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_workflow_runs_ws_channel", "workspace_id", "channel_name"),
-    )
-
-
 class TimerRecord(Base):
     """A scheduled timer that posts a message when it fires."""
     __tablename__ = "timers"
@@ -1152,77 +805,9 @@ class TimerRecord(Base):
 # Agent watches (bounded subscriptions to other threads / agents)
 # ---------------------------------------------------------------------------
 
-class AgentWatch(Base):
-    """A bounded subscription: wake ``watcher_agent`` in ``origin_channel``
-    when something happens in another thread or to another agent.
-
-    Set by an agent (the built-in assistant, typically) right after it hands
-    work off elsewhere, so the outcome comes back to the thread where the
-    human asked — without the human having to poll. Fires on the subject's
-    final ``chat`` replies / errors (and on task-column changes when the
-    subject is a Kanban task thread); never on status/thinking chatter. Every
-    watch has an expiry and a fire cap, so nothing is monitored forever.
-    See ``services/watches``.
-    """
-    __tablename__ = "agent_watches"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    watcher_agent = Column(Text, nullable=False)           # bare agent name, e.g. "yumi"
-    origin_channel = Column(Text, nullable=False)          # thread the watcher is woken in
-    subject_kind = Column(Text, nullable=False)            # "thread" | "agent"
-    subject = Column(Text, nullable=False)                 # channel name or bare agent name
-    note = Column(Text, nullable=True)                     # watcher's reminder, echoed on every wake
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    max_fires = Column(Integer, nullable=False, default=10, server_default="10")
-    fires = Column(Integer, nullable=False, default=0, server_default="0")
-    status = Column(Text, nullable=False, default="active", server_default="active")  # active | stopped | expired | exhausted
-    last_fired_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_agent_watches_ws_status", "workspace_id", "status"),
-        Index("idx_agent_watches_status_expiry", "status", "expires_at"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Routines (recurring scheduled tasks)
 # ---------------------------------------------------------------------------
-
-class RoutineRecord(Base):
-    """A recurring scheduled task that fires on a repeating schedule."""
-    __tablename__ = "routines"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    channel_name = Column(Text, nullable=False)
-    # The conversation that owns the routine; execution stays in channel_name.
-    source_channel_name = Column(Text, nullable=True)
-    thread_id = Column(Text, nullable=True)
-    created_by = Column(Text, nullable=False)              # "openagents:agent-name"
-    name = Column(Text, nullable=False)                     # human-readable label
-    message = Column(Text, nullable=False)                  # message posted when routine fires
-    context = Column(Text, nullable=True)                    # comprehensive background for the routine
-    # Daily schedule mode: hour + minute (+ optional days). One of the two
-    # modes must be set when the row is created (enforced in the router).
-    schedule_hour = Column(Integer, nullable=True)          # 0-23 UTC
-    schedule_minute = Column(Integer, nullable=True)        # 0-59
-    schedule_days = Column(JSONB, nullable=True)            # null=every day, or [0..6] (0=Mon)
-    # Interval mode: fire every N minutes. Mutually exclusive with hour/minute.
-    schedule_interval_minutes = Column(Integer, nullable=True)
-    timezone = Column(Text, default="UTC")
-    next_fires_at = Column(DateTime(timezone=True), nullable=False)
-    last_fired_at = Column(DateTime(timezone=True), nullable=True)
-    status = Column(Text, nullable=False, default="active")  # active | paused | cancelled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_routines_source_channel", "workspace_id", "source_channel_name"),
-        Index("idx_routines_workspace_channel", "workspace_id", "channel_name"),
-        Index("idx_routines_next_fires_status", "next_fires_at", "status"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Inbox / Notifications
@@ -1262,142 +847,17 @@ class NotificationRecord(Base):
 # Cloud agent configurations
 # ---------------------------------------------------------------------------
 
-class CloudAgentConfig(Base):
-    """Configuration for a cloud-based agent (API-proxied by the server)."""
-    __tablename__ = "cloud_agent_configs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    agent_name = Column(Text, nullable=False)
-    provider = Column(Text, nullable=False)              # "openai", "google", "xai", "deepseek"
-    model = Column(Text, nullable=False)                  # "gpt-4o", "gemini-2.5-pro", etc.
-    category = Column(Text, nullable=False, default="chat")  # "chat" or "image"
-    api_key = Column(Text, nullable=False)
-    base_url = Column(Text, nullable=True)                # custom OpenAI-compatible endpoint
-    system_prompt = Column(Text, nullable=True)
-    max_tokens = Column(Integer, nullable=True)
-    status = Column(Text, nullable=False, default="active")  # active | disabled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "agent_name", name="uq_cloud_agent_workspace_name"),
-        Index("idx_cloud_agent_workspace", "workspace_id"),
-    )
-
-
-class HostedAgent(Base):
-    """An agent whose runtime an external provider (Acenta) hosts for this workspace.
-
-    Unlike CloudAgentConfig, the server never calls a model for it: the hosted
-    runtime joins as a normal agent over a dedicated connection (``node_id``),
-    so presence comes from real heartbeats. Deleting that connection revokes
-    the runtime's credential.
-    """
-    __tablename__ = "hosted_agents"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    provider = Column(Text, nullable=False, default="acenta")
-    # Assigned by the provider; NULL until the launch call returns.
-    agent_name = Column(Text, nullable=True)
-    display_name = Column(Text, nullable=False)
-    external_id = Column(Text, nullable=True)
-    node_id = Column(UUID(as_uuid=False), ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True)
-    owner_email = Column(Text, nullable=False)
-    # launching | setup (owner must finish sign-in/payment on Acenta) | active | terminating,
-    # or linked | unlinking for an existing agent added from the owner's Acenta account
-    status = Column(Text, nullable=False, default="launching")
-    # Acenta launch page while status is "setup"; it requires the owner's sign-in.
-    setup_url = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("workspace_id", "agent_name", name="uq_hosted_agent_workspace_name"),
-        Index("idx_hosted_agent_workspace", "workspace_id"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Chat-platform integrations (Slack / Telegram bridges)
 # ---------------------------------------------------------------------------
-
-class IntegrationBinding(Base):
-    """A connection between this workspace and an external chat platform bot.
-
-    One binding = one bot (a Telegram bot from BotFather, or a Slack app's bot
-    user). Each external conversation the bot participates in is bridged to a
-    dedicated workspace channel named ``ext-<platform>-<binding8>-<chat id>``
-    (deterministic — no per-conversation mapping table). Inbound platform
-    messages flow through the normal event pipeline as ``human:`` sources, so
-    routing/leader/mention logic applies unchanged; outbound agent ``chat``
-    replies are relayed back by ``services/integrations.relay_for_event``.
-    """
-    __tablename__ = "integration_bindings"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    platform = Column(Text, nullable=False)               # "telegram" | "slack"
-    name = Column(Text, nullable=True)                    # display label, e.g. bot username
-    bot_token = Column(Text, nullable=False)              # Telegram bot token / Slack xoxb- token
-    signing_secret = Column(Text, nullable=True)          # Slack request-signing secret (custom apps only)
-    webhook_secret = Column(Text, nullable=True)          # Telegram X-Telegram-Bot-Api-Secret-Token
-    # Slack team id. The official OpenAgents Slack app delivers every team's
-    # events to ONE shared endpoint — this column is how an event finds its
-    # binding (indexed; also set for custom Slack apps, unused by Telegram).
-    external_team_id = Column(Text, nullable=True)
-    # Route every bridged message to this agent (becomes master_agent of the
-    # auto-created channels). Null = let the router/leader logic decide.
-    default_agent = Column(Text, nullable=True)
-    config = Column(JSONB, default=dict)                  # {botUsername, teamName, botUserId, ...}
-    status = Column(Text, nullable=False, default="active")  # active | disabled
-    last_error = Column(Text, nullable=True)              # last relay/webhook failure (redacted)
-    last_event_at = Column(DateTime(timezone=True), nullable=True)
-    created_by = Column(Text, nullable=True)              # email of the admin who connected it
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_integration_bindings_workspace", "workspace_id"),
-        Index("idx_integration_bindings_team", "external_team_id"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Shared conversation snapshots
 # ---------------------------------------------------------------------------
 
-class ShareSnapshot(Base):
-    """A public snapshot of a conversation thread."""
-    __tablename__ = "share_snapshots"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    channel_name = Column(Text, nullable=False)
-    title = Column(Text, nullable=True)
-    created_by = Column(Text, nullable=False)
-    snapshot_data = Column(JSONB, nullable=False)
-    share_token = Column(Text, unique=True, nullable=False)
-    message_count = Column(Integer, nullable=False, default=0)
-    status = Column(Text, nullable=False, default="active")
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_share_snapshots_workspace", "workspace_id"),
-        Index("idx_share_snapshots_token", "share_token"),
-    )
-
-
 # ---------------------------------------------------------------------------
-# Skill authoring + public registry (MVP)
-# ---------------------------------------------------------------------------
-
 class WorkspaceSkill(Base):
-    """A workspace-private, editable skill identity.
-
-    Public registry records are immutable distribution snapshots and live in
-    separate tables below.  Keeping authoring separate lets self-hosted
-    workspaces retain private skills without pretending they have an official
-    registry user identity.
-    """
+    """A workspace-private, editable skill identity."""
     __tablename__ = "workspace_skills"
 
     id = Column(Text, primary_key=True, default=_uuid)
@@ -1409,8 +869,6 @@ class WorkspaceSkill(Base):
     tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
     created_by = Column(Text, nullable=False)
     latest_version_id = Column(Text, nullable=True)
-    registry_skill_id = Column(Text, nullable=True)
-    forked_from_version_id = Column(Text, nullable=True)
     status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
     updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
@@ -1441,126 +899,6 @@ class WorkspaceSkillVersion(Base):
         UniqueConstraint("workspace_skill_id", "version_seq", name="uq_workspace_skill_version_seq"),
         UniqueConstraint("workspace_skill_id", "version", name="uq_workspace_skill_version"),
         Index("idx_workspace_skill_versions_skill", "workspace_skill_id", "version_seq"),
-    )
-
-
-class SkillNamespace(Base):
-    """Publisher namespace for users, first-party, or external upstreams."""
-    __tablename__ = "skill_namespaces"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    slug = Column(Text, nullable=False, unique=True)
-    type = Column(Text, nullable=False)  # user | official | external
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    display_name = Column(Text, nullable=False)
-    source_url = Column(Text, nullable=True)
-    verified_at = Column(DateTime(timezone=True), nullable=True)
-    status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class SkillArtifact(Base):
-    """Content-addressed immutable package stored outside workspace files."""
-    __tablename__ = "skill_artifacts"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    sha256 = Column(Text, nullable=False, unique=True)
-    storage_key = Column(Text, nullable=False)
-    filename = Column(Text, nullable=False)
-    package_type = Column(Text, nullable=False)
-    size = Column(Integer, nullable=False)
-    manifest = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    scan_status = Column(Text, nullable=False, default="passed", server_default=text("'passed'"))
-    retention_state = Column(Text, nullable=False, default="published", server_default=text("'published'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class RegistrySkill(Base):
-    """A globally searchable public skill identity."""
-    __tablename__ = "registry_skills"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    namespace_id = Column(Text, ForeignKey("skill_namespaces.id", ondelete="RESTRICT"), nullable=False)
-    slug = Column(Text, nullable=False)
-    name = Column(Text, nullable=False)
-    summary = Column(Text, nullable=False, default="", server_default=text("''"))
-    category = Column(Text, nullable=False, default="other", server_default=text("'other'"))
-    tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    visibility = Column(Text, nullable=False, default="public", server_default=text("'public'"))
-    status = Column(Text, nullable=False, default="active", server_default=text("'active'"))
-    latest_published_version_id = Column(Text, nullable=True)
-    forked_from_version_id = Column(Text, nullable=True)
-    install_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("namespace_id", "slug", name="uq_registry_skills_namespace_slug"),
-        Index("idx_registry_skills_visibility_status", "visibility", "status"),
-        Index("idx_registry_skills_category", "category"),
-    )
-
-
-class RegistrySkillVersion(Base):
-    """An immutable published registry version or pinned upstream pointer."""
-    __tablename__ = "registry_skill_versions"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    skill_id = Column(Text, ForeignKey("registry_skills.id", ondelete="CASCADE"), nullable=False)
-    version = Column(Text, nullable=False)
-    version_seq = Column(Integer, nullable=False)
-    status = Column(Text, nullable=False, default="published", server_default=text("'published'"))
-    artifact_id = Column(Text, ForeignKey("skill_artifacts.id", ondelete="RESTRICT"), nullable=True)
-    source_mode = Column(Text, nullable=False, default="mirrored", server_default=text("'mirrored'"))
-    source_repo = Column(Text, nullable=True)
-    source_path = Column(Text, nullable=True)
-    source_commit = Column(Text, nullable=True)
-    content_sha256 = Column(Text, nullable=True)
-    package_type = Column(Text, nullable=False, default="md", server_default=text("'md'"))
-    frontmatter = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    changelog = Column(Text, nullable=False, default="", server_default=text("''"))
-    license_spdx = Column(Text, nullable=False)
-    attribution_snapshot = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    capabilities = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    scan_result = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
-    published_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    published_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        UniqueConstraint("skill_id", "version", name="uq_registry_skill_version"),
-        UniqueConstraint("skill_id", "version_seq", name="uq_registry_skill_version_seq"),
-        Index("idx_registry_skill_versions_skill", "skill_id", "version_seq"),
-    )
-
-
-class SkillActivityEvent(Base):
-    """Append-only signal stream behind the rolling leaderboards.
-
-    ``AgentSkillInstallation`` is current state — a row disappears on uninstall,
-    so it can never answer "how much traction did this skill get last week".
-    This table never updates or deletes: each accepted install/fork is one row,
-    and ranking windows are plain time-range aggregations over it.
-
-    Abuse control happens at write time. A repeat install from the same
-    (skill, workspace, agent) inside ``RANKING_DEDUP_DAYS`` is not recorded, so
-    an install/uninstall loop cannot inflate a score, and events published by
-    the skill's own author are flagged and excluded from ranking.
-    """
-    __tablename__ = "skill_activity_events"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    skill_id = Column(Text, ForeignKey("registry_skills.id", ondelete="CASCADE"), nullable=False)
-    event_type = Column(Text, nullable=False)  # install | fork
-    workspace_id = Column(UUID(as_uuid=False), nullable=True)
-    agent_name = Column(Text, nullable=True)
-    version_id = Column(Text, nullable=True)
-    self_authored = Column(Boolean, nullable=False, default=False, server_default=text("false"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_skill_activity_rank", "skill_id", "event_type", "created_at"),
-        Index("idx_skill_activity_dedup", "skill_id", "event_type", "workspace_id", "agent_name", "created_at"),
     )
 
 
@@ -1595,49 +933,6 @@ class Agent(Base):
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
 
-class ModelAccess(Base):
-    """A saved inference credential ("model access") for a workspace.
-
-    One entry = provider + API key (+ optional custom base URL). Managed on the
-    Model access settings page and reused across agent configs: forms reference
-    the entry by id, the backend resolves the real key server-side (node-command
-    enqueue, probes), so the raw key never has to round-trip via the browser
-    after creation.
-    """
-    __tablename__ = "model_access"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    label = Column(Text, nullable=False)               # display name, defaults to provider label
-    provider = Column(Text, nullable=False)            # PROVIDERS name, or "custom"
-    base_url = Column(Text, nullable=True)             # custom/relay endpoint override
-    api_key = Column(Text, nullable=False)             # stored server-side; only masked form is listed
-    created_by = Column(Text, nullable=True)           # email or identity of the creator
-    status = Column(Text, default="active")            # active | disabled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class Feedback(Base):
-    """In-app user feedback — bug reports and feature requests.
-
-    Stored first (queryable, can't get lost), then best-effort forwarded by
-    email (FEEDBACK_EMAIL_TO). workspace_id is advisory context, not an access
-    grant, so it carries no FK; user_email is denormalized so feedback stays
-    readable if the account is later deleted.
-    """
-    __tablename__ = "feedback"
-
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    user_email = Column(Text, nullable=True)
-    workspace_id = Column(Text, nullable=True)
-    kind = Column(Text, nullable=False)                 # bug | feature | other
-    message = Column(Text, nullable=False)
-    context = Column(JSONB, nullable=True)              # {url, userAgent, locale, ...}
-    status = Column(Text, nullable=False, default="new", server_default=text("'new'"))  # new | triaged | closed
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
 # ---------------------------------------------------------------------------
 # Approvals — the human-in-the-loop gate (Humans + Agents, pillar 3)
 # ---------------------------------------------------------------------------
@@ -1647,8 +942,7 @@ class ApprovalRequest(Base):
 
     The request is posted into the thread as a `workspace.message.posted`
     event with ``message_type="approval"`` (so it reads inline, where the work
-    is), filed in the inbox, and — if the thread is a Kanban task thread — the
-    card is parked in Need Input. Policy (see ``ApprovalPolicy``) decides at
+    is) and filed in the inbox. Policy (see ``ApprovalPolicy``) decides at
     creation time whether the request auto-resolves (``allow`` / ``block``) or
     pauses for a person, and which role that person must hold.
 
@@ -1916,71 +1210,3 @@ class ReadMarker(Base):
     session_id = Column(Text, primary_key=True)
     read_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
-
-
-class ProjectPreviewTicket(Base):
-    """Short-lived, project-scoped access; never embeds a workspace credential."""
-    __tablename__ = 'project_preview_tickets'
-    id = Column(Text, primary_key=True)
-    file_id = Column(Text, ForeignKey('files.id', ondelete='CASCADE'), nullable=False)
-    storage_key = Column(Text, nullable=False)
-    principal = Column(JSONB, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
-
-
-class PersonalAccessToken(Base):
-    """A credential that lets another app act for one person on the agent hub.
-
-    `kind="api_key"` rows are keys a person creates and pastes into an app
-    (for example a personal assistant's instructions). `kind="oauth"` rows are
-    issued to an OAuth client (ChatGPT, Claude) at the end of the consent flow
-    and carry a refresh token. Either way only hashes are stored, and the
-    credential is accepted solely by the hub API and the MCP endpoint — never
-    by the rest of the workspace API.
-    """
-    __tablename__ = "personal_access_tokens"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    kind = Column(Text, nullable=False, default="api_key", server_default="api_key")
-    name = Column(Text, nullable=False)
-    client_id = Column(Text, nullable=True)
-    token_hash = Column(Text, nullable=False, unique=True)
-    token_prefix = Column(Text, nullable=False)
-    refresh_hash = Column(Text, nullable=True, unique=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    refresh_expires_at = Column(DateTime(timezone=True), nullable=True)
-    last_used_at = Column(DateTime(timezone=True), nullable=True)
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_personal_access_tokens_user", "user_id"),
-    )
-
-
-class OAuthClient(Base):
-    """A client registered through OAuth dynamic client registration (RFC 7591).
-
-    Public clients only: they prove possession with PKCE, so no secret is kept.
-    """
-    __tablename__ = "oauth_clients"
-
-    client_id = Column(Text, primary_key=True)
-    client_name = Column(Text, nullable=False)
-    redirect_uris = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-
-class OAuthAuthorizationCode(Base):
-    """A single-use authorization code from the consent page (10-minute life)."""
-    __tablename__ = "oauth_authorization_codes"
-
-    code_hash = Column(Text, primary_key=True)
-    client_id = Column(Text, ForeignKey("oauth_clients.client_id", ondelete="CASCADE"), nullable=False)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    redirect_uri = Column(Text, nullable=False)
-    code_challenge = Column(Text, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    used_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))

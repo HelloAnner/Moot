@@ -353,7 +353,7 @@ describe('Filesystem fallback vs the PATH filter', () => {
     const h = fs.mkdtempSync(path.join(box, 'home-'));
     const dir = path.join(h, '.opencode', 'bin');
     fs.mkdirSync(dir, { recursive: true });
-    const bin = path.join(dir, IS_WINDOWS ? 'opencode.cmd' : 'opencode');
+    const bin = path.join(dir, IS_WINDOWS ? 'moot-test-opencode.cmd' : 'moot-test-opencode');
     fs.writeFileSync(bin, IS_WINDOWS ? '@echo 1.0.0' : '#!/bin/sh\necho 1.0.0\n', 'utf-8');
     if (!IS_WINDOWS) fs.chmodSync(bin, 0o755);
     return { home: h, dir, bin };
@@ -363,11 +363,11 @@ describe('Filesystem fallback vs the PATH filter', () => {
     const { home: h, dir, bin } = homeWithOpencode();
     // The dir IS on PATH — the state a user who ran the installer and restarted
     // is in, and the one getExtraBinDirs() filters away.
-    const found = inChild("p.resolveBinaryInKnownDirs(['opencode'], 'opencode')", {
+    const found = inChild("p.resolveBinaryInKnownDirs(['moot-test-opencode'], 'opencode')", {
       home: h,
       pathValue: [dir, IS_WINDOWS ? process.env.PATH : '/usr/bin:/bin'].join(IS_WINDOWS ? ';' : ':'),
     });
-    assert.equal(found, bin, 'a resolvable CLI must not become invisible for being on PATH');
+    assert.equal(fs.realpathSync(found), fs.realpathSync(bin), 'a resolvable CLI must not become invisible for being on PATH');
   });
 
   it('getKnownBinDirs keeps what getExtraBinDirs drops', () => {

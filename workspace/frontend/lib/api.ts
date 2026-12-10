@@ -1,50 +1,26 @@
 import { normalizePolicyRequirements } from './approvals';
-import { getApiBaseUrl, getProjectPreviewUrl } from '@/lib/api-base';
-import type { ProjectPreview, ProjectUpload } from './web-projects';
-import type { LivePreview, LivePreviewStatus } from './live-previews';
+import { getApiBaseUrl } from '@/lib/api-base';
 import type { ArtifactReference, ThreadArtifactSetting } from './thread-artifacts';
 import type {
   AgentCatalogDetail,
-  PublicShareKind,
-  PublicShareState,
   AgentCatalogEntry,
   ApiResponse,
-  BrowserPersistentContext,
-  BrowserTab,
-  BrowserTabLimits,
-  CloudAgentConfig,
-  CloudAgentProvider,
-  HostedAgent,
-  HostedAgentProvider,
-  AcentaAccount,
-  AcentaUsage,
   DMConversation,
   EventPollResponse,
-  KanbanTask,
   WorkspaceIssue,
   IssueBoard,
   IssueDetail,
   IssueComment,
   IssueStatus,
-  TaskRunInfo,
-  Workflow,
-  WorkflowStep,
   KnowledgeEntry,
   ArtifactVisibility,
   MessagePollResponse,
-  ModelAccessEntry,
-  ModelProbeResult,
   NetworkDiscovery,
   NetworkProfile,
   NodeCommand,
   NotificationItem,
   ONMEvent,
-  IntegrationBinding,
   PairingCode,
-  RoutineDraft,
-  RoutineItem,
-  RoutineRun,
-  ShareSummary,
   TimerItem,
   TodoItem,
   TeamInvite,
@@ -55,8 +31,6 @@ import type {
   WorkspaceCollaborator,
   WorkspaceCustomSkill,
   WorkspaceSkillVersion,
-  RegistryLeaderboardEntry,
-  RegistrySkill,
   WorkspaceFile,
   WorkspaceFileStorage,
   WorkspaceMe,
@@ -114,10 +88,7 @@ function mapCustomSkill(raw: Record<string, unknown>): WorkspaceCustomSkill {
     workspaceSkillId: (raw.workspace_skill_id || raw.workspaceSkillId) as string | undefined,
     version: raw.version as string | undefined,
     versionId: (raw.version_id || raw.versionId) as string | undefined,
-    registrySkillId: (raw.registry_skill_id || raw.registrySkillId) as string | undefined,
-    forkedFromVersionId: (raw.forked_from_version_id || raw.forkedFromVersionId) as string | undefined,
     unavailable: Boolean(raw.unavailable),
-    publicVisibility: (raw.public_visibility || raw.publicVisibility) as 'public' | 'unlisted' | undefined,
   };
 }
 
@@ -217,28 +188,6 @@ export class ApiError extends Error {
     try { msg = (JSON.parse(body) as { message?: string })?.message || ''; } catch { /* not JSON */ }
     this.serverMessage = msg;
   }
-}
-
-function toRoutineItem(raw: Record<string, unknown>): RoutineItem {
-  return {
-    id: raw.id as string,
-    name: raw.name as string,
-    message: raw.message as string,
-    context: (raw.context || null) as string | null,
-    sourceChannelName: (raw.source_channel_name || null) as string | null,
-    latestRun: (raw.latest_run || null) as RoutineRun | null,
-    scheduleHour: (raw.schedule_hour || 0) as number,
-    scheduleMinute: (raw.schedule_minute || 0) as number,
-    scheduleDays: (raw.schedule_days || null) as number[] | null,
-    scheduleIntervalMinutes: (raw.schedule_interval_minutes || null) as number | null,
-    timezone: (raw.timezone || 'UTC') as string,
-    nextFiresAt: (raw.next_fires_at || '') as string,
-    lastFiredAt: (raw.last_fired_at || null) as string | null,
-    status: (raw.status || 'active') as RoutineItem['status'],
-    createdBy: (raw.created_by || '') as string,
-    channelName: (raw.channel_name || '') as string,
-    createdAt: (raw.created_at || null) as string | null,
-  };
 }
 
 class WorkspaceApi {
@@ -395,7 +344,7 @@ class WorkspaceApi {
     return this.request<Workspace>(`/v1/workspaces/${this.workspaceId}`, { signal: AbortSignal.timeout(15_000) });
   }
 
-  async updateWorkspace(updates: { name?: string; settings?: Record<string, unknown>; browserfabric_api_key?: string; require_login?: boolean }): Promise<Workspace> {
+  async updateWorkspace(updates: { name?: string; settings?: Record<string, unknown>; require_login?: boolean }): Promise<Workspace> {
     return this.request<Workspace>(`/v1/workspaces/${this.workspaceId}`, {
       method: 'PATCH',
       body: JSON.stringify(updates),
@@ -513,82 +462,6 @@ class WorkspaceApi {
     return this.request(`/v1/nodes/${nodeId}`, { method: 'DELETE' });
   }
 
-  // ---------------------------------------------------------------------------
-  // Chat-platform integrations (Slack / Telegram bridges) — owner/admin only
-  // ---------------------------------------------------------------------------
-
-  async listIntegrations(): Promise<{
-    integrations: IntegrationBinding[];
-    /** True when this deployment has the official OpenAgents Slack app,
-     * enabling one-click "Add to Slack" instead of bring-your-own-app. */
-    slackAppConfigured: boolean;
-  }> {
-    return this.request(`/v1/workspaces/${this.requireWorkspace()}/integrations`);
-  }
-
-  /** Authorize URL for the official Slack app's Add-to-Slack flow. */
-  async getSlackInstallUrl(): Promise<string> {
-    const data = await this.request<{ url: string }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations/slack/install-url`,
-    );
-    return data.url;
-  }
-
-  async createIntegration(params: {
-    platform: 'telegram' | 'slack' | 'lark';
-    /** Telegram bot token / Slack xoxb token / Lark App Secret. */
-    botToken: string;
-    signingSecret?: string;
-    defaultAgent?: string;
-    name?: string;
-    /** Lark/Feishu custom-app fields. */
-    appId?: string;
-    verificationToken?: string;
-    encryptKey?: string;
-  }): Promise<IntegrationBinding> {
-    const data = await this.request<{ integration: IntegrationBinding }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          platform: params.platform,
-          bot_token: params.botToken,
-          signing_secret: params.signingSecret,
-          default_agent: params.defaultAgent,
-          name: params.name,
-          app_id: params.appId,
-          verification_token: params.verificationToken,
-          encrypt_key: params.encryptKey,
-        }),
-      },
-    );
-    return data.integration;
-  }
-
-  async updateIntegration(
-    bindingId: string,
-    updates: { defaultAgent?: string; name?: string; status?: 'active' | 'disabled' },
-  ): Promise<IntegrationBinding> {
-    const data = await this.request<{ integration: IntegrationBinding }>(
-      `/v1/workspaces/${this.requireWorkspace()}/integrations/${bindingId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          default_agent: updates.defaultAgent,
-          name: updates.name,
-          status: updates.status,
-        }),
-      },
-    );
-    return data.integration;
-  }
-
-  async deleteIntegration(bindingId: string): Promise<{ id: string; removed: boolean }> {
-    return this.request(`/v1/workspaces/${this.requireWorkspace()}/integrations/${bindingId}`, {
-      method: 'DELETE',
-    });
-  }
-
   async updateMember(agentName: string, updates: { description?: string; role?: string; enabled_skills?: Record<string, boolean>; display_name?: string; model?: string }): Promise<unknown> {
     return this.request(`/v1/workspaces/${this.workspaceId}/members/${agentName}`, {
       method: 'PATCH',
@@ -680,18 +553,6 @@ class WorkspaceApi {
     });
   }
 
-  /** Rolling install+fork ranking. Public, like the rest of registry reads. */
-  async getRegistryLeaderboard(
-    board: 'community' | 'official',
-    window: 7 | 30,
-  ): Promise<RegistryLeaderboardEntry[]> {
-    const params = new URLSearchParams({ board, window: String(window), limit: '10' });
-    const raw = await this.request<{ entries: RegistryLeaderboardEntry[] }>(
-      `/v1/registry/leaderboard?${params}`,
-    );
-    return raw.entries || [];
-  }
-
   /** A private skill's version timeline, newest first. */
   async getCustomSkillVersions(workspaceSkillId: string): Promise<WorkspaceSkillVersion[]> {
     const raw = await this.request<{ versions: Record<string, unknown>[] }>(
@@ -730,78 +591,14 @@ class WorkspaceApi {
     };
   }
 
-  /** Take a published skill off the registry, or list it again. */
-  async setRegistrySkillVisibility(skillId: string, visibility: 'public' | 'unlisted'): Promise<unknown> {
-    return this.request(`/v1/registry/skills/${skillId}/visibility`, {
-      method: 'POST',
-      body: JSON.stringify({ visibility }),
-    });
-  }
-
-  /** Withdraw one published version; it stays visible in the public history. */
-  async yankRegistryVersion(skillId: string, versionId: string): Promise<unknown> {
-    return this.request(`/v1/registry/skills/${skillId}/versions/${versionId}/yank`, { method: 'POST' });
-  }
-
-  /** Search public skills. The endpoint is intentionally usable without login. */
-  async getRegistrySkills(query = '', category?: string): Promise<RegistrySkill[]> {
-    const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
-    if (category && category !== 'all' && category !== 'custom') params.set('category', category);
-    params.set('limit', '100');
-    const raw = await this.request<{ skills: RegistrySkill[] }>(`/v1/registry/skills?${params}`);
-    return raw.skills || [];
-  }
-
-  async getRegistrySkill(namespace: string, slug: string): Promise<RegistrySkill> {
-    return this.request<RegistrySkill>(
-      `/v1/registry/skills/${encodeURIComponent(namespace)}/${encodeURIComponent(slug)}`,
-    );
-  }
-
-  async publishWorkspaceSkill(
-    workspaceSkillId: string,
-    options: { license: string; version?: string; changelog?: string },
-  ): Promise<RegistrySkill> {
-    return this.request<RegistrySkill>(
-      `/v1/workspaces/${this.requireWorkspace()}/skills/${workspaceSkillId}/publish`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          license_spdx: options.license,
-          version: options.version,
-          changelog: options.changelog || 'Initial public release',
-        }),
-      },
-    );
-  }
-
-  async forkRegistrySkill(skillId: string, versionId?: string): Promise<WorkspaceCustomSkill> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/registry/skills/${skillId}/fork`, {
-      method: 'POST',
-      body: JSON.stringify({ workspace_id: this.requireWorkspace(), version_id: versionId }),
-    });
-    // The fork response is intentionally compact. Refreshing getCustomSkills()
-    // supplies the full file and version metadata to the UI.
-    return mapCustomSkill({
-      ...raw,
-      id: raw.slug,
-      workspace_skill_id: raw.id,
-      package_type: 'md',
-      source_type: 'workspace_file',
-    });
-  }
-
-  async updateChannel(channelName: string, updates: { title?: string; status?: string; starred?: boolean; pinned?: boolean; isChannel?: boolean; masterAgent?: string; responseMode?: 'proactive' | 'passive'; orchestrationMode?: string; orchestrationInstruction?: string | null; workflowId?: string | null }): Promise<unknown> {
+  async updateChannel(channelName: string, updates: { title?: string; status?: string; starred?: boolean; pinned?: boolean; isChannel?: boolean; masterAgent?: string; responseMode?: 'proactive' | 'passive'; orchestrationInstruction?: string | null }): Promise<unknown> {
     // Map camelCase fields → snake_case for the backend.
-    const { masterAgent, responseMode, orchestrationMode, orchestrationInstruction, workflowId, isChannel, ...rest } = updates;
+    const { masterAgent, responseMode, orchestrationInstruction, isChannel, ...rest } = updates;
     const body: Record<string, unknown> = { ...rest };
     if (isChannel !== undefined) body.is_channel = isChannel;
     if (masterAgent !== undefined) body.master_agent = masterAgent;
-    if (orchestrationMode !== undefined) body.orchestration_mode = orchestrationMode;
     if (responseMode !== undefined) body.response_mode = responseMode;
     if (orchestrationInstruction !== undefined) body.orchestration_instruction = orchestrationInstruction;
-    if (workflowId !== undefined) body.workflow_id = workflowId ?? '';
     return this.request(`/v1/workspaces/${this.workspaceId}/channels/${channelName}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -877,9 +674,7 @@ class WorkspaceApi {
       starred: false,
       participants: opts.participants || [],
       master: opts.master || null,
-      orchestrationMode: 'dynamic',
       orchestrationInstruction: null,
-      workflowId: null,
       createdAt: new Date(event.timestamp).toISOString(),
       lastEventAt: null,
       visibility: (event.metadata?.visibility as ChannelVisibility) || opts.visibility || 'workspace',
@@ -923,7 +718,6 @@ class WorkspaceApi {
     /** Emails of people @mentioned — the backend notifies each of them. */
     mentionedHumans?: string[],
     replyTo?: string,
-    /** Extra event metadata, e.g. `yumi_setup` for a setup choice tapped in a Yumi message. */
     metadata?: Record<string, unknown>,
   ): Promise<ONMEvent> {
     return this.sendEvent({
@@ -1385,218 +1179,6 @@ class WorkspaceApi {
   }
 
   // ---------------------------------------------------------------------------
-  // Browser
-  // ---------------------------------------------------------------------------
-
-  /** Map raw backend tab object to BrowserTab. */
-  private mapTab(t: Record<string, unknown>): BrowserTab {
-    return {
-      id: t.id as string,
-      url: t.url as string,
-      title: (t.title as string) || null,
-      status: t.status as string,
-      createdBy: (t.created_by as string) || 'unknown',
-      sharedWith: (t.shared_with as string[]) || [],
-      artifactChannels: (t.artifact_channels as string[]) || [],
-      liveUrl: (t.live_url as string) || null,
-      sessionId: (t.session_id as string) || null,
-      contextId: (t.context_id as string) || null,
-      contextName: (t.context_name as string) || null,
-      kind: t.context_id ? 'permanent' : 'temporary',
-      activity: (t.activity as BrowserTab['activity']) || null,
-      createdAt: (t.created_at as string) || null,
-      lastActiveAt: (t.last_active_at as string) || null,
-      asleep: Boolean(t.asleep),
-      connectionStatus: t.connection_status as BrowserTab['connectionStatus'],
-    };
-  }
-
-  private mapTabLimits(l: Record<string, unknown> | undefined): BrowserTabLimits | null {
-    if (!l) return null;
-    const pair = (v: unknown) => {
-      const o = (v || {}) as { used?: number; max?: number };
-      return { used: o.used ?? 0, max: o.max ?? 0 };
-    };
-    const permanent = pair(l.permanent);
-    const temporary = pair(l.temporary);
-    const idleMinutes = (l.idle_minutes as number) || (l.temporary_idle_minutes as number) || 15;
-    const concurrent = l.concurrent
-      ? pair(l.concurrent)
-      : { used: permanent.used + temporary.used, max: Math.max(permanent.max, temporary.max) };
-    return { concurrent, idleMinutes, permanent, temporary, temporaryIdleMinutes: idleMinutes };
-  }
-
-  /** Map raw backend context object to BrowserPersistentContext. */
-  private mapContext(c: Record<string, unknown>): BrowserPersistentContext {
-    return {
-      id: c.id as string,
-      name: c.name as string,
-      domain: (c.domain as string) || null,
-      status: (c.status as string) || 'active',
-      createdBy: (c.created_by as string) || 'unknown',
-      sharedWith: (c.shared_with as string[]) || [],
-      createdAt: (c.created_at as string) || null,
-      lastUsedAt: (c.last_used_at as string) || null,
-    };
-  }
-
-  /** List active browser tabs, with the per-kind quota the workspace's key allows. */
-  async listBrowserTabs(status: 'active' | 'closed' = 'active'): Promise<{ tabs: BrowserTab[]; total: number; limits: BrowserTabLimits | null }> {
-    const result = await this.request<{ tabs: unknown[]; total: number; limits?: Record<string, unknown> }>(
-      `/v1/browser/tabs?network=${this.workspaceId}${status === 'closed' ? '&status=closed' : ''}`
-    );
-    return {
-      tabs: (result.tabs as Record<string, unknown>[]).map((t) => this.mapTab(t)),
-      total: result.total,
-      limits: this.mapTabLimits(result.limits),
-    };
-  }
-
-  /**
-   * Open a new browser tab.
-   * - `contextId`: wake a saved (permanent) tab with its login state.
-   * - `persistent`: open a brand-new *permanent* tab (a context is created for
-   *   it right away, named `name` or after the site).
-   * Neither → a temporary tab.
-   */
-  async openBrowserTab(
-    url = 'about:blank',
-    opts: { contextId?: string; persistent?: boolean; name?: string } | string = {},
-  ): Promise<BrowserTab> {
-    const o = typeof opts === 'string' ? { contextId: opts } : opts;
-    const body: Record<string, unknown> = { url, network: this.workspaceId, source: 'human:user' };
-    if (o.contextId) body.context_id = o.contextId;
-    if (o.persistent && !o.contextId) {
-      body.persistent = true;
-      if (o.name?.trim()) body.name = o.name.trim();
-    }
-    const result = await this.request<Record<string, unknown>>('/v1/browser/tabs', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-    return this.mapTab(result);
-  }
-
-  /** Read saved browser metadata without reopening a closed session. */
-  async getBrowserTab(tabId: string): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}?include_closed=true`,
-    );
-    return this.mapTab(result);
-  }
-
-  /** Probe a browser session without waking or replacing it. */
-  async validateBrowserTab(tabId: string): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}?validate=true`,
-    );
-    return this.mapTab(result);
-  }
-
-  /** Wake the existing saved session and refresh its live-view URL. */
-  async reactivateBrowserTab(tabId: string): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}/reactivate`, { method: 'POST' },
-    );
-    return this.mapTab(result);
-  }
-
-  /** Explicit replacement, guarded against replacing a newer session. */
-  async replaceBrowserTab(tabId: string, expectedSessionId: string | null): Promise<BrowserTab> {
-    const query = new URLSearchParams({ confirm_replace: 'true' });
-    if (expectedSessionId) query.set('expected_session_id', expectedSessionId);
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}/reconnect?${query}`, { method: 'POST' },
-    );
-    return this.mapTab(result);
-  }
-
-  /** Reconnect an expired browser tab (creates a new session). */
-  async reconnectBrowserTab(tabId: string, reopen = false): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}/reconnect${reopen ? "?reopen=true" : ""}`,
-      { method: 'POST' },
-    );
-    return this.mapTab(result);
-  }
-
-  async controlBrowserTab(tabId: string, token: string, action: 'claim' | 'renew' | 'release'): Promise<void> {
-    await this.request(`/v1/browser/tabs/${tabId}/control`, {
-      method: 'POST', body: JSON.stringify({ token, action }),
-    });
-  }
-
-  async sendBrowserInput(tabId: string, input: {
-    token: string; kind: 'click' | 'text' | 'key' | 'scroll';
-    x?: number; y?: number; text?: string; key?: string; delta_x?: number; delta_y?: number;
-  }): Promise<void> {
-    await this.request(`/v1/browser/tabs/${tabId}/input`, { method: 'POST', body: JSON.stringify(input) });
-  }
-
-  /** Navigate a browser tab to a new URL (attributed to the human at the keyboard). */
-  async navigateBrowserTab(tabId: string, url: string): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}/navigate`,
-      { method: 'POST', body: JSON.stringify({ url, source: 'human:user' }) },
-    );
-    return this.mapTab(result);
-  }
-
-  /** Close a browser tab. */
-  async closeBrowserTab(tabId: string): Promise<void> {
-    await this.request<unknown>(`/v1/browser/tabs/${tabId}`, { method: 'DELETE' });
-  }
-
-  /** Fetch a browser frame with the current viewer's credentials. */
-  async fetchBrowserScreenshot(tabId: string, signal?: AbortSignal): Promise<Response> {
-    const headers: Record<string, string> = {};
-    if (this.token) headers['X-Workspace-Token'] = this.token;
-    if (this.bearerToken) headers.Authorization = `Bearer ${this.bearerToken}`;
-    // passive: thumbnails must not keep the tab awake or wake a sleeping tab.
-    const response = await fetch(`${this.getBrowserScreenshotUrl(tabId)}&passive=1`, { headers, signal, cache: 'no-store' });
-    if (!response.ok) throw new Error(`Browser screenshot failed (${response.status})`);
-    return response;
-  }
-
-  /** Browser previews default to SD; agent screenshots keep their original resolution. */
-  getBrowserScreenshotUrl(tabId: string, quality: 'sd' | 'original' = 'sd'): string {
-    return `${API_URL}/v1/browser/tabs/${tabId}/screenshot?quality=${quality}`;
-  }
-
-  /** Remove persistent state from a browser tab (revert to temporal). */
-  async unpersistBrowserTab(tabId: string): Promise<BrowserTab> {
-    const result = await this.request<Record<string, unknown>>(
-      `/v1/browser/tabs/${tabId}/unpersist`,
-      { method: 'POST' },
-    );
-    return this.mapTab(result);
-  }
-
-  /** Mark a browser tab as persistent (saves cookies/storage for reuse). */
-  async persistBrowserTab(tabId: string, name: string): Promise<{ tab: BrowserTab; context: BrowserPersistentContext }> {
-    const result = await this.request<{ tab: Record<string, unknown>; context: Record<string, unknown> }>(
-      `/v1/browser/tabs/${tabId}/persist`,
-      { method: 'POST', body: JSON.stringify({ name }) },
-    );
-    return { tab: this.mapTab(result.tab), context: this.mapContext(result.context) };
-  }
-
-  /** List persistent browser contexts (saved sessions). */
-  async listBrowserContexts(): Promise<{ contexts: BrowserPersistentContext[]; total: number }> {
-    const result = await this.request<{ contexts: unknown[]; total: number }>(
-      `/v1/browser/contexts?network=${this.workspaceId}`,
-    );
-    return {
-      contexts: (result.contexts as Record<string, unknown>[]).map((c) => this.mapContext(c)),
-      total: result.total,
-    };
-  }
-
-  /** Delete a persistent browser context (removes saved cookies/storage permanently). */
-  async deleteBrowserContext(contextId: string): Promise<void> {
-    await this.request<unknown>(`/v1/browser/contexts/${contextId}`, { method: 'DELETE' });
-  }
-
   // ---------------------------------------------------------------------------
   // Agent management (stubs — not yet event-native)
   // ---------------------------------------------------------------------------
@@ -1617,7 +1199,6 @@ class WorkspaceApi {
       status: a.status,
       lastHeartbeatAt: null,
       joinedAt: null,
-      builtin: a.builtin ?? false,
     }));
   }
 
@@ -1648,196 +1229,6 @@ class WorkspaceApi {
    * lists the models the key can use; with `model`, runs a live one-shot
    * completion so the form can show "verified" before the agent is added.
    */
-  async modelProbe(params: { provider: string; apiKey: string; baseUrl?: string; model?: string }): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>('/v1/model-probe', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.requireWorkspace(),
-        provider: params.provider,
-        api_key: params.apiKey,
-        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
-        ...(params.model ? { model: params.model } : {}),
-      }),
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Model access — saved inference credentials (settings page)
-  // ---------------------------------------------------------------------------
-
-  async listModelAccess(): Promise<ModelAccessEntry[]> {
-    return this.request<ModelAccessEntry[]>(`/v1/model-access?network=${this.requireWorkspace()}`);
-  }
-
-  async createModelAccess(params: { provider: string; apiKey: string; label?: string; baseUrl?: string; createdBy?: string }): Promise<ModelAccessEntry> {
-    return this.request<ModelAccessEntry>('/v1/model-access', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.requireWorkspace(),
-        provider: params.provider,
-        api_key: params.apiKey,
-        ...(params.label ? { label: params.label } : {}),
-        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
-        ...(params.createdBy ? { created_by: params.createdBy } : {}),
-      }),
-    });
-  }
-
-  async deleteModelAccess(accessId: string): Promise<void> {
-    await this.request<unknown>(`/v1/model-access/${encodeURIComponent(accessId)}?network=${this.requireWorkspace()}`, {
-      method: 'DELETE',
-    });
-  }
-
-  /** Probe a saved credential: no model → list models; with model → validate. */
-  async probeModelAccess(accessId: string, model?: string, protocol?: 'openai' | 'anthropic'): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>(`/v1/model-access/${encodeURIComponent(accessId)}/probe`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), ...(model ? { model } : {}), ...(protocol ? { protocol } : {}) }),
-    });
-  }
-
-  async removeAgent(agentName: string): Promise<void> {
-    await this.request<unknown>('/v1/remove', {
-      method: 'POST',
-      body: JSON.stringify({ agent_name: agentName, network: this.workspaceId }),
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Cloud agents
-  // ---------------------------------------------------------------------------
-
-  async getCloudProviders(): Promise<CloudAgentProvider[]> {
-    const res = await this.request<{ providers: CloudAgentProvider[] }>('/v1/cloud-agents/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
-    return res.providers;
-  }
-
-  /** The models a cloud agent's own key and endpoint serve (list-mode probe). */
-  async listCloudAgentModels(agentName: string): Promise<ModelProbeResult> {
-    return this.request<ModelProbeResult>(`/v1/cloud-agents/${encodeURIComponent(agentName)}/models`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace() }),
-    });
-  }
-
-  async listCloudAgents(): Promise<CloudAgentConfig[]> {
-    const res = await this.request<{ cloud_agents: CloudAgentConfig[] }>(
-      `/v1/cloud-agents?network=${this.workspaceId}`
-    );
-    return res.cloud_agents;
-  }
-
-  async addCloudAgent(params: {
-    agentName: string;
-    provider: string;
-    model: string;
-    apiKey: string;
-    baseUrl?: string;
-    systemPrompt?: string;
-    maxTokens?: number;
-  }): Promise<CloudAgentConfig> {
-    return this.request<CloudAgentConfig>('/v1/cloud-agents', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        agent_name: params.agentName,
-        provider: params.provider,
-        model: params.model,
-        api_key: params.apiKey,
-        base_url: params.baseUrl || null,
-        system_prompt: params.systemPrompt || null,
-        max_tokens: params.maxTokens || null,
-      }),
-    });
-  }
-
-  async updateCloudAgent(agentName: string, updates: {
-    model?: string;
-    apiKey?: string;
-    systemPrompt?: string;
-    maxTokens?: number;
-    status?: string;
-  }): Promise<CloudAgentConfig> {
-    return this.request<CloudAgentConfig>(`/v1/cloud-agents/${agentName}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...updates.model !== undefined && { model: updates.model },
-        ...updates.apiKey !== undefined && { api_key: updates.apiKey },
-        ...updates.systemPrompt !== undefined && { system_prompt: updates.systemPrompt },
-        ...updates.maxTokens !== undefined && { max_tokens: updates.maxTokens },
-        ...updates.status !== undefined && { status: updates.status },
-      }),
-    });
-  }
-
-  async removeCloudAgent(agentName: string): Promise<void> {
-    await this.request<unknown>(`/v1/cloud-agents/${agentName}?network=${this.workspaceId}`, {
-      method: 'DELETE',
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Hosted agents (Acenta)
-  // ---------------------------------------------------------------------------
-
-  async getHostedProviders(): Promise<HostedAgentProvider[]> {
-    const res = await this.request<{ providers: HostedAgentProvider[] }>('/v1/hosted-agents/providers', { signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS) });
-    return res.providers;
-  }
-
-  async listHostedAgents(): Promise<HostedAgent[]> {
-    const res = await this.request<{ hosted_agents: HostedAgent[] }>(
-      `/v1/hosted-agents?network=${this.requireWorkspace()}`
-    );
-    return res.hosted_agents;
-  }
-
-  async launchHostedAgent(displayName: string): Promise<HostedAgent> {
-    return this.request<HostedAgent>('/v1/hosted-agents', {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), display_name: displayName, provider: 'acenta' }),
-    });
-  }
-
-  /** The signed-in user's Acenta agents, marked with whether each is already here. */
-  async listMyAcentaAgents(): Promise<AcentaAccount> {
-    return this.request<AcentaAccount>(`/v1/hosted-agents/acenta/agents?network=${this.requireWorkspace()}`);
-  }
-
-  /** The signed-in user's Acenta balance, this month's spend and each agent's plan. */
-  async getMyAcentaUsage(): Promise<AcentaUsage> {
-    return this.request<AcentaUsage>(`/v1/hosted-agents/acenta/usage?network=${this.requireWorkspace()}`);
-  }
-
-  /** Add one of the user's existing Acenta agents to this workspace. */
-  async connectAcentaAgent(id: string): Promise<HostedAgent> {
-    return this.request<HostedAgent>(`/v1/hosted-agents/acenta/agents/${encodeURIComponent(id)}/connect`, {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace() }),
-    });
-  }
-
-  async removeHostedAgent(agentName: string): Promise<void> {
-    await this.request<unknown>(`/v1/hosted-agents/${encodeURIComponent(agentName)}?network=${this.requireWorkspace()}`, {
-      method: 'DELETE',
-    });
-  }
-
-  /** Mint a one-time Google OAuth consent URL. Authenticated via headers so
-   * the workspace token never appears in a URL (logs, browser history). */
-  async getGoogleOAuthUrl(agentName: string, model: string): Promise<{ url: string }> {
-    return this.request<{ url: string }>('/v1/cloud-agents/google/auth-url', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        agent_name: agentName,
-        model,
-      }),
-    });
-  }
-
   // ---------------------------------------------------------------------------
   // Collaborators (email-based sharing)
   // ---------------------------------------------------------------------------
@@ -2124,123 +1515,6 @@ class WorkspaceApi {
   }
 
   // ---------------------------------------------------------------------------
-  // Kanban tasks (workspace-wide board)
-  // ---------------------------------------------------------------------------
-
-  private mapRunInfo(r: Record<string, unknown>): TaskRunInfo {
-    return {
-      status: (r.status || 'running') as TaskRunInfo['status'],
-      stepIndex: (r.step_index as number) ?? -1,
-      stepCount: (r.step_count as number) ?? 0,
-      stepName: (r.step_name as string) || null,
-      stepAssignee: (r.step_assignee as string) || null,
-      stepAssigneeKind: (r.step_assignee_kind as TaskRunInfo['stepAssigneeKind']) || null,
-      iterations: (r.iterations as number) ?? 0,
-      maxIterations: (r.max_iterations as number) ?? 5,
-    };
-  }
-
-  private mapTask(t: Record<string, unknown>): KanbanTask {
-    return {
-      issueId: (t.issue_id || null) as string | null,
-      id: t.id as string,
-      title: (t.title || '') as string,
-      description: (t.description || '') as string,
-      status: (t.status || 'backlog') as KanbanTask['status'],
-      assignee: (t.assignee || null) as string | null,
-      workflowId: (t.workflow_id || null) as string | null,
-      knowledgeIds: (t.knowledge_ids || []) as string[],
-      fileIds: (t.file_ids || []) as string[],
-      createdBy: (t.created_by || '') as string,
-      channelName: (t.channel_name || null) as string | null,
-      position: (t.position || 0) as number,
-      run: t.run ? this.mapRunInfo(t.run as Record<string, unknown>) : null,
-      lastMessage: (t.last_message || null) as string | null,
-      createdAt: (t.created_at || null) as string | null,
-      updatedAt: (t.updated_at || null) as string | null,
-    };
-  }
-
-  async listTasks(): Promise<{ tasks: KanbanTask[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ tasks: Record<string, unknown>[] }>(`/v1/tasks?${params}`);
-    return { tasks: (raw.tasks || []).map((t) => this.mapTask(t)) };
-  }
-
-  async createTask(input: {
-    issueId?: string;
-    title: string;
-    description?: string;
-    status?: KanbanTask['status'];
-    assignee?: string | null;
-    workflowId?: string | null;
-    knowledgeIds?: string[];
-    fileIds?: string[];
-  }): Promise<KanbanTask> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        ...(input.issueId ? { issue_id: input.issueId } : {}),
-        title: input.title,
-        description: input.description ?? '',
-        status: input.status ?? 'backlog',
-        ...(input.assignee ? { assignee: input.assignee } : {}),
-        ...(input.workflowId ? { workflow_id: input.workflowId } : {}),
-        ...(input.knowledgeIds?.length ? { knowledge_ids: input.knowledgeIds } : {}),
-        ...(input.fileIds?.length ? { file_ids: input.fileIds } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  async updateTask(id: string, updates: {
-    title?: string;
-    description?: string;
-    status?: KanbanTask['status'];
-    position?: number;
-    assignee?: string | null;
-    workflowId?: string | null;
-    knowledgeIds?: string[];
-    fileIds?: string[];
-  }): Promise<KanbanTask> {
-    const { workflowId, knowledgeIds, fileIds, ...rest } = updates;
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks/${id}`, {
-      method: 'PATCH',
-      // Send assignee/workflow_id as "" (not null) to clear them — the backend
-      // treats empty string as "clear" and JSON.stringify drops `undefined`.
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...rest,
-        ...(rest.assignee === null ? { assignee: '' } : {}),
-        ...(workflowId !== undefined ? { workflow_id: workflowId ?? '' } : {}),
-        ...(knowledgeIds !== undefined ? { knowledge_ids: knowledgeIds } : {}),
-        ...(fileIds !== undefined ? { file_ids: fileIds } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  /** Run a task. Omit `agent` to run the task's stored assignee. */
-  async assignTask(id: string, agent?: string): Promise<KanbanTask> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks/${id}/assign`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        ...(agent ? { agent } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  async deleteTask(id: string): Promise<void> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    await this.request(`/v1/tasks/${id}?${params}`, { method: 'DELETE' });
-  }
-
-  // ---------------------------------------------------------------------------
   // Approvals — human-in-the-loop gates
   // ---------------------------------------------------------------------------
 
@@ -2334,63 +1608,6 @@ class WorkspaceApi {
     return this.mapApprovalPolicy(raw);
   }
 
-  // ---------------------------------------------------------------------------
-  // Workflows (collaboration templates)
-  // ---------------------------------------------------------------------------
-
-  private mapWorkflow(w: Record<string, unknown>): Workflow {
-    return {
-      id: w.id as string,
-      name: (w.name || '') as string,
-      description: (w.description || '') as string,
-      steps: ((w.steps as WorkflowStep[]) || []),
-      maxIterations: (w.max_iterations as number) ?? 5,
-      createdBy: (w.created_by || '') as string,
-      createdAt: (w.created_at || null) as string | null,
-      updatedAt: (w.updated_at || null) as string | null,
-    };
-  }
-
-  async listWorkflows(): Promise<{ workflows: Workflow[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ workflows: Record<string, unknown>[] }>(`/v1/workflows?${params}`);
-    return { workflows: (raw.workflows || []).map((w) => this.mapWorkflow(w)) };
-  }
-
-  async createWorkflow(input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }): Promise<Workflow> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/workflows`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        name: input.name,
-        description: input.description ?? '',
-        steps: input.steps,
-        max_iterations: input.maxIterations ?? 5,
-      }),
-    });
-    return this.mapWorkflow(raw);
-  }
-
-  async updateWorkflow(id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }): Promise<Workflow> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/workflows/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...(updates.name !== undefined ? { name: updates.name } : {}),
-        ...(updates.description !== undefined ? { description: updates.description } : {}),
-        ...(updates.steps !== undefined ? { steps: updates.steps } : {}),
-        ...(updates.maxIterations !== undefined ? { max_iterations: updates.maxIterations } : {}),
-      }),
-    });
-    return this.mapWorkflow(raw);
-  }
-
-  async deleteWorkflow(id: string): Promise<void> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    await this.request(`/v1/workflows/${id}?${params}`, { method: 'DELETE' });
-  }
-
   async listTimers(channel?: string): Promise<{ timers: TimerItem[] }> {
     const params = new URLSearchParams({ network: this.workspaceId });
     if (channel) params.set('channel', channel);
@@ -2423,54 +1640,6 @@ class WorkspaceApi {
         message_type: 'queue_cancel',
       },
     });
-  }
-
-  async listRoutines(): Promise<{ routines: RoutineItem[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ routines: Record<string, unknown>[] }>(`/v1/routines?${params}`);
-    return { routines: (raw.routines || []).map(toRoutineItem) };
-  }
-
-  async createRoutine(params: RoutineDraft): Promise<RoutineItem> {
-    const raw = await this.request<Record<string, unknown>>('/v1/routines', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...params,
-        network: this.workspaceId,
-      }),
-    });
-    return toRoutineItem(raw);
-  }
-
-  /**
-   * Edit a routine in place. Omitted fields keep their current value; the
-   * schedule follows the same either/or rule as creation (`interval_minutes`
-   * or `hour`/`minute`/`days`).
-   */
-  async updateRoutine(
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ): Promise<RoutineItem> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/routines/${routineId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        ...params,
-        network: this.workspaceId,
-      }),
-    });
-    return toRoutineItem(raw);
-  }
-
-  async routineRuns(id: string): Promise<{ runs: RoutineRun[] }> {
-    return this.request(`/v1/routines/${encodeURIComponent(id)}/runs?${new URLSearchParams({network: this.workspaceId})}`);
-  }
-
-  async runRoutine(id: string): Promise<void> {
-    await this.request(`/v1/routines/${encodeURIComponent(id)}/run?${new URLSearchParams({network: this.workspaceId})}`, {method: 'POST'});
-  }
-
-  async cancelRoutine(routineId: string): Promise<void> {
-    await this.request<unknown>(`/v1/routines/${routineId}`, { method: 'DELETE' });
   }
 
   // ---------------------------------------------------------------------------
@@ -2577,36 +1746,6 @@ class WorkspaceApi {
   }
 
   // ---------------------------------------------------------------------------
-  // Shares (conversation snapshots)
-  // ---------------------------------------------------------------------------
-
-  async createShare(channelName: string, createdBy?: string): Promise<ShareSummary> {
-    const raw = await this.request<Record<string, unknown>>('/v1/shares', {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        channel: channelName,
-        created_by: createdBy || 'human:user',
-      }),
-    });
-    return {
-      id: raw.id as string,
-      workspaceId: (raw.workspace_id || '') as string,
-      channelName: (raw.channel_name || '') as string,
-      title: (raw.title || null) as string | null,
-      shareToken: raw.share_token as string,
-      messageCount: (raw.message_count || 0) as number,
-      status: (raw.status || 'active') as string,
-      createdAt: (raw.created_at || null) as string | null,
-    };
-  }
-
-  async deleteShare(shareId: string): Promise<void> {
-    await this.request<unknown>(`/v1/shares/${shareId}?network=${this.workspaceId}`, {
-      method: 'DELETE',
-    });
-  }
-
   async cancelChannelTodos(channel: string, source: string): Promise<void> {
     const params = new URLSearchParams({ network: this.workspaceId, channel, source });
     const raw = await this.request<{ todos: Record<string, unknown>[] }>(`/v1/todos?${params}`);
@@ -2706,16 +1845,6 @@ class WorkspaceApi {
   }
   async setReaction(id: string, emoji: string, active: boolean): Promise<import('./types').MessageReaction[]> {
     return this.request(`/v1/reactions/${encodeURIComponent(id)}?${new URLSearchParams({ network: this.requireWorkspace() })}`, {method:'PUT',body:JSON.stringify({emoji,active})});
-  }
-
-  async listServices(): Promise<import('./types').AgentService[]> {
-    return this.request(`/v1/services?${new URLSearchParams({ network: this.requireWorkspace() })}`);
-  }
-  async saveService(input: import('./types').AgentServiceInput, id?: string): Promise<import('./types').AgentService> {
-    return this.request(`/v1/services${id ? '/' + encodeURIComponent(id) : ''}?${new URLSearchParams({ network: this.requireWorkspace() })}`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(input) });
-  }
-  async startServiceRequest(id: string, content: string): Promise<{ channel: string; title: string }> {
-    return this.request(`/v1/services/${encodeURIComponent(id)}/requests?${new URLSearchParams({ network: this.requireWorkspace() })}`, { method: 'POST', body: JSON.stringify({ content }) });
   }
 
   async getAgentDirectory(): Promise<AgentDirectoryEntry[]> {
@@ -2907,27 +2036,6 @@ class WorkspaceApi {
     return this.request(`/v1/thread-links/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`, { signal: AbortSignal.timeout(8_000) });
   }
 
-  async publishWebProject(body: ProjectUpload, id?: string): Promise<{id: string; revision: string}> {
-    return this.request(`/v1/web-projects${id ? '/' + encodeURIComponent(id) : ''}`, {method:id ? 'PUT' : 'POST',body:JSON.stringify({...body,network:this.requireWorkspace()})});
-  }
-  async getWebProjectRevision(id: string): Promise<{revision: string}> {
-    return this.request(`/v1/web-projects/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`);
-  }
-  async previewWebProject(id: string): Promise<ProjectPreview> {
-    const result = await this.request<ProjectPreview>(`/v1/web-projects/${encodeURIComponent(id)}/preview?network=${encodeURIComponent(this.requireWorkspace())}`, {method:'POST'});
-    return {...result,preview_path:getProjectPreviewUrl(result.preview_path, API_URL)};
-  }
-
-  async createLivePreview(body: { url: string; title?: string; channel_name?: string; visibility: 'private' | 'inherit' }): Promise<{ id: string; title: string; url: string }> {
-    return this.request('/v1/live-previews', { method: 'POST', body: JSON.stringify({ ...body, network: this.requireWorkspace() }) });
-  }
-  async getLivePreview(id: string): Promise<LivePreview> {
-    return this.request(`/v1/live-previews/${encodeURIComponent(id)}?network=${encodeURIComponent(this.requireWorkspace())}`);
-  }
-  async getLivePreviewStatus(id: string): Promise<LivePreviewStatus> {
-    return this.request(`/v1/live-previews/${encodeURIComponent(id)}/status?network=${encodeURIComponent(this.requireWorkspace())}`, { signal: AbortSignal.timeout(15_000) });
-  }
-
   async getThreadArtifact(channel: string): Promise<ThreadArtifactSetting> {
     return this.request(`/v1/channels/${encodeURIComponent(channel)}/artifact?network=${this.workspaceId}`);
   }
@@ -2992,27 +2100,6 @@ class WorkspaceApi {
       body: JSON.stringify({ network: this.requireWorkspace(), visibility }),
     });
     return mapFileResponse(raw);
-  }
-
-  /** The artifact's "anyone with the link" public link (a snapshot).
-   *  `token` and `url` only come back to people who can manage it. */
-  async getPublicShare(kind: PublicShareKind, id: string): Promise<PublicShareState> {
-    const params = new URLSearchParams({ network: this.requireWorkspace(), kind, id });
-    return this.request<PublicShareState>(`/v1/public-shares?${params}`);
-  }
-
-  /** Create the link, or refresh the live one: same token, a new snapshot
-   *  of the artifact as it is now, and this expiry (null = never). */
-  async createPublicShare(kind: PublicShareKind, id: string, expiresAt: string | null): Promise<PublicShareState> {
-    return this.request<PublicShareState>('/v1/public-shares', {
-      method: 'POST',
-      body: JSON.stringify({ network: this.requireWorkspace(), kind, id, expires_at: expiresAt }),
-    });
-  }
-
-  async revokePublicShare(kind: PublicShareKind, id: string): Promise<PublicShareState> {
-    const params = new URLSearchParams({ network: this.requireWorkspace(), kind, id });
-    return this.request<PublicShareState>(`/v1/public-shares?${params}`, { method: 'DELETE' });
   }
 
   /** Save an edited markdown file in place. `baseSha256` is the hash of the

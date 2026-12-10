@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from app.models import Channel, ThreadPin
-from tests.test_visibility import people, no_push, _create_thread, _bearer, _tok
+from tests.test_visibility import people, _create_thread, _bearer, _tok
 
 
 def pin(client, ws, name, user, value=True):

@@ -5,10 +5,10 @@ from unittest.mock import Mock
 
 import anyio
 import pytest
-from firebase_admin import auth
+import jwt
 from sqlalchemy import event, update
 
-from app import firebase_auth as fa
+from app import session_auth as fa
 from app.access import resolve_user_role
 from app.models import User, Workspace, WorkspaceMembership
 from app.request_auth import RequestAuthMiddleware
@@ -22,36 +22,10 @@ async def _request(fn):
 
 @pytest.fixture
 def sdk(monkeypatch):
-    monkeypatch.setattr(fa, "_init_firebase", lambda: True)
-    verify = Mock(return_value={"email": "a@example.com", "uid": "uid-a", "name": "Alice",
-                               "email_verified": True})
-    monkeypatch.setattr(auth, "verify_id_token", verify)
+    monkeypatch.setattr(fa.config, "WORKSPACE_SESSION_SECRET", "test-secret-" * 4)
+    verify = Mock(return_value={"email": "a@example.com", "name": "Alice", "email_verified": True})
+    monkeypatch.setattr(jwt, "decode", verify)
     return verify
-
-
-def test_claims_use_one_sdk_verification_even_outside_http(sdk):
-    assert fa.verify_firebase_claims("token") == {
-        "provider": "firebase", "email": "a@example.com", "firebase_uid": "uid-a",
-        "display_name": "Alice", "email_verified": True,
-    }
-    sdk.assert_called_once_with("token", check_revoked=False)
-
-
-def test_provider_photo_reaches_the_workspace_roster_without_replacing_custom_photos(client, workspace, db, sdk):
-    photo = "https://lh3.googleusercontent.com/provider-photo"
-    sdk.return_value = {**sdk.return_value, "picture": photo}
-    profile = client.get("/v1/account/profile", headers={"Authorization": "Bearer token"})
-    assert profile.json()["data"]["avatarUrl"] == photo
-    user = db.query(User).filter_by(email="a@example.com").one()
-    db.add(WorkspaceMembership(workspace_id=workspace["id"], user_id=user.id, role="member"))
-    db.commit()
-    roster = client.get(f"/v1/workspaces/{workspace['id']}/team", headers={"Authorization": "Bearer token"})
-    assert next(person for person in roster.json()["data"] if person["email"] == user.email)["avatarUrl"] == photo
-
-    user.avatar_url = "data:image/png;base64,custom-photo"
-    db.commit()
-    profile = client.get("/v1/account/profile", headers={"Authorization": "Bearer token"})
-    assert profile.json()["data"]["avatarUrl"] == "data:image/png;base64,custom-photo"
 
 
 def test_email_and_claims_reuse_verification_in_sync_worker(sdk):
@@ -60,7 +34,6 @@ def test_email_and_claims_reuse_verification_in_sync_worker(sdk):
         claims = fa.verify_identity_claims("token")
         claims["email"] = "tampered@example.com"
         assert fa.verify_identity_claims("token")["email"] == "a@example.com"
-        assert fa.verify_firebase_token("token") == "a@example.com"
     asyncio.run(_request(check))
     assert sdk.call_count == 1
     asyncio.run(_request(check))
@@ -68,7 +41,6 @@ def test_email_and_claims_reuse_verification_in_sync_worker(sdk):
 
 
 def test_expired_token_is_rechecked_on_next_request(sdk, monkeypatch):
-    monkeypatch.setattr(fa, "verify_apple_claims", lambda _: None)
     asyncio.run(_request(lambda: fa.verify_identity_claims("token")))
     sdk.side_effect = ValueError("expired")
     def check():
@@ -81,7 +53,6 @@ def test_expired_token_is_rechecked_on_next_request(sdk, monkeypatch):
 @pytest.mark.parametrize("result", [None, {"uid": "missing-email"}])
 def test_invalid_identity_fails_closed(sdk, monkeypatch, result):
     sdk.return_value = result
-    monkeypatch.setattr(fa, "verify_apple_claims", lambda _: None)
     asyncio.run(_request(lambda: _assert_no_identity()))
     assert sdk.call_count == 1
 
@@ -176,7 +147,15 @@ def test_roles_are_scoped_to_workspace_and_bearer(db, monkeypatch):
     monkeypatch.setattr(access, "verify_identity_claims", lambda token: {"email": token})
     a = Workspace(name="A", slug="auth-a", creator_email="alice@example.com")
     b = Workspace(name="B", slug="auth-b", creator_email="bob@example.com")
-    db.add_all([a, b]); db.commit()
+    alice = User(email="alice@example.com")
+    bob = User(email="bob@example.com")
+    db.add_all([a, b, alice, bob])
+    db.flush()
+    db.add_all([
+        WorkspaceMembership(workspace_id=a.id, user_id=alice.id, role="owner"),
+        WorkspaceMembership(workspace_id=b.id, user_id=bob.id, role="owner"),
+    ])
+    db.commit()
     def check():
         assert resolve_user_role(db, a, "Bearer alice@example.com") == "owner"
         assert resolve_user_role(db, a, "Bearer bob@example.com") is None
@@ -185,8 +164,8 @@ def test_roles_are_scoped_to_workspace_and_bearer(db, monkeypatch):
     asyncio.run(_request(check))
 
 
-def test_real_event_poll_verifies_firebase_only_once(client, workspace, db, sdk):
-    db.add(User(email="a@example.com", firebase_uid="uid-a", display_name="Alice"))
+def test_real_event_poll_verifies_session_only_once(client, workspace, db, sdk):
+    db.add(User(email="a@example.com", display_name="Alice"))
     db.flush()
     user = db.query(User).filter_by(email="a@example.com").one()
     db.add(WorkspaceMembership(workspace_id=workspace["id"], user_id=user.id, role="member"))
@@ -195,27 +174,14 @@ def test_real_event_poll_verifies_firebase_only_once(client, workspace, db, sdk)
                           "type": "workspace.message"},
                           headers={"Authorization": "Bearer token"})
     assert response.status_code == 200
-    sdk.assert_called_once_with("token", check_revoked=False)
+    sdk.assert_called_once()
 
 
 def test_distinct_bearers_do_not_share_verified_identity(sdk):
-    sdk.side_effect = lambda token, **_: {"email": f"{token}@example.com"}
+    sdk.side_effect = lambda token, *args, **kwargs: {"email": f"{token}@example.com"}
     def check():
         assert fa.verify_identity_token("alice") == "alice@example.com"
         assert fa.verify_identity_token("bob") == "bob@example.com"
         assert fa.verify_identity_claims("alice")["email"] == "alice@example.com"
     asyncio.run(_request(check))
     assert sdk.call_count == 2
-
-
-def test_apple_identity_is_reused_only_within_request(monkeypatch):
-    monkeypatch.setattr(fa, "verify_firebase_claims", lambda _: None)
-    apple = Mock(return_value={"email": "apple@example.com", "provider": "apple"})
-    monkeypatch.setattr(fa, "verify_apple_claims", apple)
-    def check():
-        assert fa.verify_identity_token("apple") == "apple@example.com"
-        assert fa.verify_identity_claims("apple")["provider"] == "apple"
-    asyncio.run(_request(check))
-    assert apple.call_count == 1
-    asyncio.run(_request(check))
-    assert apple.call_count == 2

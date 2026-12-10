@@ -904,12 +904,7 @@ describe('agent stop control', () => {
 
 const { createAdapter } = require('../src/adapters');
 
-const PROCESS_ADAPTERS = [
-  'claude', 'codex', 'kimi', 'aider', 'amp', 'antigravity', 'cline', 'codebuddy',
-  'commandcode', 'copilot', 'cursor', 'deepseek', 'gemini', 'goose', 'hermes',
-  'mini-swe-agent', 'opencode', 'openworker', 'pi', 'mimo-code', 'qoder',
-  'qoder-cn', 'qwen-code', 'kiro',
-];
+const PROCESS_ADAPTERS = ['claude', 'codex', 'antigravity', 'opencode'];
 
 function fakeProc(pid) {
   const proc = new EventEmitter();
@@ -944,12 +939,6 @@ function crossChannelAdapter(type) {
  */
 function startRun(type, adapter, killed, channel, id) {
   adapter._channelBusy.add(channel);
-  if (type === 'openworker') {
-    const socket = { closed: false, send() {}, close() { this.closed = true; killed.push(id); } };
-    adapter._sleep = async () => {};
-    adapter._channelSockets[channel] = socket;
-    return () => !socket.closed && adapter._channelSockets[channel] === socket;
-  }
   const proc = fakeProc(id);
   adapter._channelProcesses[channel] = proc;
   return () => adapter._channelProcesses[channel] === proc;
@@ -984,21 +973,7 @@ describe('a stop stays inside its thread', () => {
     });
   }
 
-  it('a direct-API run is stopped per thread too', async () => {
-    const { adapter, notices } = crossChannelAdapter('kimi');
-    const destroyed = [];
-    const request = (channel) => ({ _oaChannel: channel, destroy: () => destroyed.push(channel) });
-    adapter._activeRequests.add(request('channelA'));
-    adapter._activeRequests.add(request('channelB'));
-    adapter._channelBusy.add('channelA');
-    adapter._channelBusy.add('channelB');
 
-    await adapter._onControlAction('stop', { channel: 'channelA' });
-
-    assert.deepEqual(destroyed, ['channelA']);
-    assert.equal(adapter._activeRequests.size, 1);
-    assert.deepEqual(notices, [{ channel: 'channelA', content: 'Execution stopped by user.' }]);
-  });
 
   it('a workspace-wide stop reaches every busy thread, and only announces those', async () => {
     const { adapter, killed, notices } = crossChannelAdapter('codex');
@@ -1135,57 +1110,9 @@ const MISSING_BIN = '/nonexistent/openagents-test-cli';
 /** Each adapter's own entry point for starting a run, with the prep it needs. */
 const START_RUN = {
   claude: null, // covered by 'Claude abandons a turn whose CLI had not started yet'
-  aider: { start: (a, ch) => a._spawnAider([MISSING_BIN], ch), stopped: { text: '', error: null } },
-  amp: { start: (a, ch) => a._spawnAmp([MISSING_BIN], 'p', ch), stopped: { text: '', stale: false } },
-  'mini-swe-agent': { start: (a, ch) => a._spawnMini([MISSING_BIN], ch), stopped: { text: '', error: null } },
   codex: {
     start: (a, ch) => a._spawnCodex([MISSING_BIN], {}, ch, 'p'),
     stopped: { stopped: true, responseText: '', exitCode: null },
-  },
-  hermes: {
-    start: (a, ch) => { a._hermesBin = MISSING_BIN; return a._runHermes('p', ch); },
-    stopped: { stopped: true, exitCode: null, text: '', sessionId: null, detail: '' },
-  },
-  cline: { start: (a, ch) => a._runCline(ch, MISSING_BIN, [], require('node:os').tmpdir()), stopped: { userStopped: true } },
-  kimi: { start: (a, ch) => a._runKimi(ch, MISSING_BIN, [], require('node:os').tmpdir()), stopped: { userStopped: true } },
-  commandcode: {
-    start: (a, ch) => a._runCommandCode(ch, MISSING_BIN, [], require('node:os').tmpdir(), 'p'),
-    stopped: { userStopped: true },
-  },
-  codebuddy: {
-    start: (a, ch) => a._runCodeBuddy(ch, MISSING_BIN, [], require('node:os').tmpdir(), 'p'),
-    stopped: { userStopped: true },
-  },
-  qoder: {
-    start: (a, ch) => a._runQoder(ch, MISSING_BIN, [], require('node:os').tmpdir(), 'p'),
-    stopped: { userStopped: true },
-  },
-  'qoder-cn': {
-    start: (a, ch) => a._runQoder(ch, MISSING_BIN, [], require('node:os').tmpdir(), 'p'),
-    stopped: { userStopped: true },
-  },
-  'qwen-code': {
-    start: (a, ch) => a._runQwen(ch, MISSING_BIN, [], require('node:os').tmpdir(), 'p'),
-    stopped: { userStopped: true },
-  },
-  kiro: {
-    start: (a, ch) => a._runTurn({
-      channel: ch, bin: MISSING_BIN, args: [], cwd: require('node:os').tmpdir(), env: {},
-      resumeId: null, mcpServers: [], blocks: [], secrets: [],
-    }),
-    stopped: { userStopped: true },
-  },
-  copilot: { start: (a, ch) => { a._copilotBin = MISSING_BIN; return a._runTurn(ch, []); }, stopped: { userStopped: true } },
-  goose: {
-    start: (a, ch) => {
-      a._resolveCwd = () => require('node:os').tmpdir();
-      a._versionTooOldMessage = () => null;
-      a._buildSystemPrompt = () => '';
-      a._buildCmd = () => [MISSING_BIN];
-      a._buildEnv = () => ({});
-      return a._runGoose('p', ch);
-    },
-    stopped: null,
   },
   opencode: {
     start: (a, ch) => {
@@ -1199,23 +1126,6 @@ const START_RUN = {
       return a._runOpencode('p', ch);
     },
     stopped: '',
-  },
-  'mimo-code': {
-    start: (a, ch) => {
-      a._preflight = () => ({ ok: true });
-      a._opencodeBinary = MISSING_BIN;
-      a._resolveCwd = () => require('node:os').tmpdir();
-      a._resolveModel = () => 'xiaomi/mimo-v2.5-pro';
-      a.getBrowserEnabled = async () => false;
-      a._writeInstructions = () => {};
-      return a._runOpencode('p', ch);
-    },
-    stopped: '',
-  },
-  openclaw: { start: (a, ch) => { a._openclawBinary = MISSING_BIN; return a._runCliAgent('p', ch); }, stopped: '' },
-  openworker: {
-    start: (a, ch) => a._runTurn(ch, { port: 1, token: 't' }, 's', require('node:os').tmpdir(), 'p', {}),
-    stopped: { texts: [], error: null, interrupted: false, userStopped: true, sent: false },
   },
 };
 
@@ -1252,20 +1162,7 @@ describe('a stop during preparation starts no run', () => {
     });
   }
 
-  it('a direct-API turn never sends the request', async () => {
-    const { adapter, guards } = await stoppedWhilePreparing('kimi', 'channelA');
-    adapter._directMode = true;
-    let called = 0;
-    adapter._callCompletionApi = async () => { called++; return 'answer'; };
-    adapter._autoTitleChannel = async () => {};
 
-    await require('../src/adapters/llm-direct').prototype._handleMessage.call(
-      adapter, { content: 'hi', sessionId: 'channelA' },
-    );
-
-    assert.equal(called, 0);
-    assert.deepEqual(guards, [true]);
-  });
 
   it('the check lets a turn that was not stopped start', () => {
     const { adapter } = crossChannelAdapter('codex');
@@ -1304,7 +1201,7 @@ describe('a run registered for a turn stopped while preparing is killed at once'
   });
 
   it('works for every adapter, including ones that replace the registry', () => {
-    for (const type of [...PROCESS_ADAPTERS, 'openclaw']) {
+    for (const type of PROCESS_ADAPTERS) {
       const { adapter } = crossChannelAdapter(type);
       let seen = null;
       adapter._onProcessRegistered = (ch) => { seen = ch; };

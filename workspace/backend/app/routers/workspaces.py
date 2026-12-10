@@ -25,12 +25,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app import naming
 from app.config import config
 from app.database import get_db
+from app.local_auth import normalize_email
 from app.models import (
     Channel,
     ChannelMember,
@@ -58,7 +59,7 @@ router = APIRouter(prefix="/v1/workspaces", tags=["Workspaces"])
 AGENT_TIMEOUT = timedelta(seconds=config.AGENT_TIMEOUT_SECONDS)
 
 PUBLIC_WORKSPACE_SETTINGS = frozenset({
-    "theme", "monitorMode", "services_enabled", "browser_enabled", "slack_browser_previews",
+    "theme", "monitorMode",
     # Beta: one live SSE stream per web-app tab and wake-ups for agent
     # connectors instead of timed polling (see app/services/agent_stream.py).
     "realtime_stream",
@@ -92,7 +93,6 @@ class WorkspaceCreateRequest(BaseModel):
     name: str
     agent_name: Optional[str] = None   # Optional — if provided, becomes master member
     agent_type: Optional[str] = None   # "claude", "openclaw", etc.
-    creator_email: Optional[str] = None
 
 class ChannelUpdateRequest(BaseModel):
     title: Optional[str] = None
@@ -107,9 +107,7 @@ class ChannelUpdateRequest(BaseModel):
     director_email: Optional[str] = None
     master_agent: Optional[str] = None  # Reassign channel master
     response_mode: Optional[str] = None
-    orchestration_mode: Optional[str] = None  # "dynamic" | "workflow"
     orchestration_instruction: Optional[str] = None  # legacy free-text plan
-    workflow_id: Optional[str] = None  # structured workflow to drive this thread ("" clears)
     auto_title: bool = False  # When True, title update is from auto-titling (don't mark as manually set)
 
 class WorkspaceUpdateRequest(BaseModel):
@@ -119,12 +117,6 @@ class WorkspaceUpdateRequest(BaseModel):
     # Enforced-login toggle (v1.0). Only owner/admin (or a workspace-token
     # holder) may change it — see update_workspace.
     require_login: Optional[bool] = None
-    # Convenience top-level toggle for the Browser Fabric viewer in clients.
-    # Stored inside `settings.browser_enabled` so we don't need a schema
-    # migration — but exposed as a typed field so clients don't have to
-    # round-trip the whole settings dict to flip one bool.
-    browser_enabled: Optional[bool] = None
-    browserfabric_api_key: Optional[str] = None
 
 class CollaboratorAddRequest(BaseModel):
     email: str
@@ -140,14 +132,6 @@ class PresencePingRequest(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _mask_bf_key(key: str | None) -> str | None:
-    if not key:
-        return None
-    if len(key) > 12:
-        return key[:8] + "..." + key[-4:]
-    return key[:4] + "..."
-
-
 def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, authorization=None) -> dict:
     from sqlalchemy.orm import object_session
     from app.services.access_model import resolve_principal, hidden_agent_names
@@ -158,8 +142,7 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
     agents = []
     for m in members:
         status = m.status
-        is_cloud = (m.agent_type or "").startswith("cloud:")
-        if not is_cloud and m.last_heartbeat:
+        if m.last_heartbeat:
             # Ensure timezone-aware comparison (SQLite stores naive datetimes)
             heartbeat = m.last_heartbeat
             if heartbeat.tzinfo is None:
@@ -175,7 +158,6 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
             "description": m.description,
             "workingDir": m.working_dir if viewer.machine or viewer.email == m.owner_email else None,
             "model": m.model,
-            "builtin": (m.agent_type or "") == "cloud:openagents",
             "lastHeartbeatAt": m.last_heartbeat.isoformat() if m.last_heartbeat else None,
             "joinedAt": m.joined_at.isoformat() if m.joined_at else None,
         })
@@ -197,10 +179,6 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
         "creatorEmail": ws.creator_email,
         "requireLogin": bool(ws.require_login),
         "settings": public_settings,
-        # Surface browser_enabled at the top level for clients that don't
-        # want to dig into the settings dict. Mirrors what's inside settings.
-        "browserEnabled": bool(settings.get("browser_enabled", False)),
-        "browserfabricApiKey": _mask_bf_key(settings.get("browserfabric_api_key")),
         "status": ws.status,
         "createdAt": ws.created_at.isoformat() if ws.created_at else None,
         "lastActivityAt": ws.last_activity_at.isoformat() if ws.last_activity_at else None,
@@ -208,10 +186,7 @@ def _format_workspace(ws: Workspace, members: list, now: datetime, token=None, a
     }
 
 
-def _format_channel(ch: Channel, db=None) -> dict:
-    from app.services.personal_assistant import is_yumi, is_personal_channel
-    personal = db is not None and is_personal_channel(db, ch)
-    builtin = db is not None and is_yumi(db, ch.workspace_id, "yumi")
+def _format_channel(ch: Channel) -> dict:
     return {
         "channelId": str(ch.id),
         "workspaceId": str(ch.workspace_id),
@@ -219,18 +194,16 @@ def _format_channel(ch: Channel, db=None) -> dict:
         "title": ch.title,
         "titleManuallySet": bool(ch.title_manually_set),
         "createdBy": ch.created_by,
-        "masterAgent": None if builtin and not personal and ch.master_agent == "yumi" else ch.master_agent,
-        "orchestrationMode": "workflow" if ch.orchestration_mode == "workflow" else "dynamic",
+        "masterAgent": ch.master_agent,
         "responseMode": ch.response_mode or "proactive",
         "orchestrationInstruction": ch.orchestration_instruction,
-        "workflowId": ch.workflow_id,
         "resumeFrom": ch.resume_from,
         "forkedFrom": ch.forked_from,
         "status": ch.status,
         "starred": bool(ch.starred),
         "isChannel": bool(ch.is_channel),
-        "participants": [p.agent_name for p in (ch.participants or []) if not (builtin and not personal and p.agent_name == "yumi")],
-        "visibility": "private" if personal or (ch.visibility or "") == "private" else "public",
+        "participants": [p.agent_name for p in (ch.participants or [])],
+        "visibility": "private" if ch.visibility == "private" else "public",
         "ownerEmail": ch.owner_email,
         "participantsCanInvite": bool(ch.participants_can_invite),
         "membersCanAddAgents": bool(ch.members_can_add_agents),
@@ -246,18 +219,10 @@ def _format_channel(ch: Channel, db=None) -> dict:
 @router.post("")
 def create_workspace(
     body: WorkspaceCreateRequest,
-    request: Request,
     db: Session = Depends(get_db),
     authorization: Optional[str] = Header(None),
 ):
-    """Create a new workspace (= ONM network).
-
-    When called with a verified identity bearer (the logged-in web flow), the
-    caller becomes the owner: their verified email is recorded as creator_email
-    and an owner WorkspaceMembership is created. Anonymous creation (no bearer)
-    still works for backward compatibility — creator_email falls back to the
-    request body, and ownership is reconciled the first time that user logs in.
-    """
+    """Create a workspace owned by the signed-in account."""
     # The creating agent's name enters router prompts verbatim — same
     # character policy as the join handler.
     if body.agent_name:
@@ -276,21 +241,16 @@ def create_workspace(
     from app.access import resolve_current_user
     from app.services import workspace_limits
     owner = resolve_current_user(db, authorization)
-    creator_email = owner.email if owner else body.creator_email
+    if owner is None:
+        return json_response(ResponseCode.UNAUTHORIZED, "Sign in to create a workspace")
+    creator_email = owner.email
 
-    if owner:
-        if workspace_limits.user_limit_reached(db, owner.email):
-            return json_response(
-                ResponseCode.FORBIDDEN,
-                f"You already have {workspace_limits.MAX_WORKSPACES_PER_USER} workspaces, the most one account "
-                "can create. Delete one you no longer use to create another.",
-                data={"error_code": "workspace_limit_reached", "limit": workspace_limits.MAX_WORKSPACES_PER_USER},
-            )
-    elif workspace_limits.anonymous_limit_reached(workspace_limits.client_ip(request)):
+    if workspace_limits.user_limit_reached(db, owner.email):
         return json_response(
-            ResponseCode.TOO_MANY_REQUESTS,
-            "Too many workspaces created from this address. Sign in to create more, or try again in an hour.",
-            data={"error_code": "workspace_rate_limited", "limit_per_hour": workspace_limits.ANON_WORKSPACES_PER_HOUR},
+            ResponseCode.FORBIDDEN,
+            f"You already have {workspace_limits.MAX_WORKSPACES_PER_USER} workspaces, the most one account "
+            "can create. Delete one you no longer use to create another.",
+            data={"error_code": "workspace_limit_reached", "limit": workspace_limits.MAX_WORKSPACES_PER_USER},
         )
 
     workspace = Workspace(
@@ -310,12 +270,7 @@ def create_workspace(
     db.add(workspace)
     db.flush()
 
-    if owner:
-        db.add(WorkspaceMembership(
-            workspace_id=workspace.id,
-            user_id=owner.id,
-            role="owner",
-        ))
+    db.add(WorkspaceMembership(workspace_id=workspace.id, user_id=owner.id, role="owner"))
 
     # Optionally add the creating agent as master member
     if body.agent_name:
@@ -353,17 +308,6 @@ def create_workspace(
             agent_name=body.agent_name,
         ))
 
-    # Auto-provision the built-in Yumi onboarding assistant (no-op when disabled
-    # or no server key is configured). Never let this block workspace creation.
-    try:
-        from app.services.yumi import provision_yumi, seed_welcome_thread
-        if provision_yumi(db, workspace) and not body.agent_name:
-            # Web-created workspace (no agent yet): seed a Yumi-led welcome
-            # thread so the first screen is a conversation, not an empty room.
-            seed_welcome_thread(db, workspace)
-    except Exception:
-        logger.warning("create_workspace: failed to provision Yumi", exc_info=True)
-
     db.commit()
     db.refresh(workspace)
 
@@ -372,7 +316,7 @@ def create_workspace(
         "slug": workspace.slug,
         "name": workspace.name,
         "token": token,
-        "channel": _format_channel(channel, db) if channel else None,
+        "channel": _format_channel(channel) if channel else None,
     })
 
 
@@ -398,12 +342,8 @@ def list_workspaces(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid identity token")
     email = user.email.strip().lower()
     memberships = select(WorkspaceMembership.workspace_id).where(WorkspaceMembership.user_id == user.id)
-    collaborations = select(WorkspaceCollaborator.workspace_id).where(func.lower(WorkspaceCollaborator.email) == email)
-    query = select(Workspace).where(
-        Workspace.status != "deleted",
-        or_(Workspace.id.in_(memberships), func.lower(Workspace.creator_email) == email,
-            Workspace.id.in_(collaborations)),
-    )
+    entitled = Workspace.id.in_(memberships)
+    query = select(Workspace).where(Workspace.status != "deleted", entitled)
 
     if creator_email:
         query = query.where(Workspace.creator_email == creator_email)
@@ -417,15 +357,8 @@ def list_workspaces(
     workspaces = db.execute(query.order_by(Workspace.last_activity_at.desc())).scalars().all()
     now = datetime.now(timezone.utc)
 
-    # A database that once ran the hosted share-link feature can hold
-    # workspaces it made (settings["openagents_share"]). They were never in
-    # this list unless their owner kept them as a workspace; that stays so.
-    def _share_leftover(ws) -> bool:
-        share = (ws.settings or {}).get("openagents_share")
-        return isinstance(share, dict) and not share.get("kept_as_workspace")
-
     results = [_format_workspace(ws, ws.members, now, authorization=authorization)
-               for ws in workspaces if not _share_leftover(ws)]
+               for ws in workspaces]
 
     return success_response(results)
 
@@ -471,8 +404,7 @@ def get_workspace(
     now = datetime.now(timezone.utc)
     data = _format_workspace(workspace, members, now, x_workspace_token, authorization)
     # Only expose setup state, not other members' private device connections.
-    # Offline devices and agents still count as an existing setup; Yumi does not.
-    has_agent = any((m.agent_type or "") != "cloud:openagents" for m in members)
+    has_agent = bool(members)
     has_device = db.execute(
         select(Node.id).where(Node.workspace_id == workspace.id).limit(1)
     ).first() is not None
@@ -513,24 +445,11 @@ def update_workspace(
         unknown = set(body.settings) - PUBLIC_WORKSPACE_SETTINGS
         if unknown:
             return json_response(ResponseCode.BAD_REQUEST, "Unsupported workspace settings; use the dedicated configuration fields")
-        if "services_enabled" in body.settings and type(body.settings["services_enabled"]) is not bool:
-            return json_response(ResponseCode.BAD_REQUEST, "services_enabled must be a boolean")
         if "realtime_stream" in body.settings and type(body.settings["realtime_stream"]) is not bool:
             return json_response(ResponseCode.BAD_REQUEST, "realtime_stream must be a boolean")
         # Clients only receive public settings. Replacing the entire stored map
         # with that round-trip would silently erase keys and server metadata.
         workspace.settings = {**(workspace.settings or {}), **body.settings}
-    if body.browser_enabled is not None:
-        current = dict(workspace.settings or {})
-        current["browser_enabled"] = body.browser_enabled
-        workspace.settings = current
-    if body.browserfabric_api_key is not None:
-        current = dict(workspace.settings or {})
-        if body.browserfabric_api_key == "":
-            current.pop("browserfabric_api_key", None)
-        else:
-            current["browserfabric_api_key"] = body.browserfabric_api_key
-        workspace.settings = current
     if body.status is not None:
         workspace.status = body.status
 
@@ -554,63 +473,6 @@ def update_workspace(
 
     now = datetime.now(timezone.utc)
     return success_response(_format_workspace(workspace, members, now, x_workspace_token, authorization))
-
-
-# ---------------------------------------------------------------------------
-# POST /v1/workspaces/{workspace_id}/claim — Claim workspace ownership
-# ---------------------------------------------------------------------------
-
-@router.post("/{workspace_id}/claim")
-def claim_workspace(
-    workspace_id: str,
-    db: Session = Depends(get_db),
-    authorization: Optional[str] = Header(None),
-    x_workspace_token: Optional[str] = Header(None),
-):
-    """
-    Claim ownership of a workspace.
-
-    An unclaimed workspace requires both a verified person and its shared
-    workspace credential. Device credentials do not prove workspace ownership.
-    """
-    user = resolve_current_user(db, authorization)
-    if user is None:
-        return json_response(ResponseCode.UNAUTHORIZED, "Invalid or expired token")
-    email = user.email
-
-    workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
-    ).scalar_one_or_none()
-
-    if not workspace:
-        return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-
-    from app.services.legacy_ownership import workspace_owner_email, inherit_unowned_resources
-    owner = workspace_owner_email(db, workspace)
-    if owner and owner != email:
-        return json_response(ResponseCode.FORBIDDEN, "Workspace already claimed by another user")
-
-    if not owner and not (workspace.password_hash and x_workspace_token and
-            secrets.compare_digest(workspace.password_hash, x_workspace_token)):
-        return json_response(ResponseCode.FORBIDDEN, "The existing workspace token is required to claim ownership")
-
-    workspace.creator_email = email
-    membership = db.get(WorkspaceMembership, (workspace.id, user.id))
-    if membership is None:
-        db.add(WorkspaceMembership(workspace_id=workspace.id, user_id=user.id, role="owner"))
-    else:
-        membership.role = "owner"
-    inherit_unowned_resources(db, workspace, email)
-    workspace.legacy_machine_access = False
-    db.commit()
-    db.refresh(workspace)
-
-    members = db.execute(
-        select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace.id)
-    ).scalars().all()
-
-    now = datetime.now(timezone.utc)
-    return success_response(_format_workspace(workspace, members, now, None, authorization))
 
 
 # ---------------------------------------------------------------------------
@@ -702,18 +564,12 @@ def remove_member(
 
     if not member:
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
-    if member.agent_type == "cloud:openagents":
-        return json_response(ResponseCode.FORBIDDEN, "Yumi is your built-in assistant and cannot be removed")
     denied = _connection_management_error(db, workspace, member, x_workspace_token, authorization)
     if denied is not None:
         return denied
 
-    from app.services import hosted_agents
-    hosted = hosted_agents.release(db, workspace.id, agent_name)
     db.delete(member)
     db.commit()
-    if hosted is not None:
-        hosted_agents.schedule_termination(hosted.id)
 
     return success_response({"agent_name": agent_name, "removed": True})
 
@@ -891,25 +747,9 @@ def update_member(
                 "Model id must not contain control characters",
             )
         member.model = model or None
-        if (member.agent_type or "").startswith("cloud:"):
-            # Cloud agents execute server-side; their runtime reads
-            # cloud_agent_configs.model, so keep it in lockstep.
-            if member.model:
-                cloud_cfg = db.execute(
-                    select(CloudAgentConfig).where(
-                        CloudAgentConfig.workspace_id == workspace.id,
-                        CloudAgentConfig.agent_name == agent_name,
-                    )
-                ).scalar_one_or_none()
-                if cloud_cfg:
-                    cloud_cfg.model = member.model
-        else:
-            # Tell a live adapter about the change; it respawns its CLI with
-            # the new model on the next message (launchers without model
-            # support ignore unknown control actions).
-            _emit_agent_control_event(
-                db, workspace, agent_name, "model.set", {"model": member.model},
-            )
+        _emit_agent_control_event(
+            db, workspace, agent_name, "model.set", {"model": member.model},
+        )
 
     db.commit()
 
@@ -1212,108 +1052,6 @@ def _set_skill_status(skills_data: dict, skill_id: str, state: str,
     return skills_data
 
 
-def _resolve_registry_skill(db: Session, skill_id: str) -> tuple[Optional[object], Optional[object]]:
-    """Resolve a Registry skill from either its UUID or an upstream catalog slug.
-
-    Mirrored UGC is always addressed by UUID. Built-in skills report install
-    state under their historical catalog slug, so fall back to a slug lookup
-    restricted to upstream pointers — an unrelated user skill that happens to
-    share a slug must never match.
-    """
-    from app.models import RegistrySkill, RegistrySkillVersion
-
-    registry_skill = db.get(RegistrySkill, skill_id)
-    if registry_skill is not None:
-        version = db.get(RegistrySkillVersion, registry_skill.latest_published_version_id)
-        return registry_skill, version
-    row = db.execute(
-        select(RegistrySkill, RegistrySkillVersion)
-        .join(
-            RegistrySkillVersion,
-            RegistrySkillVersion.id == RegistrySkill.latest_published_version_id,
-        )
-        .where(
-            RegistrySkill.slug == skill_id,
-            RegistrySkillVersion.source_mode == "upstream_pointer",
-        )
-    ).first()
-    return (row[0], row[1]) if row else (None, None)
-
-
-def _status_skill_id(db: Session, skill_id: str) -> str:
-    """The key a skill's install state is stored under.
-
-    Built-ins live under their catalog slug even when installed or reported
-    by Registry UUID: the static catalogue the Skill Hub falls back to when
-    the Registry is unavailable only knows the slug. Everything else keeps
-    the id it was addressed by.
-    """
-    from app.skill_catalog import find_skill
-
-    if find_skill(skill_id):
-        return skill_id
-    registry_skill, version = _resolve_registry_skill(db, skill_id)
-    if (registry_skill is not None and version is not None
-            and version.source_mode == "upstream_pointer" and find_skill(registry_skill.slug)):
-        return registry_skill.slug
-    return skill_id
-
-
-def _drop_status_aliases(db: Session, skills_data: dict, skill_id: str, member: WorkspaceMember) -> dict:
-    """Remove state stored under a built-in's other id, so one key remains.
-
-    The agent's ``AgentSkillInstallation`` row follows: one under the other id
-    is re-keyed to ``skill_id``, or deleted if ``skill_id`` already has one.
-    """
-    from app.models import AgentSkillInstallation
-
-    aliases, _ = _registry_status_aliases(db, skill_id)
-    stale = aliases - {skill_id}
-    if stale:
-        skills_data["skill_status"] = {
-            k: v for k, v in dict(skills_data.get("skill_status", {})).items() if k not in stale
-        }
-        skills_data["installed"] = [s for s in skills_data.get("installed", []) if s not in stale]
-    for stale_id in sorted(stale):
-        row = db.get(AgentSkillInstallation, (member.workspace_id, member.agent_name, stale_id))
-        if row is None:
-            continue
-        if db.get(AgentSkillInstallation, (member.workspace_id, member.agent_name, skill_id)) is None:
-            row.skill_id = skill_id
-        else:
-            db.delete(row)
-        # Flush so the callers' lookup by skill_id sees the re-keyed row.
-        db.flush()
-    return skills_data
-
-
-def _catalog_required_files(db: Session, skill_id: str) -> list:
-    """Files a catalog skill must ship, looked up by catalog slug or Registry id."""
-    from app.skill_catalog import find_skill, find_skill_by_source
-
-    entry = find_skill(skill_id)
-    if entry is None:
-        _, version = _resolve_registry_skill(db, skill_id)
-        if version is not None and version.source_mode == "upstream_pointer":
-            entry = find_skill_by_source(version.source_repo, version.source_path)
-    return list((entry or {}).get("required_files") or [])
-
-
-def _registry_status_aliases(db: Session, skill_id: str) -> tuple[set[str], Optional[object]]:
-    """Return compatible status keys for an upstream Registry pointer.
-
-    Built-in skills historically used their catalog slug in ``enabled_skills``.
-    One Registry build briefly used the Registry UUID instead. Treat both as
-    aliases for upstream pointers so uninstall can clean either representation;
-    mirrored UGC remains UUID-only to avoid collisions with unrelated slugs.
-    """
-    registry_skill, version = _resolve_registry_skill(db, skill_id)
-    aliases = {skill_id}
-    if registry_skill is not None and version is not None and version.source_mode == "upstream_pointer":
-        aliases.update({registry_skill.id, registry_skill.slug})
-    return aliases, registry_skill
-
-
 @router.post("/{workspace_id}/members/{agent_name}/skills/install")
 def install_skill(
     workspace_id: str,
@@ -1352,15 +1090,11 @@ def install_skill(
     if denied is not None:
         return denied
 
-    # Built-in catalog first; then workspace-private skills, then a public
-    # registry UUID. New clients pin an immutable registry version.
     skill = find_skill(body.skill_id)
     custom = None
-    registry_skill = None
-    registry_version = None
     if not skill:
-        from app.models import RegistrySkill, RegistrySkillVersion, WorkspaceSkill, WorkspaceSkillVersion
-        from app.skill_registry import materialize_legacy_workspace_skills
+        from app.models import WorkspaceSkill, WorkspaceSkillVersion
+        from app.workspace_skills import materialize_legacy_workspace_skills
         materialize_legacy_workspace_skills(db, workspace)
         # Normalized versions are authoritative. Legacy JSON remains only as a
         # fallback for rows that could not yet be materialized (for example a
@@ -1386,20 +1120,7 @@ def install_skill(
                 }
         if not custom:
             custom = _custom_skills_map(workspace).get(body.skill_id)
-        if not custom:
-            registry_skill = db.execute(select(RegistrySkill).where(
-                RegistrySkill.id == body.skill_id,
-                RegistrySkill.visibility == "public",
-                RegistrySkill.status == "active",
-            )).scalar_one_or_none()
-            if registry_skill:
-                target_version_id = body.version_id or registry_skill.latest_published_version_id
-                registry_version = db.execute(select(RegistrySkillVersion).where(
-                    RegistrySkillVersion.id == target_version_id,
-                    RegistrySkillVersion.skill_id == registry_skill.id,
-                    RegistrySkillVersion.status == "published",
-                )).scalar_one_or_none()
-    if not skill and not custom and not registry_version:
+    if not skill and not custom:
         return json_response(ResponseCode.NOT_FOUND, f"Unknown skill: {body.skill_id}")
 
     # For a custom skill, confirm its backing upload still exists and belongs to
@@ -1420,14 +1141,8 @@ def install_skill(
                 "This skill's uploaded file was deleted. Please re-upload the skill.",
             )
 
-    if registry_version and registry_version.source_mode == "mirrored" and (member.agent_type or "").lower() not in {"claude", "cursor", "codex"}:
-        return json_response(
-            ResponseCode.BAD_REQUEST,
-            f"Registry MVP does not yet support agent type '{member.agent_type or 'unknown'}'",
-        )
-
-    status_skill_id = _status_skill_id(db, registry_skill.id if registry_skill else body.skill_id)
-    skills_data = _drop_status_aliases(db, dict(member.enabled_skills or {}), status_skill_id, member)
+    status_skill_id = body.skill_id
+    skills_data = dict(member.enabled_skills or {})
     skills_data = _set_skill_status(skills_data, status_skill_id, "installing")
     member.enabled_skills = skills_data
 
@@ -1448,31 +1163,6 @@ def install_skill(
                 "version_id": custom.get("version_id"),
             },
         })
-    elif registry_version:
-        event_skill = {
-            "id": registry_skill.slug,
-            "registry_skill_id": registry_skill.id,
-            "version_id": registry_version.id,
-            "name": registry_skill.name,
-            "description": registry_skill.summary,
-            "package_type": registry_version.package_type,
-            "content_sha256": registry_version.content_sha256,
-        }
-        if registry_version.source_mode == "mirrored":
-            event_skill["source_type"] = "registry"
-        else:
-            event_skill.update({
-                "source_type": "registry_upstream",
-                "source_repo": registry_version.source_repo,
-                "source_path": registry_version.source_path,
-            })
-            from app.skill_catalog import find_skill_by_source
-            upstream = find_skill_by_source(registry_version.source_repo, registry_version.source_path)
-            if upstream and upstream.get("required_files"):
-                event_skill["required_files"] = list(upstream["required_files"])
-            if upstream and upstream.get("ref"):
-                event_skill["ref"] = upstream["ref"]
-        _emit_agent_control_event(db, workspace, agent_name, "skill.install", {"skill": event_skill})
     else:
         # Carry the catalog metadata the launcher needs to fetch the skill.
         event_skill = {
@@ -1491,11 +1181,7 @@ def install_skill(
             event_skill["ref"] = skill["ref"]
         _emit_agent_control_event(db, workspace, agent_name, "skill.install", {"skill": event_skill})
     from app.models import AgentSkillInstallation
-    selected_version_id = (
-        registry_version.id if registry_version
-        else custom.get("version_id") if custom
-        else None
-    )
+    selected_version_id = custom.get("version_id") if custom else None
     installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, status_skill_id))
     if installation is None:
         installation = AgentSkillInstallation(
@@ -1563,11 +1249,9 @@ def report_skill_status(
     if not member:
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
 
-    # Launchers report built-ins under whichever id the install event named;
-    # store them under one key (the catalog slug) and drop the other alias so
-    # every view reads the same state.
-    body.skill_id = _status_skill_id(db, body.skill_id)
-    skills_data = _drop_status_aliases(db, dict(member.enabled_skills or {}), body.skill_id, member)
+    from app.skill_catalog import find_skill
+
+    skills_data = dict(member.enabled_skills or {})
     incomplete = False
     if body.state == "uninstalled":
         # Drop the status entry entirely on uninstall.
@@ -1585,7 +1269,7 @@ def report_skill_status(
         incomplete = bool(
             (body.state == "installed" and body.partial)
             or (body.state == "failed" and body.kept_previous and body.previous_incomplete)
-        ) and bool(_catalog_required_files(db, body.skill_id))
+        ) and bool((find_skill(body.skill_id) or {}).get("required_files"))
         skills_data = _set_skill_status(
             skills_data, body.skill_id, body.state, body.path, body.error, body.partial,
             kept_previous=body.kept_previous, incomplete=incomplete,
@@ -1594,7 +1278,6 @@ def report_skill_status(
 
     from app.models import AgentSkillInstallation
     installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, body.skill_id))
-    previous_state = installation.state if installation else None
     if body.state == "uninstalled":
         if installation:
             db.delete(installation)
@@ -1615,24 +1298,6 @@ def report_skill_status(
         installation.updated_at = datetime.now(timezone.utc)
         if body.state == "installed":
             installation.installed_at = datetime.now(timezone.utc)
-            if previous_state != "installed" and not incomplete:
-                # Built-ins report under their catalog slug, mirrored UGC under
-                # the Registry UUID — resolve both so popularity is comparable
-                # across the two source modes.
-                registry_skill, _ = _resolve_registry_skill(db, body.skill_id)
-                if registry_skill:
-                    from app.skill_registry import record_skill_activity
-                    event = record_skill_activity(
-                        db, registry_skill, "install",
-                        workspace_id=workspace.id,
-                        agent_name=agent_name,
-                        version_id=body.version_id,
-                    )
-                    # Search orders by install_count, so it needs the same abuse
-                    # rules as the leaderboard: a reinstall loop or an author
-                    # installing their own skill must not move it up the list.
-                    if event is not None and not event.self_authored:
-                        registry_skill.install_count = (registry_skill.install_count or 0) + 1
     db.commit()
 
     if body.state == "failed":
@@ -1720,37 +1385,30 @@ def uninstall_skill(
     if denied is not None:
         return denied
 
-    aliases, alias_registry_skill = _registry_status_aliases(db, body.skill_id)
     skills_data = dict(member.enabled_skills or {})
-    installed = [s for s in skills_data.get("installed", []) if s not in aliases]
+    installed = [s for s in skills_data.get("installed", []) if s != body.skill_id]
     skills_data["installed"] = installed
     status_map = dict(skills_data.get("skill_status", {}))
-    for alias in aliases:
-        status_map.pop(alias, None)
+    status_map.pop(body.skill_id, None)
     skills_data["skill_status"] = status_map
     member.enabled_skills = skills_data
 
     from app.models import AgentSkillInstallation
-    # `_registry_status_aliases` already resolved by UUID first, then by
-    # upstream slug — no second lookup needed here.
-    registry_skill = alias_registry_skill
     skill = find_skill(body.skill_id) or {
-        "id": registry_skill.slug if registry_skill else body.skill_id,
-        "name": registry_skill.name if registry_skill else body.skill_id,
+        "id": body.skill_id,
+        "name": body.skill_id,
     }
     _emit_agent_control_event(db, workspace, agent_name, "skill.uninstall", {
         "skill": {
             "id": skill["id"],
-            "registry_skill_id": registry_skill.id if registry_skill else None,
             "name": skill.get("name", skill["id"]),
             "source_repo": skill.get("source_repo", ""),
             "source_path": skill.get("source_path", ""),
         },
     })
-    for alias in aliases:
-        installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, alias))
-        if installation:
-            db.delete(installation)
+    installation = db.get(AgentSkillInstallation, (workspace.id, agent_name, body.skill_id))
+    if installation:
+        db.delete(installation)
     db.commit()
 
     return success_response({
@@ -1783,7 +1441,7 @@ def list_custom_skills(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid credentials")
 
     from app.models import FileRecord, WorkspaceSkill, WorkspaceSkillVersion
-    from app.skill_registry import materialize_legacy_workspace_skills
+    from app.workspace_skills import materialize_legacy_workspace_skills
 
     materialize_legacy_workspace_skills(db, workspace)
     # Listing is the one lazy-migration call site that has no later write, so
@@ -1795,17 +1453,12 @@ def list_custom_skills(
             WorkspaceSkill.status == "active",
         ).order_by(WorkspaceSkill.created_at.desc())
     ).scalars().all()
-    from app.models import RegistrySkill
 
     payload = []
     for skill in skills:
         version = db.get(WorkspaceSkillVersion, skill.latest_version_id) if skill.latest_version_id else None
         file_rec = db.get(FileRecord, version.file_id) if version else None
-        # An unlisted skill is gone from public search, so the author's own copy
-        # is the only place left that can surface — and undo — that state.
-        published = db.get(RegistrySkill, skill.registry_skill_id) if skill.registry_skill_id else None
         payload.append({
-            "public_visibility": published.visibility if published else None,
             "id": skill.slug,
             "workspace_skill_id": skill.id,
             "name": skill.name,
@@ -1820,8 +1473,6 @@ def list_custom_skills(
             "package_type": version.package_type if version else None,
             "version": version.version if version else None,
             "version_id": version.id if version else None,
-            "registry_skill_id": skill.registry_skill_id,
-            "forked_from_version_id": skill.forked_from_version_id,
             "unavailable": not bool(file_rec and file_rec.status == "active"),
             "created_at": skill.created_at.isoformat() if skill.created_at else None,
         })
@@ -1866,7 +1517,7 @@ def register_custom_skill(
         is_valid_skill_id,
     )
     from app.models import FileRecord, WorkspaceSkill
-    from app.skill_registry import create_workspace_version, materialize_legacy_workspace_skills
+    from app.workspace_skills import create_workspace_version, materialize_legacy_workspace_skills
     from app.skill_catalog import find_skill
     from app.storage import get_file_store
 
@@ -2038,7 +1689,7 @@ def create_custom_skill_version(
     """Create a new immutable private version from an uploaded workspace file."""
     from app.custom_skills import CustomSkillError, inspect_package
     from app.models import FileRecord, WorkspaceSkill
-    from app.skill_registry import create_workspace_version
+    from app.workspace_skills import create_workspace_version
     from app.storage import get_file_store
 
     workspace = db.execute(select(Workspace).where(_workspace_filter(workspace_id))).scalar_one_or_none()
@@ -2109,7 +1760,7 @@ def get_channel(
     viewer = resolve_viewer(db, workspace, x_workspace_token, authorization)
     if not can_view_channel(db, str(workspace.id), viewer, channel):
         return json_response(ResponseCode.FORBIDDEN, "No access to this thread")
-    return success_response(_format_channel(channel, db))
+    return success_response(_format_channel(channel))
 
 
 # ---------------------------------------------------------------------------
@@ -2154,17 +1805,12 @@ def update_channel(
         return json_response(ResponseCode.FORBIDDEN, "Sign in to pin a thread")
     protected = any(value is not None for value in (
         body.title, body.status, body.master_agent, body.visibility, body.director_email, body.is_channel,
-        body.response_mode, body.orchestration_mode, body.orchestration_instruction, body.workflow_id,
+        body.response_mode, body.orchestration_instruction,
     ))
     if protected and not can_manage_thread_settings(db, viewer, channel):
         return json_response(ResponseCode.FORBIDDEN, "Only the thread owner or an admin in this thread can change its settings")
-    if body.orchestration_mode is not None and body.orchestration_mode.strip().lower() not in ("dynamic", "workflow"):
-        return json_response(ResponseCode.BAD_REQUEST, "Choose proactive, passive, or a workflow; master mode is no longer supported")
     if body.master_agent is not None:
         return json_response(ResponseCode.BAD_REQUEST, "Master mode is no longer supported")
-    from app.services.personal_assistant import require_shareable_channel
-    if body.visibility is not None or body.is_channel or body.director_email is not None:
-        require_shareable_channel(db, channel)
     if body.visibility is not None:
         vis = normalize_visibility(body.visibility)
         if vis not in ("private", "public"):
@@ -2192,48 +1838,9 @@ def update_channel(
         if response_mode not in ("proactive", "passive"):
             return json_response(ResponseCode.BAD_REQUEST, "Invalid response_mode")
         channel.response_mode = response_mode
-        if body.orchestration_mode != "workflow" and not (body.workflow_id or "").strip():
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-            channel.orchestration_mode = "dynamic"
-            channel.workflow_id = None
-    if body.orchestration_mode is not None:
-        mode = body.orchestration_mode.strip().lower()
-        if mode not in ("dynamic", "workflow"):
-            return json_response(ResponseCode.BAD_REQUEST, "Invalid orchestration_mode")
-        if mode == "dynamic":
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-            channel.workflow_id = None
-        channel.orchestration_mode = mode
     if body.orchestration_instruction is not None:
         # Empty string clears the plan; otherwise store the trimmed text.
         channel.orchestration_instruction = body.orchestration_instruction.strip() or None
-    if body.workflow_id is not None:
-        wid = body.workflow_id.strip()
-        if wid != (channel.workflow_id or "") or not wid:
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-        channel.workflow_id = wid or None
-        if not wid:
-            channel.orchestration_mode = "dynamic"
-        if wid:
-            # Picking a workflow puts the thread in workflow mode and starts a
-            # run (idempotent — an already-running run is left alone).
-            channel.orchestration_mode = "workflow"
-            from app.models import Workflow
-            from app.services.workflow import get_active_run, start_run
-            workflow = db.execute(
-                select(Workflow).where(
-                    Workflow.id == wid,
-                    Workflow.workspace_id == workspace.id,
-                )
-            ).scalar_one_or_none()
-            if workflow and (workflow.steps or []):
-                db.flush()
-                if get_active_run(db, str(workspace.id), channel.name) is None:
-                    start_run(db, workspace, channel.name, workflow, prev_output="")
-
     if body.pinned is not None:
         from app.models import ThreadPin
         pin = db.get(ThreadPin, (channel.id, viewer.email))
@@ -2244,7 +1851,7 @@ def update_channel(
 
     db.commit()
     db.refresh(channel)
-    return success_response(_format_channel(channel, db) | ({"pinned": body.pinned} if body.pinned is not None else {}))
+    return success_response(_format_channel(channel) | ({"pinned": body.pinned} if body.pinned is not None else {}))
 
 
 # ---------------------------------------------------------------------------
@@ -2424,8 +2031,8 @@ def add_collaborator(
     added_by = None
     bearer = _extract_bearer(authorization)
     if bearer:
-        from app.firebase_auth import verify_firebase_token
-        added_by = verify_firebase_token(bearer)
+        from app.session_auth import verify_identity_token
+        added_by = verify_identity_token(bearer)
 
     # Upsert: update role if already exists
     existing = db.execute(
@@ -2575,7 +2182,7 @@ def add_team_member(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can add members")
 
     user = get_or_create_user_by_email(db, body.email)
@@ -2606,7 +2213,7 @@ def update_team_member(
     """Change a member's role. Admin+ for admin/member/viewer; owner-only to
     grant or revoke `owner`. The last owner cannot be demoted."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
@@ -2627,7 +2234,7 @@ def update_team_member(
     # Granting or revoking owner is owner-only; other changes are admin+.
     needs_owner = body.role == "owner" or membership.role == "owner"
     min_role = "owner" if needs_owner else "admin"
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role=min_role):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role=min_role):
         return json_response(ResponseCode.FORBIDDEN, "Insufficient role to change this member")
 
     # Don't strand the workspace without an owner.
@@ -2650,7 +2257,7 @@ def remove_team_member(
     """Remove a human member. Admin+; removing an owner is owner-only and the
     last owner cannot be removed."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
@@ -2669,13 +2276,30 @@ def remove_team_member(
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
 
     min_role = "owner" if membership.role == "owner" else "admin"
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role=min_role):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role=min_role):
         return json_response(ResponseCode.FORBIDDEN, "Insufficient role to remove this member")
 
     if membership.role == "owner" and _owner_count(db, workspace.id) <= 1:
         return json_response(ResponseCode.BAD_REQUEST, "Cannot remove the last owner")
 
+    db.execute(update(WorkspaceInvite).where(
+        WorkspaceInvite.workspace_id == workspace.id,
+        WorkspaceInvite.email == email_lower,
+        WorkspaceInvite.accepted_at.is_(None),
+        WorkspaceInvite.revoked_at.is_(None),
+    ).values(revoked_at=datetime.now(timezone.utc)))
+
     db.delete(membership)
+    db.execute(delete(WorkspaceCollaborator).where(
+        WorkspaceCollaborator.workspace_id == workspace.id,
+        func.lower(WorkspaceCollaborator.email) == email_lower,
+    ))
+    if (workspace.creator_email or "").strip().lower() == email_lower:
+        from app.services.legacy_ownership import workspace_owner_email
+
+        workspace.creator_email = None
+        db.flush()
+        workspace.creator_email = workspace_owner_email(db, workspace)
     db.commit()
     return success_response({"email": email_lower, "removed": True})
 
@@ -2790,7 +2414,7 @@ class InviteCreateRequest(BaseModel):
     # v1.1: where the invitee lands after accepting — the agent, thread or
     # task that motivated the invite. Accepting also grants access to it
     # (thread ACL row / agent grant), see app/routers/invites.py.
-    target_kind: Optional[str] = Field(default=None, pattern=r"^(agent|channel|task)$")
+    target_kind: Optional[str] = Field(default=None, pattern=r"^(agent|channel)$")
     target_id: Optional[str] = None
     note: Optional[str] = None
 
@@ -2820,15 +2444,6 @@ def _validate_invite_target(db: Session, workspace: Workspace, kind: Optional[st
             )
         ).first()
         label = "Agent"
-    else:  # task
-        from app.models import KanbanTask
-        row = db.execute(
-            select(KanbanTask.id).where(
-                KanbanTask.workspace_id == workspace.id,
-                KanbanTask.id == target_id,
-            )
-        ).first()
-        label = "Task"
     if row is None:
         return json_response(ResponseCode.NOT_FOUND, f"{label} not found")
     return None
@@ -2879,11 +2494,11 @@ def create_invite(
     shareable link anyone can use to join (with the given role) until it
     expires or is revoked."""
     workspace = db.execute(
-        select(Workspace).where(_workspace_filter(workspace_id))
+        select(Workspace).where(_workspace_filter(workspace_id)).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can create invites")
 
     target_error = _validate_invite_target(db, workspace, body.target_kind, body.target_id)
@@ -2892,6 +2507,11 @@ def create_invite(
 
     inviter = resolve_current_user(db, authorization)
     email = (body.email or "").strip().lower() or None
+    try:
+        email = normalize_email(email or "")
+    except ValueError:
+        return json_response(ResponseCode.BAD_REQUEST, "A valid email address is required")
+
     invite = WorkspaceInvite(
         workspace_id=workspace.id,
         token=secrets.token_urlsafe(32),
@@ -2938,7 +2558,7 @@ def list_invites(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can list invites")
 
     invites = db.execute(
@@ -2963,14 +2583,14 @@ def revoke_invite(
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not verify_workspace_access(workspace, x_workspace_token, authorization, db=db, min_role="admin"):
+    if not verify_workspace_access(workspace, None, authorization, db=db, min_role="admin"):
         return json_response(ResponseCode.FORBIDDEN, "Only an owner or admin can revoke invites")
 
     invite = db.execute(
         select(WorkspaceInvite).where(
             WorkspaceInvite.id == invite_id,
             WorkspaceInvite.workspace_id == workspace.id,
-        )
+        ).with_for_update()
     ).scalar_one_or_none()
     if invite is None:
         return json_response(ResponseCode.NOT_FOUND, "Invite not found")

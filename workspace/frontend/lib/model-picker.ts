@@ -30,20 +30,19 @@ export function hostOf(url: string | null | undefined): string | null {
 export function curatedModelsFitEndpoint({
   baseUrlHost,
   modelsProvider,
-  providers,
+  providerBaseUrl,
 }: {
   /** From the node roster; absent when the agent uses its CLI's default endpoint. */
   baseUrlHost: string | null | undefined;
   /** The provider the list comes from; null for a list the agent's vendor curates. */
   modelsProvider: string | null | undefined;
-  providers: { name: string; base_url?: string | null }[];
+  providerBaseUrl?: string | null;
 }): boolean {
   const host = (baseUrlHost || '').trim().toLowerCase();
   if (!host) return true;
   // A vendor-curated list (Copilot, Cursor, OpenCode Zen…) is for that vendor's
   // own service, which no base URL override points at.
   if (!modelsProvider) return false;
-  const provider = providers.find((p) => p.name === modelsProvider);
-  const providerHost = hostOf(provider?.base_url) || SDK_DEFAULT_HOSTS[modelsProvider] || null;
+  const providerHost = hostOf(providerBaseUrl) || SDK_DEFAULT_HOSTS[modelsProvider] || null;
   return providerHost === host;
 }

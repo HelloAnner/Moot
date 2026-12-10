@@ -187,13 +187,6 @@ const PI_LISTING = [
 ].join('\n');
 
 describe('parsePiModels', () => {
-  it('reads the Pi table with provider-qualified ids, preserving distinct providers', () => {
-    assert.deepEqual(parsePiModels('\x1b[32m' + PI_LISTING + '\x1b[0m'), [
-      { id: 'openai/gpt-6.1-sol', label: 'gpt-6.1-sol (openai)' },
-      { id: 'openai/gpt-6.1-terra', label: 'gpt-6.1-terra (openai)' },
-      { id: 'custom/gpt-6.1-sol', label: 'gpt-6.1-sol (custom)' },
-    ]);
-  });
 
   it('only offers the explicitly configured provider, case-insensitively', () => {
     assert.deepEqual(parsePiModels(PI_LISTING, { PI_PROVIDER: ' CUSTOM ' }), [
@@ -211,11 +204,6 @@ describe('parsePiModels', () => {
     ]);
   });
 
-  it('caps Pi output at the heartbeat model limit', () => {
-    const text = 'provider model context max-out thinking images\n' +
-      Array.from({ length: 150 }, (_, i) => 'openai m-' + i + ' 200K 16K no yes').join('\n');
-    assert.equal(parsePiModels(text).length, 100);
-  });
 });
 
 describe('listCliModels', () => {
@@ -226,20 +214,6 @@ describe('listCliModels', () => {
     assert.equal(supportsCliModels('constructor'), false);
   });
 
-  it('asks Pi for its models without a prompt and on the device sign-in', async () => {
-    assert.equal(supportsCliModels('pi'), true);
-    assert.equal(cliModelsWithKey('pi'), false);
-    const { calls, spawnImpl } = fakeSpawn(answers(PI_LISTING));
-    const res = await listCliModels(connector({ typeEnv: { LLM_API_KEY: 'type-key' } }), 'pi', {
-      spawnImpl, agentEnv: { OPENAGENTS_AUTH_MODE: 'cli_login', PI_PROVIDER: 'openai' },
-    });
-    assert.deepEqual(calls[0].args, ['--no-approve', '--no-extensions', '--no-skills', '--list-models']);
-    assert.equal(calls[0].options.stdio[0], 'ignore');
-    assert.equal(calls[0].options.env.LLM_API_KEY, undefined);
-    assert.equal(calls[0].options.env.PI_SKIP_VERSION_CHECK, '1');
-    assert.equal(res.ok, true);
-    assert.deepEqual(res.models.map(m => m.id), ['openai/gpt-6.1-sol', 'openai/gpt-6.1-terra']);
-  });
 
   it('asks the Codex CLI for its catalog', async () => {
     const { calls, spawnImpl } = fakeSpawn(answers(CODEX_CATALOG));
@@ -262,21 +236,6 @@ describe('listCliModels', () => {
     assert.equal(res.models[0].id, 'opus[1m]');
   });
 
-  it('asks Qoder with its token, and keeps a first start from editing rc files', async () => {
-    assert.equal(cliModelsWithKey('qoder'), true);
-    assert.equal(cliModelsWithKey('qoder-cn'), true);
-    assert.equal(cliModelsWithKey('codex'), false);
-    const { calls, spawnImpl } = fakeSpawn(answers('MODEL\nAuto\nLite\n'));
-    const res = await listCliModels(
-      connector({ typeEnv: { QODER_PERSONAL_ACCESS_TOKEN: 'pat-123456789' } }),
-      'qoder',
-      { spawnImpl },
-    );
-    assert.deepEqual(calls[0].args, ['--list-models']);
-    assert.equal(calls[0].options.env.QODER_PERSONAL_ACCESS_TOKEN, 'pat-123456789');
-    assert.equal(calls[0].options.env.QODER_NO_RC, '1');
-    assert.deepEqual(res.models.map((m) => m.id), ['Auto', 'Lite']);
-  });
 
   it('asks on the sign-in, without the key saved for the type', async () => {
     const { calls, spawnImpl } = fakeSpawn(answers(CODEX_CATALOG));

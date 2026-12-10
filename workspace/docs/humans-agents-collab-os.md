@@ -23,7 +23,7 @@ features onto concrete milestones and is the plan we are executing.
 | 2 | ha-routing | **Routing** — @mention either kind, mixed threads, tool steps inline, same status dots | Partial. Agents in composer autocomplete, humans are not. Tool steps are regex-parsed from markdown. Status was online/offline only → **now also "waiting" (amber) when an agent has a pending approval.** |
 | 3 | ha-approvals | **Approvals** — gates in the conversation, policy decides who must sign off | **Phase 1 shipped on this branch** (see below). |
 | 4 | ha-tasks | **Tasks** — one board, cards for people and agents, Needs-approval column | Partial. Kanban exists with agent assignees + classifier-driven `need_input`. **Approval requests now park/unpark the card deterministically.** No human assignees yet. |
-| 5 | ha-context | **Shared context** — files, knowledge, shared browser | Mostly there. No "decisions" knowledge type. |
+| 5 | ha-context | **Shared context** — files and knowledge | Mostly there. No "decisions" knowledge type. |
 | 6 | ha-anywhere | **Escalation / inbox** — agents page people, people redirect agents, mobile | Partial. Inbox + FCM push exist and **approval requests file a high-priority `approval` notification**. Inbox is workspace-wide, not per-person; no web push. |
 | 7 | ha-audit | **Audit** — every action attributable, replayable, exportable | Missing. `events` is a de-facto log; no admin activity page, no CSV, no actor/approval linkage. Approvals now record who/role/when for their slice. |
 | 8 | ha-byoa | **Bring your own agent** — any vendor, one membership | Strong catalog (22 harnesses). Grants are coarse skill toggles; no per-tool policy. |

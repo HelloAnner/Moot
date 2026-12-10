@@ -1,10 +1,11 @@
 """Issues get a per-workspace number used in short links (/issues/42)."""
 
+from tests.conftest import seed_workspace
 from tests.test_issues import create, headers, path
 
 
 def second_workspace(client):
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "Other", "agent_name": "agent-beta", "creator_email": "other@example.com",
     })
     assert resp.status_code == 200

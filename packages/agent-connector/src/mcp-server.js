@@ -77,33 +77,6 @@ function buildToolDefs(disabledModules) {
         },
       },
       {
-        name: 'workspace_publish_project',
-        description: 'Publish a static web project as one previewable artifact. Include its HTML, images, CSS, JavaScript and data using relative paths. No servers or dependencies are installed. Exclude secrets and hidden files. Reuse project_id and expected_revision to update while keeping its link and pins.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            title: { type: 'string' }, entrypoint: { type: 'string', description: 'Relative HTML entry page, usually index.html' },
-            project_id: { type: 'string' }, expected_revision: { type: 'string', description: 'Revision returned by the last publish or preview' },
-            files: { type: 'array', maxItems: 500, items: { type: 'object', properties: {
-              path: { type: 'string' }, content: { type: 'string', description: 'UTF-8 text, or use content_base64 for binary files' },
-              content_base64: { type: 'string' },
-            }, required: ['path'] } },
-          }, required: ['title', 'files'],
-        },
-      },
-      {
-        name: 'workspace_share_live_preview',
-        description: 'Show a running web server (dev server, app with a backend) in the workspace preview panel at full size, instead of opening a browser tab. The url must be https: expose a local server first, e.g. cloudflared tunnel --url http://localhost:3000. Pass preview_id to point an existing preview at a new address (a restarted tunnel) while keeping its link and pins. Static sites: use workspace_publish_project instead.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'https address of the running site' },
-            title: { type: 'string' },
-            preview_id: { type: 'string', description: 'Existing live preview to update' },
-          }, required: ['url'],
-        },
-      },
-      {
         name: 'workspace_write_file',
         description: 'Write/upload a file to shared workspace storage.',
         inputSchema: {
@@ -166,140 +139,18 @@ function buildToolDefs(disabledModules) {
     );
   }
 
-  // -- Browser module --
-  if (!disabledModules.has('browser')) {
-    tools.push(
-      {
-        name: 'workspace_fetch_url',
-        description:
-          'Read a web page as text WITHOUT opening a shared browser tab. Preferred way to read any URL: ' +
-          'tries a fast static fetch first, and automatically renders JavaScript-heavy pages (Notion, SPAs) ' +
-          'using BrowserFabric. Only open a shared browser tab (workspace_browser_open) when you ' +
-          'need to interact with the page (click/type/login) or the result says AUTH_REQUIRED.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'URL to fetch (http/https)' },
-            mode: {
-              type: 'string',
-              enum: ['auto', 'static', 'render'],
-              description: 'auto (default): static first, browser render if needed. static: never use a browser. render: force browser rendering.',
-            },
-            max_chars: { type: 'number', description: 'Max characters of content to return (default 20000)' },
-          },
-          required: ['url'],
-        },
+  tools.push({
+    name: 'workspace_fetch_url',
+    description: 'Read the text of a public web page over static HTTP.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Public URL (http/https)' },
+        max_chars: { type: 'number', description: 'Maximum characters to return (default 20000)' },
       },
-      {
-        name: 'workspace_browser_open',
-        description:
-          'Open a new saved shared browser tab. Reuse existing tabs first. Use context_name to reuse a saved browser context ' +
-          '(preserves cookies/login sessions). List contexts with workspace_browser_list_contexts.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: 'URL to open (default: about:blank)' },
-            context_name: { type: 'string', description: 'Name of a persistent browser context (e.g. "Hackernews"). Preserves login cookies across sessions.' },
-          },
-        },
-      },
-      {
-        name: 'workspace_browser_navigate',
-        description: 'Navigate a browser tab to a URL.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            url: { type: 'string', description: 'URL to navigate to' },
-          },
-          required: ['tab_id', 'url'],
-        },
-      },
-      {
-        name: 'workspace_browser_click',
-        description: 'Click an element in a browser tab by CSS selector.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            selector: { type: 'string', description: 'CSS selector of element to click' },
-          },
-          required: ['tab_id', 'selector'],
-        },
-      },
-      {
-        name: 'workspace_browser_type',
-        description: 'Type text into an element in a browser tab.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            selector: { type: 'string', description: 'CSS selector of input element' },
-            text: { type: 'string', description: 'Text to type' },
-          },
-          required: ['tab_id', 'selector', 'text'],
-        },
-      },
-      {
-        name: 'workspace_browser_upload',
-        description: 'Upload a file or image into a page\'s file input (no file dialog needed). Open the site\'s upload UI first (e.g. Medium "+" → Image) so the input exists. Give a local file path, or a workspace file_id. Max 5 files / 10 MiB. The site may upload immediately; check the page afterwards.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-            path: { type: 'string', description: 'Path of a local file on this machine to upload' },
-            file_id: { type: 'string', description: 'ID of a workspace shared file to upload (alternative to path)' },
-            selector: { type: 'string', description: 'CSS selector of the file input (default input[type=file])' },
-            frame_selector: { type: 'string', description: 'Optional CSS selector of an iframe containing the input' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_screenshot',
-        description: 'Take a screenshot of a browser tab. Returns a base64 PNG image.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_snapshot',
-        description: 'Get the accessibility tree (DOM structure) of a browser tab as text.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_list_tabs',
-        description: 'List all open shared browser tabs.',
-        inputSchema: { type: 'object', properties: {} },
-      },
-      {
-        name: 'workspace_browser_close',
-        description: 'Close a shared browser tab only when the user requests it. Do not close after finishing a task; saved tabs are reusable.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            tab_id: { type: 'string', description: 'Tab ID to close' },
-          },
-          required: ['tab_id'],
-        },
-      },
-      {
-        name: 'workspace_browser_list_contexts',
-        description: 'List available persistent browser contexts (saved login sessions).',
-        inputSchema: { type: 'object', properties: {} },
-      },
-    );
-  }
+      required: ['url'],
+    },
+  });
 
   // -- Tunnel module --
   if (!disabledModules.has('tunnel')) {
@@ -412,82 +263,6 @@ function buildToolDefs(disabledModules) {
   }
 
   // -- Routines --
-  if (!disabledModules.has('routines')) {
-    tools.push(
-      {
-        name: 'workspace_create_routine',
-        description: 'Create a recurring scheduled routine. The routine stays linked to this conversation; scheduled output runs quietly in a background queue. Two schedule modes: daily (hour+minute, optional days) or interval (every N minutes).',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            name: { type: 'string', description: 'Human-readable label for the routine (e.g. "Daily PR Review")' },
-            message: { type: 'string', description: 'Short trigger message posted each time the routine fires' },
-            context: { type: 'string', description: 'Comprehensive context for the routine: what it should do, background info, goals, relevant details from the current conversation. These instructions are included in every background run. Include the agreed task details. Update these instructions with workspace_update_routine when the team corrects the routine in its source conversation.' },
-            hour: { type: 'integer', description: 'Daily mode: hour in UTC (0-23). Omit if using interval_minutes.' },
-            minute: { type: 'integer', description: 'Daily mode: minute (0-59). Omit if using interval_minutes.' },
-            days: {
-              type: 'array',
-              items: { type: 'integer' },
-              description: 'Daily mode: days of week to fire (0=Mon, 6=Sun). Omit for every day. Not allowed in interval mode.',
-            },
-            interval_minutes: {
-              type: 'integer',
-              description: 'Interval mode: fire every N minutes (1-1440). Mutually exclusive with hour/minute.',
-            },
-          },
-          required: ['name', 'message', 'context'],
-        },
-      },
-      {
-        name: 'workspace_list_routines',
-        description: 'List routines in the current channel, active and paused.',
-        inputSchema: { type: 'object', properties: {} },
-      },
-      {
-        name: 'workspace_update_routine',
-        description: 'Edit an existing routine instead of cancelling and recreating it (which would lose its id and run history). Only the fields you pass change. Use status to pause a routine and resume it later.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            routine_id: { type: 'string', description: 'Routine ID to edit (from workspace_list_routines)' },
-            name: { type: 'string', description: 'New human-readable label' },
-            message: { type: 'string', description: 'New trigger message. Changing it regenerates the routine context unless you also pass context.' },
-            context: { type: 'string', description: 'New comprehensive context posted each time the routine fires. Pass this whenever you change what the routine is for.' },
-            hour: { type: 'integer', description: 'Daily mode: hour in UTC (0-23). Omit if using interval_minutes.' },
-            minute: { type: 'integer', description: 'Daily mode: minute (0-59). Omit if using interval_minutes.' },
-            days: {
-              type: 'array',
-              items: { type: 'integer' },
-              description: 'Daily mode: days of week to fire (0=Mon, 6=Sun). Omit to keep the current days.',
-            },
-            interval_minutes: {
-              type: 'integer',
-              description: 'Interval mode: fire every N minutes (1-1440). Mutually exclusive with hour/minute.',
-            },
-            status: {
-              type: 'string',
-              enum: ['active', 'paused'],
-              description: 'Pause a routine (stops firing, stays listed) or resume it. Cancelling is workspace_cancel_routine.',
-            },
-          },
-          required: ['routine_id'],
-        },
-      },
-      {
-        name: 'workspace_cancel_routine',
-        description: 'Cancel a recurring routine by its ID.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            routine_id: { type: 'string', description: 'Routine ID to cancel' },
-          },
-          required: ['routine_id'],
-        },
-      },
-    );
-  }
-
-  // -- Notifications --
   if (!disabledModules.has('notifications')) {
     tools.push(
       {
@@ -536,20 +311,6 @@ function buildToolDefs(disabledModules) {
           wait_seconds: { type: 'integer', description: 'How long to wait for a decision before returning "pending" (default 300, max 900)' },
         },
         required: ['action', 'kind'],
-      },
-    },
-    {
-      name: 'workspace_request_public_link',
-      description: 'Ask a person to publish a public "anyone with the link" page for a workspace file (image, video, HTML page, web project, table, document…) or knowledge entry. Use ONLY when the user asked to share something publicly or with people outside the workspace. You cannot create the link yourself: this files a request in the thread, and a person who can manage the artifact approves or rejects it. The link shows a snapshot of the artifact as it is now — later edits are not visible until someone shares it again. Optionally set an expiry (default: never). Once approved, the link arrives as a message in this thread @mentioning you; until then, do not claim a link exists.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          kind: { type: 'string', enum: ['file', 'knowledge'], description: 'file = a workspace file or web project; knowledge = a knowledge base entry' },
-          id: { type: 'string', description: 'The file id or knowledge entry id' },
-          reason: { type: 'string', description: 'Why it should be public, shown to the approver (e.g. "The user asked to send this report to a client")' },
-          expires_at: { type: 'string', description: 'Optional ISO 8601 date/time after which the link stops working, e.g. "2026-12-31T00:00:00Z". Omit for no expiry.' },
-        },
-        required: ['kind', 'id'],
       },
     },
     {
@@ -831,29 +592,6 @@ class McpServer {
         return text(str);
       }
 
-      case 'workspace_publish_project': {
-        const channel = this.channelName && !this.channelName.startsWith('dm:') ? this.channelName : undefined;
-        const files = args.files.map(file => {
-          if (typeof file.content_base64 !== 'string' && typeof file.content !== 'string') throw new Error('Each file needs content or content_base64');
-          return { path:file.path, content_base64:file.content_base64 ?? Buffer.from(file.content,'utf8').toString('base64') };
-        });
-        const result = await this.ws.publishWebProject(this.workspaceId, this.token, {
-          title:args.title, entrypoint:args.entrypoint || 'index.html', files,
-          channel_name:channel, visibility:channel ? 'inherit' : 'private',
-          source:`openagents:${this.agentName}`, expected_revision:args.expected_revision,
-        }, args.project_id);
-        return text(`Project published (id: ${result.id}, revision: ${result.revision}). Link it in your reply: [${args.title}](/v1/files/${encodeURIComponent(result.id)})`);
-      }
-
-      case 'workspace_share_live_preview': {
-        const channel = this.channelName && !this.channelName.startsWith('dm:') ? this.channelName : undefined;
-        const result = await this.ws.shareLivePreview(this.workspaceId, this.token, {
-          url:args.url, title:args.title, channel_name:channel, visibility:channel ? 'inherit' : 'private',
-          source:`openagents:${this.agentName}`,
-        }, args.preview_id);
-        return text(`Live preview shared (id: ${result.id}). It works only while your server and tunnel keep running. Link it in your reply: [${result.title}](/v1/files/${encodeURIComponent(result.id)})`);
-      }
-
       case 'workspace_write_file': {
         const mime = args.content_type || detectMime(args.filename);
         let b64;
@@ -932,102 +670,6 @@ class McpServer {
           ? ' and posted to the channel'
           : '';
         return text(`Saved ${result.filename} (${result.content_type}, ${result.size} bytes, id: ${result.id})${posted}.`);
-      }
-
-      case 'workspace_browser_open': {
-        const opts = {
-          url: args.url || 'about:blank',
-          source: `openagents:${this.agentName}`,
-          channel: this.channelName,
-        };
-        // Resolve context_name to context_id
-        if (args.context_name) {
-          const ctxData = await this.ws.browserListContexts(this.workspaceId, this.token);
-          const contexts = (ctxData && ctxData.contexts) || [];
-          const match = contexts.find(
-            (c) => c.name.toLowerCase() === args.context_name.toLowerCase(),
-          );
-          if (match) {
-            opts.context_id = match.id;
-          } else {
-            const names = contexts.map((c) => c.name).join(', ') || '(none)';
-            return text(`Context "${args.context_name}" not found. Available: ${names}`);
-          }
-        }
-        const result = await this.ws.browserOpenTab(this.workspaceId, this.token, opts);
-        const tabId = result.tab_id || result.id || 'unknown';
-        const persistent = result.persistent ? ' (persistent)' : '';
-        return text(`Browser tab opened${persistent}: ${tabId} → ${args.url || 'about:blank'}`);
-      }
-
-      case 'workspace_browser_navigate': {
-        const result = await this.ws.browserNavigate(this.workspaceId, this.token, args.tab_id, args.url, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        const title = result.title || '';
-        return text(`Navigated to: ${args.url}${title ? ` (title: ${title})` : ''}`);
-      }
-
-      case 'workspace_browser_click': {
-        const result = await this.ws.browserClick(this.workspaceId, this.token, args.tab_id, args.selector, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(`Clicked: ${args.selector}${result.url ? ` (url now: ${result.url})` : ''}`);
-      }
-
-      case 'workspace_browser_type': {
-        await this.ws.browserType(this.workspaceId, this.token, args.tab_id, args.selector, args.text, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(`Typed into ${args.selector}: ${args.text.slice(0, 50)}${args.text.length > 50 ? '...' : ''}`);
-      }
-
-      case 'workspace_browser_upload': {
-        let file;
-        if (args.path) {
-          const fs = require('fs');
-          const pathMod = require('path');
-          file = { name: pathMod.basename(args.path), data_base64: fs.readFileSync(args.path).toString('base64') };
-        } else if (args.file_id) {
-          file = { file_id: args.file_id };
-        } else {
-          return text('Provide either path (local file) or file_id (workspace file).');
-        }
-        const r = await this.ws.browserUpload(this.workspaceId, this.token, args.tab_id, [file], {
-          selector: args.selector || 'input[type=file]', frame_selector: args.frame_selector,
-          source: `openagents:${this.agentName}`, channel: this.channelName,
-        });
-        return text(`Attached ${(r.files || []).join(', ') || 'file'} to ${args.selector || 'input[type=file]'} (${r.status || 'attached'}). Check the page to confirm the site accepted it.`);
-      }
-
-      case 'workspace_browser_screenshot': {
-        const buf = await this.ws.browserScreenshot(this.workspaceId, this.token, args.tab_id, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        const b64 = Buffer.isBuffer(buf) ? buf.toString('base64') : buf;
-        return image(b64, 'image/png');
-      }
-
-      case 'workspace_browser_snapshot': {
-        const snapshot = await this.ws.browserSnapshot(this.workspaceId, this.token, args.tab_id, { source: `openagents:${this.agentName}`, channel: this.channelName });
-        return text(typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot));
-      }
-
-      case 'workspace_browser_list_tabs': {
-        const data = await this.ws.browserListTabs(this.workspaceId, this.token);
-        const tabs = data.tabs || data || [];
-        if (!tabs.length) return text('No browser tabs open.');
-        const lines = tabs.map((t) =>
-          `- ${t.id || t.tab_id}: ${t.label || t.title || 'untitled'}\n  URL: ${t.url || 'N/A'} | by ${t.created_by || 'unknown'}`
-        );
-        return text(lines.join('\n'));
-      }
-
-      case 'workspace_browser_close': {
-        await this.ws.browserCloseTab(this.workspaceId, this.token, args.tab_id);
-        return text(`Browser tab closed: ${args.tab_id}`);
-      }
-
-      case 'workspace_browser_list_contexts': {
-        const data = await this.ws.browserListContexts(this.workspaceId, this.token);
-        const contexts = (data && data.contexts) || [];
-        if (!contexts.length) return text('No persistent browser contexts.');
-        const lines = contexts.map((c) =>
-          `- ${c.name} (domain: ${c.domain || 'any'}, id: ${c.id})`
-        );
-        return text(lines.join('\n'));
       }
 
       // ── Tunnel ──
@@ -1174,84 +816,6 @@ class McpServer {
         return text(`Timer cancelled: ${args.timer_id}`);
       }
 
-      case 'workspace_create_routine': {
-        const result = await this.ws.createRoutine(
-          this.workspaceId, this.channelName, this.token,
-          {
-            name: args.name,
-            message: args.message,
-            context: args.context,
-            hour: args.hour,
-            minute: args.minute,
-            days: args.days,
-            interval_minutes: args.interval_minutes,
-            source: `openagents:${this.agentName}`,
-          },
-        );
-        let scheduleStr;
-        if (args.interval_minutes != null) {
-          scheduleStr = `every ${args.interval_minutes} min`;
-        } else {
-          const daysStr = args.days ? `days [${args.days.join(',')}]` : 'every day';
-          scheduleStr = `at ${String(args.hour).padStart(2,'0')}:${String(args.minute).padStart(2,'0')} UTC, ${daysStr}`;
-        }
-        const channel = (result && result.channel_name) || `routine:${result.id}`;
-        return text(
-          `Routine created: "${args.name}" ${scheduleStr}${result.source_channel_name ? ` linked to conversation ${result.source_channel_name}` : ''} (background queue \`${channel}\`) (id: ${result.id})`,
-        );
-      }
-
-      case 'workspace_list_routines': {
-        const data = await this.ws.listRoutines(this.workspaceId, this.channelName, this.token);
-        const routines = (data && data.routines) || [];
-        if (!routines.length) return text('No routines.');
-        const lines = routines.map((r) => {
-          let when;
-          if (r.schedule_interval_minutes != null) {
-            when = `every ${r.schedule_interval_minutes} min`;
-          } else {
-            when = `at ${String(r.schedule_hour).padStart(2,'0')}:${String(r.schedule_minute).padStart(2,'0')} UTC` +
-              (r.schedule_days ? ` [days: ${r.schedule_days.join(',')}]` : ' (daily)');
-          }
-          const state = r.status && r.status !== 'active' ? ` [${r.status}]` : '';
-          return `- ${r.id}: "${r.name}"${state} ${when} — next: ${r.next_fires_at} (by ${r.created_by})` +
-            `\n  Source conversation: ${r.source_channel_name || 'not linked'}` +
-            `\n  Instructions: ${r.context || r.message || ''}`;
-        });
-        return text(lines.join('\n'));
-      }
-
-      case 'workspace_update_routine': {
-        const updated = await this.ws.updateRoutine(
-          this.workspaceId, this.token, args.routine_id,
-          {
-            name: args.name,
-            message: args.message,
-            context: args.context,
-            hour: args.hour,
-            minute: args.minute,
-            days: args.days,
-            interval_minutes: args.interval_minutes,
-            status: args.status,
-          },
-        );
-        let when;
-        if (updated.schedule_interval_minutes != null) {
-          when = `every ${updated.schedule_interval_minutes} min`;
-        } else {
-          const daysStr = updated.schedule_days ? `days [${updated.schedule_days.join(',')}]` : 'every day';
-          when = `at ${String(updated.schedule_hour).padStart(2,'0')}:${String(updated.schedule_minute).padStart(2,'0')} UTC, ${daysStr}`;
-        }
-        return text(
-          `Routine updated: "${updated.name}" ${when} — status ${updated.status}, next: ${updated.next_fires_at} (id: ${updated.id})`,
-        );
-      }
-
-      case 'workspace_cancel_routine': {
-        await this.ws.cancelRoutine(this.workspaceId, this.token, args.routine_id);
-        return text(`Routine cancelled: ${args.routine_id}`);
-      }
-
       case 'workspace_send_notification': {
         const result = await this.ws.createNotification(
           this.workspaceId, this.token,
@@ -1302,23 +866,6 @@ class McpServer {
           }
         }
         return text(formatApproval(approval));
-      }
-
-      case 'workspace_request_public_link': {
-        const approval = await this.ws.requestPublicShare(this.workspaceId, this.token, {
-          channel: this.channelName,
-          kind: args.kind || 'file',
-          id: args.id,
-          reason: args.reason,
-          expires_at: args.expires_at,
-          source: `openagents:${this.agentName}`,
-        });
-        return text(
-          `Public link request filed (approval id: ${approval.id}, status: ${approval.status || 'pending'}). ` +
-          'No link exists yet: a person who can manage the artifact must approve it in this thread. ' +
-          'Stop here and tell the user it is waiting for their approval; when approved, the link arrives ' +
-          'as a message @mentioning you. Check later with workspace_check_approval.'
-        );
       }
 
       case 'workspace_check_approval': {

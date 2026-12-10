@@ -1,11 +1,7 @@
 'use client';
 import React from 'react';
-import { Download } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton } from '@/components/ui/code-block';
 import { useT, type MessageKey } from '@/lib/i18n';
-import { desktopHost } from '@/lib/desktop-host';
-import { desktopDownloads } from '@/lib/desktop-downloads';
 
 const HINT_CODE = 'font-mono whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-foreground';
 const CODE_MARK = '\u0000';
@@ -19,16 +15,13 @@ function withCode(text: string, codes: string[]): React.ReactNode[] {
 /**
  * What to do about an agent installed with no credentials: an API key always
  * works; an agent whose CLI signs in to an account (a subscription) can also be
- * signed in on its device — from the desktop app, or for a device paired from
- * the command line, with `command` in a terminal there.
+ * signed in on its device with the provided terminal command.
  */
-export function NeedsCredentialsHint({ label, device, command, note, os }: { label: string; device: string; command: string; note?: MessageKey; os?: string | null }) {
+export function NeedsCredentialsHint({ label, command, note, os }: { label: string; device: string; command: string; note?: MessageKey; os?: string | null }) {
   const t = useT();
-  // Already in the desktop app: no point offering to download it.
-  const downloads = desktopHost() ? [] : desktopDownloads(t);
   // The CLI's own command (a device too old for `agn login`) relies on the
   // terminal's PATH, which often lacks where the CLI really is — an npm global
-  // folder or OpenAgents' own. `agn runtimes`, which old devices have, prints
+  // folder or the connector’s runtime directory. `agn runtimes`, which old devices have, prints
   // that path; PowerShell needs `&` to run a quoted one.
   const bare = !!command && !command.startsWith('agn ');
   const fullPath = `${os === 'win32' ? '& ' : ''}"${t('connect.nodeNeedsLoginPath')}" ${command.split(/\s+/).slice(1).join(' ')}`.trim();
@@ -44,20 +37,6 @@ export function NeedsCredentialsHint({ label, device, command, note, os }: { lab
           <p className="font-semibold">{t('connect.nodeNeedsLoginSubTitle')}</p>
           {note && <p className="mb-1">{t(note)}</p>}
           <ol className="list-decimal flex flex-col gap-1.5 pl-4">
-            <li>
-              {t('connect.nodeNeedsLoginDesktop', { device, label })}
-              {downloads.length > 0 && (
-                <span className="mt-1.5 flex flex-wrap gap-1.5">
-                  {downloads.map((d) => (
-                    <Button key={d.os} variant="outline" size="xs" asChild>
-                      <a href={d.href} target="_blank" rel="noopener noreferrer">
-                        <Download data-icon="inline-start" />{d.os}
-                      </a>
-                    </Button>
-                  ))}
-                </span>
-              )}
-            </li>
             <li>
               {t('connect.nodeNeedsLoginCli')}
               <CodeBlock size="sm" className="mt-1.5">

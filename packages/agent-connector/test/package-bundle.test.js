@@ -56,7 +56,6 @@ describe('package bundling (the tarball the desktop app extracts)', () => {
   it('bundles every package the daemon can require', () => {
     const bundled = new Set(pkg.bundleDependencies || []);
     const required = requiredPackages();
-    assert.ok(required.has('ws'), 'expected the OpenWorker adapter to require ws');
     for (const [name, file] of required) {
       assert.ok(pkg.dependencies && pkg.dependencies[name], `${file} requires ${name}, which is not in dependencies`);
       assert.ok(bundled.has(name), `${file} requires ${name}, which is not in bundleDependencies — a downloaded core would not have it`);

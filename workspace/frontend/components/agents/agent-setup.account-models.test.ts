@@ -15,7 +15,6 @@ import type { AgentCatalogDetail, AgentCatalogEntry, NodeAgent, NodeRuntime, Wor
 import { AgentSetup, type AgentSetupApi } from './agent-setup';
 import codexEntry from '../../../backend/registry/codex.json';
 import claudeEntry from '../../../backend/registry/claude.json';
-import piEntry from '../../../backend/registry/pi.json';
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
 vi.mock('@/lib/i18n', () => ({ useT: () => t }));
@@ -42,17 +41,14 @@ const ACCOUNT_CODEX = [{ id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol' }, { id: 'gpt-6
 const detailOf = (entry: object, models: { id: string; label: string }[]) => ({ ...entry, models });
 const DETAILS: Record<string, unknown> = {
   codex: detailOf(codexEntry, CATALOG_CODEX),
-  pi: detailOf(piEntry, piEntry.models),
   claude: detailOf(claudeEntry, [{ id: 'claude-opus-5', label: 'Opus 5' }]),
 };
-const LABELS: Record<string, string> = { codex: codexEntry.label, claude: claudeEntry.label, pi: piEntry.label };
+const LABELS: Record<string, string> = { codex: codexEntry.label, claude: claudeEntry.label };
 
-async function open({ type = 'codex', runtime, editAgent, accesses = [] }: { type?: string; runtime: Partial<NodeRuntime>; editAgent?: NodeAgent; accesses?: unknown[] }) {
+async function open({ type = 'codex', runtime, editAgent }: { type?: string; runtime: Partial<NodeRuntime>; editAgent?: NodeAgent }) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue(DETAILS[type] as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue(accesses),
-    probeModelAccess: vi.fn(),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
@@ -96,21 +92,6 @@ it('keeps the catalog list for a device that does not report its sign-in models'
   expect(accountHint()).toBeNull();
 });
 
-it('drops the sign-in list once a saved key is picked, and brings it back with the sign-in', async () => {
-  const access = { id: 'acc1', label: 'My relay', provider: 'custom', apiKeyMasked: 'sk-r...9999' };
-  const api = await open({ runtime: { cliModels: ACCOUNT_CODEX }, accesses: [access] });
-  vi.mocked(api.probeModelAccess).mockResolvedValue({ ok: true, keyOk: true, models: [{ id: 'relay-model', label: 'relay-model' }], source: 'live' } as never);
-  await choose(credentials(), 'acc1');
-  for (let i = 0; i < 3; i++) await act(async () => {});
-  expect(modelSelect()).toBeNull();
-  expect(accountHint()).toBeNull();
-  expect(host.textContent).toContain('relay-model');
-
-  await choose(credentials(), '__none__');
-  expect(offered()).toEqual(['gpt-6.1-sol', 'gpt-6-astra']);
-  expect(accountHint()).not.toBeNull();
-});
-
 it('offers a new claude agent on the device sign-in the models its account can run', async () => {
   const api = await open({
     type: 'claude',
@@ -126,16 +107,6 @@ it('offers a new claude agent on the device sign-in the models its account can r
   expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'create_agent', expect.objectContaining({
     type: 'claude', model: 'opus', authMode: 'cli_login',
   }));
-});
-
-it('drops the claude sign-in list once an Anthropic key is picked', async () => {
-  const access = { id: 'ant1', label: 'Anthropic', provider: 'anthropic', apiKeyMasked: 'sk-ant...9999' };
-  const api = await open({ type: 'claude', runtime: { cliModels: [{ id: 'opus', label: 'Opus 5.5' }] }, accesses: [access] });
-  vi.mocked(api.probeModelAccess).mockResolvedValue({ ok: true, keyOk: true, models: [{ id: 'claude-opus-5', label: 'claude-opus-5' }], source: 'live' } as never);
-  await choose(credentials(), 'ant1');
-  for (let i = 0; i < 3; i++) await act(async () => {});
-  expect(modelSelect()).toBeNull();
-  expect(accountHint()).toBeNull();
 });
 
 it('edits a signed-in agent on its own list, and still shows a saved model the list lost', async () => {
@@ -161,44 +132,3 @@ it('edits an agent on a key without the sign-in list', async () => {
 });
 
 const PI_DEVICE_MODELS = [{ id: 'openai/gpt-6.1-sol', label: 'gpt-6.1-sol (openai)' }];
-
-it('offers a Pi device model and submits its provider-qualified id', async () => {
-  const api = await open({ type: 'pi', runtime: { cliModels: PI_DEVICE_MODELS } });
-  expect(offered()).toContain('openai/gpt-6.1-sol');
-  expect(offered()).not.toContain('gpt-5.6-sol');
-  await choose(modelSelect()!, 'openai/gpt-6.1-sol');
-  await act(async () => button(messages.connect.agentAddTitle).click());
-  expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'create_agent', expect.objectContaining({
-    type: 'pi', model: 'openai/gpt-6.1-sol', authMode: 'cli_login',
-  }));
-});
-
-it('lets a Pi agent enter an unlisted model when the device reports no models', async () => {
-  const api = await open({ type: 'pi', runtime: {}, editAgent: {
-    name: 'pi-wk', type: 'pi', status: 'running', authMode: 'cli_login',
-  } as NodeAgent });
-  expect(offered()).toContain('__custom__');
-  await choose(modelSelect()!, '__custom__');
-  const field = host.querySelector<HTMLInputElement>('[data-testid="agent-setup-custom-model"]')!;
-  expect(field).not.toBeNull();
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'openai/gpt-6.1-sol');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await act(async () => button(messages.connect.nodeSaveChanges).click());
-  expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'configure_agent', expect.objectContaining({
-    name: 'pi-wk', model: 'openai/gpt-6.1-sol', authMode: 'cli_login',
-  }));
-});
-
-it('can return a saved Pi custom model to the automatic model choice', async () => {
-  const api = await open({ type: 'pi', runtime: {}, editAgent: {
-    name: 'pi-wk', type: 'pi', status: 'running', authMode: 'cli_login', model: 'openai/gpt-6.1-sol',
-  } as NodeAgent });
-  await choose(modelSelect()!, '__custom__');
-  expect(host.querySelector<HTMLInputElement>('[data-testid="agent-setup-custom-model"]')!.value).toBe('openai/gpt-6.1-sol');
-  await choose(modelSelect()!, '__auto__');
-  expect(host.querySelector('[data-testid="agent-setup-custom-model"]')).toBeNull();
-  await act(async () => button(messages.connect.nodeSaveChanges).click());
-  expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'configure_agent', expect.objectContaining({ model: '' }));
-});

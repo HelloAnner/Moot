@@ -22,10 +22,17 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.access import repeats_machine_token, resolve_current_user, resolve_user_role, role_at_least, verify_workspace_access
+from app.access import (
+    node_owner_allows_token,
+    repeats_machine_token,
+    resolve_current_user,
+    resolve_user_role,
+    role_at_least,
+    verify_workspace_access,
+)
 from app.config import config
 from app.database import get_db
 from app.models import Channel, Node, NodeCommand, NodePairingCode, Workspace
@@ -39,9 +46,7 @@ router = APIRouter(prefix="/v1/nodes", tags=["Nodes"])
 # Permission model v1.1: "node" is called a "device" in the product. Every
 # handler below is registered on BOTH prefixes (same function, no duplicated
 # logic) so /v1/devices/... is a strict alias of /v1/nodes/... and responses
-# carry `device_id` next to the legacy `nodeId`. main.py includes
-# `devices_router` AFTER routers/devices.py (push registration, which owns the
-# literal /v1/devices/register + /test-push paths) so those keep winning.
+# carry `device_id` next to the legacy `nodeId`.
 devices_router = APIRouter(prefix="/v1/devices", tags=["Devices"])
 
 
@@ -88,17 +93,17 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
-def _machine_token_ok(token, workspace, node) -> bool:
+def _machine_token_ok(db: Session, token, workspace, node) -> bool:
     """Only this connection's credential may operate its private device."""
-    if not token or node is None:
+    if not token or node is None or node.scope_channel:
         return False
-    if node.scope_channel:
-        return False   # a limited connection is no device to operate
-    allowed_owner = node.owner_email or workspace.legacy_machine_access
-    return bool(allowed_owner and (
-        (node.token and token == node.token) or
-        (node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)
-    ))
+    if not (node.owner_email or workspace.legacy_machine_access):
+        return False
+    if node.token and token == node.token:
+        return db.scalar(select(Node.id).where(
+            Node.id == node.id, Node.token == token, node_owner_allows_token(),
+        )) is not None
+    return bool(node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)
 
 
 def _can_access_connection(db, workspace, node, token, authorization):
@@ -107,7 +112,7 @@ def _can_access_connection(db, workspace, node, token, authorization):
         user = resolve_current_user(db, authorization)
         return bool(_is_owner(user, node.owner_email) and
                     resolve_user_role(db, workspace, authorization) is not None)
-    return _machine_token_ok(token, workspace, node)
+    return _machine_token_ok(db, token, workspace, node)
 
 
 def _owner_emails(db: Session, node_ids) -> dict:
@@ -273,18 +278,18 @@ def redeem_pairing_code(body: NodeRedeemRequest, db: Session = Depends(get_db)):
     if _aware(pc.expires_at) < now:
         return json_response(ResponseCode.GONE, "Pairing code expired")
 
+    # Membership changes and pairing the same connection use this workspace lock.
     workspace = db.execute(
-        select(Workspace).where(Workspace.id == pc.workspace_id)
+        select(Workspace).where(Workspace.id == pc.workspace_id).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
 
     owner = (pc.created_by or "").strip().lower()
-    from app.services.access_model import workspace_human_roles
-    if not owner or workspace_human_roles(db, workspace).get(owner) not in ("member", "admin", "owner"):
+    from app.services.access_model import workspace_human_role
+
+    if workspace_human_role(db, workspace, owner) not in ("member", "admin", "owner"):
         return json_response(ResponseCode.FORBIDDEN, "The person connecting this device must be a current workspace member")
-    # Serialize distinct pairing codes redeemed for the same connection.
-    db.execute(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update()).first()
     node = db.execute(
         select(Node).where(Node.workspace_id == workspace.id, Node.node_key == body.node_key,
                            Node.owner_email == owner)
@@ -348,7 +353,7 @@ def node_heartbeat(
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
 
     # Only this connection's own credential may heartbeat it.
-    if not _machine_token_ok(x_workspace_token, workspace, node):
+    if not _machine_token_ok(db, x_workspace_token, workspace, node):
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace token")
 
     now = _now()
@@ -410,9 +415,7 @@ def list_nodes(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace credentials")
 
     user = resolve_current_user(db, authorization) if authorization else None
-    # Provider-hosted connections (Acenta) are listed with their agents, not as devices.
-    query = select(Node).where(Node.workspace_id == workspace.id, Node.owner_email.isnot(None),
-                               or_(Node.device_type.is_(None), Node.device_type != "hosted"))
+    query = select(Node).where(Node.workspace_id == workspace.id, Node.owner_email.isnot(None))
     if user:
         query = query.where(Node.owner_email == user.email.strip().lower())
     elif not authorization and x_workspace_token:
@@ -486,7 +489,7 @@ def enqueue_command(
 
     args = dict(body.args or {})
     if "encryptedCredentials" in args:
-        if action not in {"create_agent", "configure_agent", "login_input", "list_models"} or any(k in args for k in ("apiKey", "config", "modelAccessId")):
+        if action not in {"create_agent", "configure_agent", "login_input", "list_models"} or any(k in args for k in ("apiKey", "config")):
             return json_response(ResponseCode.BAD_REQUEST, "Encrypted credentials cannot be mixed with server-managed credentials")
         envelope = args["encryptedCredentials"]
         if not isinstance(envelope, dict) or envelope.get("algorithm") != "RSA-OAEP-256+A256GCM":
@@ -530,59 +533,6 @@ def enqueue_command(
         member = db.get(WorkspaceMember, (str(workspace.id), args["name"].strip()))
         if member and (member.node_id != node.id or member.owner_email != node.owner_email):
             return json_response(ResponseCode.FORBIDDEN, "This agent belongs to a different connection")
-
-    # A saved Model access entry can stand in for raw credentials: the browser
-    # sends its id and the key/base URL are resolved here, server-side.
-    access_id = (args.pop("modelAccessId", "") or "").strip()
-    if access_id:
-        from app.models import ModelAccess
-        entry = db.execute(
-            select(ModelAccess).where(
-                ModelAccess.id == access_id,
-                ModelAccess.workspace_id == str(workspace.id),
-            )
-        ).scalar_one_or_none()
-        if not entry:
-            return json_response(ResponseCode.NOT_FOUND, "Model access not found")
-        args.setdefault("apiKey", entry.api_key)
-        # The base URL to hand the daemon depends on the AGENT's wire protocol,
-        # not just the provider: Claude-family CLIs speak the Anthropic
-        # protocol natively, everything else is OpenAI-compatible.
-        from app.services import agent_registry
-        agent_type = (args.get("type") or "").strip()
-        detail = agent_registry.get_agent(agent_type) if agent_type else None
-        protocol = (detail or {}).get("protocol") or "openai"
-
-        base_url = entry.base_url
-        if protocol == "anthropic":
-            # Native Anthropic key → no override (the CLI's default endpoint);
-            # a relay entry carries its own base_url and passes through as-is.
-            if entry.provider == "tokenpay":
-                from app.services.tokenpay import ANTHROPIC_BASE_URL
-                base_url = ANTHROPIC_BASE_URL
-            elif entry.provider not in ("anthropic", "custom", "custom-anthropic"):
-                return json_response(
-                    ResponseCode.BAD_REQUEST,
-                    f"'{entry.label}' ({entry.provider}) can't drive a {agent_type} agent — "
-                    "use an Anthropic key or an Anthropic-compatible endpoint",
-                )
-        elif entry.provider == "custom-anthropic":
-            # Anthropic wire format can't drive an OpenAI-protocol agent.
-            return json_response(
-                ResponseCode.BAD_REQUEST,
-                f"'{entry.label}' is an Anthropic-compatible endpoint and can't drive "
-                f"a {agent_type} agent — pick an OpenAI-compatible access instead",
-            )
-        elif not base_url:
-            if entry.provider == "anthropic":
-                # Route Anthropic keys through Anthropic's OpenAI-compat endpoint.
-                base_url = "https://api.anthropic.com/v1/"
-            else:
-                from app.services.cloud_providers import PROVIDERS
-                prov = PROVIDERS.get(entry.provider)
-                base_url = prov.base_url if prov else None  # None → provider SDK default (OpenAI)
-        if base_url:
-            args.setdefault("baseUrl", base_url)
 
     creator = resolve_current_user(db, authorization)
     cmd = NodeCommand(
@@ -728,7 +678,7 @@ def post_command_result(
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
     node = db.execute(select(Node).where(Node.id == cmd.node_id)).scalar_one_or_none()
-    if not _machine_token_ok(x_workspace_token, workspace, node):
+    if not _machine_token_ok(db, x_workspace_token, workspace, node):
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace token")
 
     cmd.status = "done" if body.ok else "error"

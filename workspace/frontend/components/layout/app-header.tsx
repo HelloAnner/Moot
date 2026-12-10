@@ -120,7 +120,6 @@ export const VIEW_TITLE_KEYS: Record<ViewMode, MessageKey> = {
   issues: "views.issues",
   inbox: "views.inbox",
   connect: "views.connect",
-  agents: "collab.directoryTitle", // v1.1 M2: agent directory
 }
 
 /** A detail view's title in the app header (dashboard-01's site header). */
@@ -146,7 +145,7 @@ export function AppHeader() {
   // A fresh workspace (no real agent, no threads) is in guided onboarding — the
   // threads view renders the onboarding flow, so title it "Onboarding".
   const isOnboarding =
-    !agents.some((a) => isRecentAgent(a) && !a.builtin) && sessions.length === 0
+    !agents.some((a) => isRecentAgent(a)) && sessions.length === 0
 
   // Title: the selected item for list-backed views, the view name otherwise.
   let title: React.ReactNode

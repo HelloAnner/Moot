@@ -1,53 +1,24 @@
-# OpenAgents — notes for coding agents
+# Moot
 
-## Branches
+- `origin` is `LevyXie/Moot`, `upstream` is `HelloAnner/Moot`. Branch from `main`.
+- `workspace/backend/` contains the API, models, migrations and Python tests. `workspace/frontend/` contains the web app and Vitest tests. `packages/agent-connector/` contains the local agent CLI.
+- Keep personal provider credentials and execution on the member's device. Moot coordinates and records decisions. External actions run locally after the member confirms them.
 
-| Branch | What it is | What a push does |
-|---|---|---|
-| `develop` | The open-source, self-hostable mainline. Default branch; all normal PRs target it. | Preview at workspace-preview.openagents.org (see `workspace/AGENTS.md`); npm publish of the agent connector on version bumps. |
-| `openagents-release` | Hosted openagents.org production = `develop` **plus the hosted layer** (code that only applies to the openagents.org platform). | Deploys production: DigitalOcean backend (`deploy-digitalocean.yml`) and the Vercel frontend (project `openagents-workspace`, production branch). |
-| `release` | Self-hosted release track. Always a fast-forward of `develop`; each release is tagged `workspace-vX.Y.Z`. | Nothing deploys. Vercel skips it on purpose. |
+## Local development
 
-Never push directly to `openagents-release` or `release`; rulesets block it.
+- Follow [workspace/README.md](workspace/README.md) for database and account configuration.
+- In `workspace/backend`, install `requirements.txt`, `pytest`, `pytest-asyncio`, `pytest-aiohttp` and `pytest-mock`.
+- Run `npm ci` in `workspace/frontend` and `packages/agent-connector`. For frontend type checking, run `npx next typegen` followed by `npx tsc --noEmit`.
+- Moot uses local accounts. Set `WORKSPACE_SESSION_SECRET` and `FRONTEND_BASE_URL`. After building the database, run `python -m app.scripts.local_auth bootstrap --email owner@example.com --create-workspace Moot` on the server.
 
-## What belongs where
+## 低负载验证约定
 
-- **`develop` must stay open-source and self-hostable.** Don't add openagents.org-only features to it: analytics or tracking (PostHog, GA), the API credits campaign or pilot grants, platform growth or marketing tools, hosted-only integrations, or hardcoded openagents.org infrastructure that a self-hoster can't override.
-- **Hosted-only code lives only on `openagents-release`.** Put it there with a PR whose base is `openagents-release` (merge commit, no squash). Keep hosted code in separate modules, and keep its hooks into core files small. Every `develop` change then merges into production cleanly.
-- **OpenAgents Jam is hosted-only** (share links, guest links on threads, cloud copies) and lives only on `openagents-release`. When a promotion conflicts in Jam paths or would delete Jam files, open a PR into `openagents-release` that merges `develop` and keeps the release side for those paths. Never use `merge -s ours`.
-- Optional third-party integrations that self-hosters can use with their own credentials stay in `develop`, gated by env vars. Example: BrowserFabric through `BROWSERFABRIC_API_KEY`, which falls back to local Playwright when unset.
-- Clients (the agent connector, SDK and launcher) default to openagents.org so hosted onboarding has no setup. Every endpoint must also be overridable for self-hosting, and the override must be documented.
-- The Python SDK (`pip install openagents`: network core, mods, LLM providers, tools, Studio) lives in `openagents-org/openagents-sdk`, not here. Make SDK changes there; CI rejects an `sdk/` folder in this repo. The backend's ONM modules are its own copy in `workspace/backend/openagents/core/`.
-- Don't delete or rewrite alembic migrations on `develop`, even for removed hosted features. The chain is linear and production databases depend on it.
+- 本地只跑改动涉及的测试文件或用例，例如 `pytest tests/test_x.py`、`npx vitest run <file>` 或 `node --test test/<file>`。全量测试交给 CI。
+- 确需在本地跑全量时，各套检查依次执行。pytest 最多用 `-n 3`，Vitest 用 `--maxWorkers=50%`，connector 用 `node --test --test-concurrency=4`。类型检查单独运行。
+- 端到端验证默认在本机运行 uvicorn、`next dev` 和本地 PostgreSQL。只有发版前，或改动 Dockerfile、Compose 配置、nginx 配置时，才用 Docker Compose 构建验证。
+- 修复小问题后只重跑失败的文件或用例。
+- 直接等测试命令退出，退出后再读结果，避免反复用 `tail` 轮询日志。
 
-## Shipping to hosted production (openagents.org)
+## Commits and pull requests
 
-1. Merge the change into `develop`, or into `openagents-release` if it is hosted-only.
-2. Check what will ship: `git log --no-merges origin/openagents-release..origin/develop`. Other agents promote too, so don't rely on what you last saw.
-3. Run `gh workflow run promote-release.yml -R openagents-org/openagents` (optional `-f ref=<develop sha>`). It merges the `develop` commit into `openagents-release` and pushes with the promotion deploy key.
-   - If the merge conflicts, nothing is pushed. Open a PR into `openagents-release` that merges `develop` and resolves the conflicts, then rerun.
-   - The hosted-layer guard (`HOSTED_LAYER_FILES` in the workflow) fails the run if a hosted-only file would be missing from production. Don't "fix" this by editing the list unless that hosted feature is really being retired. Update the list whenever you add or retire a hosted module.
-4. The push starts the DigitalOcean rollout (secondary node, then primary; see `workspace/operations/digitalocean/cd/README.md`) and the Vercel production deploy, and — when the front end changed — the desktop app's Workspace bundle publish. Confirm they finished: `gh run list --workflow deploy-digitalocean.yml`, the Vercel deployment for `openagents-release`, and `gh run list --workflow workspace-bundle-publish.yml`.
-5. Production schema changes, migrations, backfills and data repair need the user's explicit agreement first. Preview authorization doesn't count.
-
-## Cutting a self-hosted release
-
-`gh workflow run selfhost-release.yml -R openagents-org/openagents -f version=X.Y.Z` (optional `-f ref=<develop sha>`). It:
-
-- fast-forwards `release` to that `develop` commit,
-- tags `workspace-vX.Y.Z`,
-- pushes `ghcr.io/openagents-org/openagents-workspace-backend:X.Y.Z` (and `:latest` unless it's a pre-release such as `1.0.0-rc.1`),
-- creates a GitHub Release.
-
-Self-hosters build the frontend from source with `workspace/docker-compose.prod.yml`, because its API URL is baked in at build time. Self-hosting docs are in `workspace/README.md`.
-
-## Other release tracks
-
-- Launcher installers: tag `launcher-v*` / `desktop-v*` → `desktop-build.yml`. Tag a commit on `openagents-release` (promote first), not `develop`: the installer carries the hosted layer, and its built-in Workspace bundle is what the bundle feed above is compared against.
-- Agent connector (`@openagents-org/agent-launcher` on npm): version bump merged to `develop` → `agent-connector.yml`.
-- Workspace desktop bundle (the front end inside the launcher): part of step 4 above, not a separate release. A push to `openagents-release` that touches `workspace/frontend` → `workspace-bundle-publish.yml` signs it and publishes it to the R2 feed installed launchers update from (checked every 30 minutes), without a launcher release. A bundle that needs a newer launcher bridge (`workspace/frontend/desktop/host-api.ts`) waits for a launcher release that provides it. To pull a bad bundle, revert the change on `openagents-release` (via `develop` and a promote, or a PR into `openagents-release`): the revert's publish supersedes it, and launchers pick that up within ~30 minutes.
-
-## Repo conventions
-
-- Commits must not contain `Co-Authored-By:` lines; CI rejects them.
-- Push over HTTPS with `gh`; the shared SSH key can't push to this repo.
+Use a feature branch and keep one coherent change per commit. Push to the fork and open a PR against the upstream `main` when authorized. Omit commit attribution trailers pending Levy's confirmation of the attribution convention.

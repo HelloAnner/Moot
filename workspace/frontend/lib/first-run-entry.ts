@@ -1,9 +1,7 @@
-/** Offline agents still belong to the workspace; built-in Yumi never counts. */
-export function hasAddedWorkspaceAgent(agents: readonly { builtin?: boolean }[]): boolean {
-  return agents.some(agent => !agent.builtin);
+export function hasAddedWorkspaceAgent(agents: readonly unknown[]): boolean {
+  return agents.length > 0;
 }
 
-/** A workspace with only its built-in assistant still needs a first agent. */
 export function shouldOpenFirstRunOnboarding({
   needsFirstDevice,
   hasAgents,

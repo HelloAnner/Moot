@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Personal settings: a person's own settings, the same on all their devices."""
 
-from tests.test_visibility import _bearer, _tok, no_push, people  # noqa: F401
+from tests.test_visibility import _bearer, _tok, people  # noqa: F401
 
 PROJECTS = {"projects": [{"id": "p1", "name": "FD", "color": 0}], "assignments": {"thread-a": "p1"}}
 

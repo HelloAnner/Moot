@@ -1,8 +1,3 @@
-import { translateActive } from './i18n/active-locale';
-
-/** The built-in onboarding assistant's agentName (backend services/yumi.py). */
-const YUMI_AGENT_NAME = 'yumi';
-
 export function uid(): string {
   return (Date.now() + Math.floor(Math.random() * 1000)).toString();
 }
@@ -29,13 +24,9 @@ export function getInitials(
 
 /** Label to show for an agent: user-set display name (any script) or the
  * ASCII agentName. Mentions and API calls must keep using agentName. */
-export function agentLabel(agent: { agentName: string; displayName?: string | null; builtin?: boolean }): string {
+export function agentLabel(agent: { agentName: string; displayName?: string | null }): string {
   const displayName = agent.displayName?.trim();
   if (displayName) return displayName;
-  // The built-in assistant is stored without a display name; its label says
-  // what it is for, in the reader's language. Only the builtin flag counts —
-  // a user's own agent may also be called "yumi".
-  if (agent.builtin && agent.agentName === YUMI_AGENT_NAME) return translateActive('agents.yumiLabel');
   return agent.agentName;
 }
 
@@ -47,7 +38,6 @@ const STALE_AGENT_THRESHOLD = 60 * 60 * 1000; // 1 hour
 /** Returns true if agent should be visible in sidebar (online or recently seen). */
 export function isRecentAgent(agent: { status: string; agentType?: string | null; lastHeartbeatAt: string | null }): boolean {
   if (agent.status === 'online') return true;
-  if (agent.agentType?.startsWith('cloud:')) return true;
   if (!agent.lastHeartbeatAt) return false;
   const elapsed = Date.now() - new Date(agent.lastHeartbeatAt).getTime();
   return elapsed < STALE_AGENT_THRESHOLD;

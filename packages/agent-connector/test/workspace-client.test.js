@@ -6,9 +6,17 @@ const { WorkspaceClient, SessionRevokedError } = require('../src/workspace-clien
 const http = require('http');
 
 describe('WorkspaceClient', () => {
-  it('constructs with default endpoint', () => {
+  it('requires a Moot address before making a workspace request', async (t) => {
+    const previous = process.env.OPENAGENTS_ENDPOINT;
+    delete process.env.OPENAGENTS_ENDPOINT;
+    t.after(() => {
+      if (previous === undefined) delete process.env.OPENAGENTS_ENDPOINT;
+      else process.env.OPENAGENTS_ENDPOINT = previous;
+    });
     const client = new WorkspaceClient();
-    assert.equal(client.endpoint, 'https://workspace-endpoint.openagents.org');
+    await assert.rejects(async () => client._post('/v1/test', {}), /Moot address required/);
+    process.env.OPENAGENTS_ENDPOINT = 'https://moot.example.com';
+    assert.equal(new WorkspaceClient().endpoint, 'https://moot.example.com');
   });
 
   it('constructs with custom endpoint and strips trailing slash', () => {
@@ -44,13 +52,10 @@ describe('WorkspaceClient', () => {
     );
   });
 
-  it('createWorkspace builds correct url format', () => {
-    const client = new WorkspaceClient('https://workspace-endpoint.openagents.org/v1');
-    // Test the frontend URL derivation logic
-    const frontendUrl = client.endpoint
-      .replace('workspace-endpoint', 'workspace')
-      .replace('/v1', '');
-    assert.equal(frontendUrl, 'https://workspace.openagents.org');
+  it('creates a browser URL on the configured Moot origin without the machine token', async () => {
+    const client = new WorkspaceClient('https://moot.example.com');
+    client._post = async () => ({ data: { workspaceId: 'ws', slug: 'team', token: 'machine-token' } });
+    assert.equal((await client.createWorkspace()).url, 'https://moot.example.com/team');
   });
 
   it('SessionRevokedError is thrown when server returns session_revoked message', async () => {
@@ -301,46 +306,6 @@ describe('WorkspaceClient request deadlines', () => {
   }
 });
 
-describe('WorkspaceClient.updateRoutine', () => {
-  const capture = () => {
-    const client = new WorkspaceClient('http://127.0.0.1:19999');
-    const seen = {};
-    client._patch = async (path, body) => {
-      seen.path = path;
-      seen.body = body;
-      return { data: { id: 'r1' } };
-    };
-    return { client, seen };
-  };
-
-  it('PATCHes the routine and sends only the fields given', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { name: 'Renamed' });
-    assert.equal(seen.path, '/v1/routines/r1');
-    assert.deepEqual(seen.body, { network: 'ws-1', name: 'Renamed' });
-  });
-
-  it('keeps the schedule modes exclusive', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { interval_minutes: 30, hour: 9, minute: 0 });
-    assert.equal(seen.body.interval_minutes, 30);
-    assert.ok(!('hour' in seen.body), 'hour must not ride along in interval mode');
-    assert.ok(!('minute' in seen.body), 'minute must not ride along in interval mode');
-  });
-
-  it('sends a days-only edit without inventing a time', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { days: [0, 4] });
-    assert.deepEqual(seen.body, { network: 'ws-1', days: [0, 4] });
-  });
-
-  it('forwards a pause', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { status: 'paused' });
-    assert.deepEqual(seen.body, { network: 'ws-1', status: 'paused' });
-  });
-});
-
 describe('reliable message delivery', () => {
   it('preserves HTTP status for HTML 503 responses', async () => {
     const server = http.createServer((req, res) => { res.writeHead(503, { 'Content-Type': 'text/html' }); res.end('<html>Unavailable</html>'); });
@@ -366,14 +331,4 @@ describe('reliable message delivery', () => {
 });
 
 describe('WorkspaceClient routine conversation links', () => {
-  it('retains the originating conversation separately from background execution', async () => {
-    const client = new WorkspaceClient('http://127.0.0.1:19999');
-    let body;
-    client._post = async (_path, value) => { body = value; return { data: { id: 'r1' } }; };
-    await client.createRoutine('ws-1', 'team-thread', 'tok', { name: 'Feedback', message: 'Check feedback', interval_minutes: 60, source: 'claude' });
-    assert.equal(body.source_channel, 'team-thread');
-    assert.equal(body.channel, 'team-thread');
-    await client.createRoutine('ws-1', 'routines:claude', 'tok', { name: 'Feedback', message: 'Check feedback', interval_minutes: 60, source: 'claude' });
-    assert.equal(body.source_channel, undefined);
-  });
 });

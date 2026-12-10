@@ -191,7 +191,7 @@ def import_session(
     workspace = db.get(Workspace, node.workspace_id)
     if workspace is None or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
-    if not node.owner_email or not _machine_token_ok(x_workspace_token, workspace, node):
+    if not node.owner_email or not _machine_token_ok(db, x_workspace_token, workspace, node):
         return json_response(ResponseCode.FORBIDDEN, "Only the device's own connection can import its sessions")
     owner = node.owner_email.strip().lower()
     # Bound to the owner's command: queued by them (owner-only), for this

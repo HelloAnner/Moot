@@ -11,7 +11,7 @@ import type { AgentSetupForm } from './use-agent-setup-form';
 export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onChanged, onQueued }: AgentSetupProps, form: AgentSetupForm) {
   const t = useT();
   const submitting = useRef(false);
-  const { isEdit, selected, takenNames, byok, byokState, creds, detail } = form;
+  const { isEdit, selected, takenNames, creds, detail } = form;
 
   return async () => {
     const n = form.name.trim();
@@ -19,7 +19,7 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
     const apiKey = form.apiKey.trim();
     const baseUrl = form.baseUrl.trim();
     const workingDir = form.workingDir.trim();
-    const guided = !!extensions?.guided && !isEdit && !extensions?.compact && !extensions?.configuration;
+    const guided = !!extensions?.guided && !isEdit && !extensions?.configuration;
     const setupLater = guided && form.setupAuth === 'later';
     if (!n || !selected || submitting.current) return;
     if (!/^[a-zA-Z0-9_-]+$/.test(n)) { form.setNameError(t('connect.agentNameInvalid')); return; }
@@ -40,7 +40,6 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
     // provider defaults. Leaving this blank previously saved the key and URL
     // while the agent kept running its old/default OpenAI model.
     if (baseUrl && !model) { form.failModel(t('connect.nodeCustomModelRequired')); return; }
-    if (byok && byokState.accessId && !model) { form.failModel(t('connect.byokModelRequired')); return; }
     if (creds.customCodex && form.codexWireApi === 'responses' && !creds.supportsCodexMode) { form.setError(t('connect.codexModeUpdate')); return; }
     // A device that already holds them (configured there) needs nothing from
     // here; otherwise a new agent cannot start without every one of them.
@@ -56,14 +55,13 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
       ...(Object.keys(nativeConfig).length ? { config: nativeConfig } : {}),
       ...(creds.customCodex ? { codexWireApi: form.codexWireApi } : {}),
     };
-    const accessArg = byok && byokState.accessId ? { modelAccessId: byokState.accessId } : {};
     submitting.current = true;
     form.setError(null);
     form.setBusy(true);
     try {
       if (isEdit) {
         const modelChanged = model !== (editAgent?.model ?? '').trim();
-        await api.enqueueNodeCommand(node.nodeId, 'configure_agent', {
+        let configureArgs: Record<string, unknown> = {
           name: n,
           type: selected,
           // Only a model that was changed: one this form never showed (a
@@ -74,10 +72,13 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
           ...(workingDir ? { workingDir } : {}),
           ...(apiKey ? { apiKey } : {}),
           ...(baseUrl && !detail?.provider_locked ? { baseUrl } : {}),
-          ...accessArg,
           ...((guided ? form.setupAuth === 'subscription' || (!form.setupAuth && (form.runtimeByType[selected]?.signedIn === true || form.runtimeByType[selected]?.auth?.mode === 'subscription')) : creds.signInChosen) ? { authMode: 'cli_login' } : {}),
           ...configArg,
-        });
+        };
+        if (!extensions?.local && (apiKey || configArg.config)) {
+          configureArgs = await encryptAgentCredentials(api, node.nodeId, 'configure_agent', configureArgs, t('agentSetup.secureUnavailable'));
+        }
+        await api.enqueueNodeCommand(node.nodeId, 'configure_agent', configureArgs);
         // The workspace's pick outranks the device's model (see
         // useAgentModelOptions), so it moves with the edit.
         if (modelChanged) await extensions?.setWorkspaceModel?.(n, model);
@@ -95,11 +96,10 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
           ...(apiKey ? { apiKey } : {}),
           ...(baseUrl && !detail?.provider_locked ? { baseUrl } : {}),
           ...(model ? { model } : {}),
-          ...accessArg,
           ...((guided ? form.setupAuth === 'subscription' || (!form.setupAuth && (form.runtimeByType[selected]?.signedIn === true || form.runtimeByType[selected]?.auth?.mode === 'subscription')) : creds.signInChosen) ? { authMode: 'cli_login' } : {}),
           ...configArg,
         };
-        if (guided && (apiKey || configArg.config)) {
+        if (!extensions?.local && (apiKey || configArg.config)) {
           try {
             createArgs = await encryptAgentCredentials(api, node.nodeId, 'create_agent', createArgs, t('agentSetup.secureUnavailable'));
           } catch { throw new Error(t('agentSetup.secureUnavailable')); }
@@ -116,12 +116,11 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
             draft: {
               name: n, type: selected,
               workingDir: workingDir || undefined,
-              apiKey: guided ? undefined : apiKey || undefined,
+              apiKey: !extensions?.local ? undefined : apiKey || undefined,
               baseUrl: baseUrl || undefined,
               model: model || undefined,
-              modelAccessId: (byok && byokState.accessId) || undefined,
               codexWireApi: creds.customCodex ? form.codexWireApi : undefined,
-              config: guided ? undefined : configArg.config,
+              config: !extensions?.local ? undefined : configArg.config,
             },
           });
           toast.success(extensions?.local ? t('connect.agentAdded') : t('connect.nodeCommandQueued', { node: node.name }));

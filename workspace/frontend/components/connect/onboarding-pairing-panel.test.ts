@@ -37,37 +37,23 @@ function button(text: string) {
 function isOn(element: HTMLElement) {
   return element.getAttribute('aria-pressed') === 'true' || element.getAttribute('aria-checked') === 'true';
 }
-it('keeps desktop setup focused, and copies the pairing code', async () => {
-  await render();
-  await act(async () => button('Desktop app').click());
-  expect(container.querySelectorAll('a')).toHaveLength(3);
-  expect(container.querySelector('code')).toBeNull();
-  await act(async () => button('TEST-CODE').click());
-  expect(copy).toHaveBeenCalledWith('TEST-CODE');
-  expect(button('TEST-CODE').textContent).toContain('Copied');
-});
-it('starts with command-line setup and switches the install command for Windows', async () => {
+it('starts with command-line setup and points pairing at this Moot instance', async () => {
   await render();
   expect(isOn(button('Command line'))).toBe(true);
   expect(container.textContent).not.toContain('Recommended');
   expect(fallback().getAttribute('aria-expanded')).toBe('false');
-  expect([...container.querySelectorAll('code')].map(c => c.textContent)).not.toContain('agn device connect TEST-CODE');
+  expect([...container.querySelectorAll('code')].map(c => c.textContent)).not.toContain(`agn device connect TEST-CODE --endpoint ${window.location.origin}`);
   await act(async () => fallback().click());
   expect(button('TEST-CODE').disabled).toBe(false);
   await act(async () => button('TEST-CODE').click());
   expect(copy).toHaveBeenCalledWith('TEST-CODE');
   expect(container.querySelectorAll('a')).toHaveLength(0);
   expect([...container.querySelectorAll('code')].map(c => c.textContent)).toEqual([
-    'curl -fsSL https://openagents.org/install.sh | bash', 'agn device connect TEST-CODE',
+    'npm install -g ./packages/agent-connector', `agn device connect TEST-CODE --endpoint ${window.location.origin}`,
   ]);
-  await act(async () => button('Windows').click());
-  expect(container.querySelector('code')?.textContent).toBe('irm https://openagents.org/install.ps1 | iex');
-  await act(async () => button('Desktop app').click());
-  expect(container.querySelectorAll('a')).toHaveLength(3);
 });
-it('stops offering an expired pairing code on both setup paths', async () => {
+it('stops offering an expired pairing code from the command line', async () => {
   await render();
-  await act(async () => button('Desktop app').click());
   await act(async () => vi.advanceTimersByTimeAsync(1800000));
   expect(button('TEST-CODE').disabled).toBe(true);
   expect(container.querySelector('[role="status"]')?.textContent).toContain('Code expired');
@@ -80,12 +66,10 @@ it('stops offering an expired pairing code on both setup paths', async () => {
 });
 
 
-it.each(['Command line', 'Desktop app'])('renews an expired code without resetting %s choices', async (method) => {
+it('renews an expired code without resetting the command-line choices', async () => {
   const renew = vi.fn();
   const expired = { ...pairing, expiresAt: new Date(Date.now() - 1000).toISOString() };
   await render(expired, { onRegenerate: renew });
-  await act(async () => button(method).click());
-  if (method === 'Command line') await act(async () => button('Windows').click());
   expect(button('TEST-CODE').disabled).toBe(true);
   await act(async () => button('Get a new code').click());
   expect(renew).toHaveBeenCalledTimes(1);
@@ -95,11 +79,7 @@ it.each(['Command line', 'Desktop app'])('renews an expired code without resetti
   await act(async () => pending.click());
   expect(renew).toHaveBeenCalledTimes(1);
   await render({ ...pairing, code: 'NEWX-CODE' }, { onRegenerate: renew });
-  expect(isOn(button(method))).toBe(true);
-  if (method === 'Command line') {
-    expect(isOn(button('Windows'))).toBe(true);
-    expect(container.querySelector('code')?.textContent).toContain('install.ps1');
-  } else expect(container.querySelectorAll('a')).toHaveLength(3);
+  expect(isOn(button('Command line'))).toBe(true);
   expect(button('NEWX-CODE').disabled).toBe(false);
   await act(async () => button('NEWX-CODE').click());
   expect(copy).toHaveBeenCalledWith('NEWX-CODE');
@@ -107,22 +87,21 @@ it.each(['Command line', 'Desktop app'])('renews an expired code without resetti
 
 
 it('honors an explicit location choice while allowing manual changes until another request', async () => {
-  const computer = { method: 'desktop' as const };
+  const computer = { method: 'agent' as const };
   await render(pairing, { methodRequest: computer });
-  expect(isOn(button('Desktop app'))).toBe(true);
-  expect(container.querySelectorAll('a')).toHaveLength(3);
+  expect(isOn(button('From your agent'))).toBe(true);
   await act(async () => button('Command line').click());
   await render(pairing, { methodRequest: computer });
   expect(isOn(button('Command line'))).toBe(true);
-  await render(pairing, { methodRequest: { method: 'desktop' } });
-  expect(isOn(button('Desktop app'))).toBe(true);
+  await render(pairing, { methodRequest: { method: 'agent' } });
+  expect(isOn(button('From your agent'))).toBe(true);
   await render(pairing, { methodRequest: { method: 'terminal' } });
   expect(isOn(button('Command line'))).toBe(true);
 });
 
 
 it('preserves a manual setup choice when a cached panel becomes visible again', async () => {
-  const request = { method: 'desktop' as const };
+  const request = { method: 'agent' as const };
   const cached = (visible: boolean) => root.render(React.createElement(I18nProvider, { initialLocale: 'en-US', hasStoredLocale: true, children: React.createElement(React.Activity, { mode: visible ? 'visible' : 'hidden', children: React.createElement(OnboardingPairingPanel, { pairing, methodRequest: request }) }) }));
   await act(async () => cached(true));
   await act(async () => button('Command line').click());
@@ -136,8 +115,8 @@ it('gives instructions to paste into Claude Code or Codex, with the code in the 
   await act(async () => button('From your agent').click());
   expect(isOn(button('From your agent'))).toBe(true);
   const text = container.querySelector('pre')?.textContent || '';
-  expect(text).toContain('Connect yourself to my OpenAgents workspace.');
-  expect(text).toContain('npx -y @openagents-org/agent-launcher@latest join TEST-CODE');
+  expect(text).toContain('Run this command using the connector installed from our Moot checkout.');
+  expect(text).toContain(`agn join TEST-CODE --endpoint ${window.location.origin}`);
   await act(async () => button('Copy instructions').click());
   expect(copy).toHaveBeenCalledWith(text);
   expect(container.querySelector('[role="status"]')?.textContent).toContain('Waiting for your agent to connect');
@@ -159,12 +138,8 @@ it('opens the steps right under the picked setup method', async () => {
   await render();
   const after = (testId: string) => container.querySelector(`[data-testid="${testId}"]`)?.closest('label')?.nextElementSibling;
   expect(after('setup-method-terminal')?.getAttribute('data-testid')).toBe('setup-details-terminal');
-  expect(after('setup-method-desktop')?.tagName).toBe('LABEL');
-  await act(async () => button('Desktop app').click());
-  expect(container.querySelector('[data-testid="setup-details-terminal"]')).toBeNull();
-  expect(after('setup-method-desktop')?.getAttribute('data-testid')).toBe('setup-details-desktop');
-  expect(after('setup-method-desktop')?.querySelectorAll('a')).toHaveLength(3);
   await act(async () => button('From your agent').click());
+  expect(container.querySelector('[data-testid="setup-details-terminal"]')).toBeNull();
   expect(after('setup-method-agent')?.querySelector('pre')?.textContent).toContain('TEST-CODE');
 });
 
@@ -178,9 +153,9 @@ it('folds and unfolds the picked method when it is clicked again', async () => {
   await act(async () => card('Command line').click());
   expect(details('terminal')).not.toBeNull();
   await act(async () => card('Command line').click());
-  await act(async () => card('Desktop app').click());
-  expect(isOn(button('Desktop app'))).toBe(true);
-  expect(details('desktop')).not.toBeNull();
+  await act(async () => card('From your agent').click());
+  expect(isOn(button('From your agent'))).toBe(true);
+  expect(details('agent')).not.toBeNull();
   await act(async () => card('Command line').click());
   expect(details('terminal')).not.toBeNull();
 });

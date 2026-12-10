@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 # Fixtures + helpers shared with the M1 suite (same people, same stubs).
 from tests.test_visibility import (  # noqa: F401
-    _bearer, _create_thread, _join, _post, _revoke_everyone, _tok, no_push, people,
+    _bearer, _create_thread, _join, _post, _revoke_everyone, _tok, people,
 )
 
 

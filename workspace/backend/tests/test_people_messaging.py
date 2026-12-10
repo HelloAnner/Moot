@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Person-to-person messaging: DMs are attributed to their real sender, private
-to the two sides, and people are notified (inbox + push to *their* devices)
+to the two sides, and people are notified in their inbox
 when someone DMs or @mentions them.
 """
 
@@ -9,34 +9,10 @@ import uuid
 
 import app.access as access
 import pytest
-from app.models import DeviceToken, EventRecord, NotificationRecord, User, WorkspaceMembership
+from app.models import EventRecord, NotificationRecord, User, WorkspaceMembership
 from sqlalchemy import select
 
 ADAM, MIA, VIC = "adam@acme.test", "mia@acme.test", "vic@acme.test"
-
-
-@pytest.fixture(autouse=True)
-def quiet_side_effects(monkeypatch):
-    import app.routers.events as events_mod
-    import app.services.cloud_agent as cloud_mod
-    import app.services.integrations as integ_mod
-    import app.services.push as push_mod
-    import app.services.watches as watches_mod
-    monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
-    noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((events_mod, "invoke_cloud_agents"), (cloud_mod, "invoke_cloud_agents"),
-                      (integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
-
-
-@pytest.fixture
-def pushes(monkeypatch):
-    """Push snapshots armed by notify() (the send itself is not run)."""
-    import app.services.notify as notify_mod
-    captured = []
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snap: captured.append(snap))
-    return captured
 
 
 @pytest.fixture
@@ -133,7 +109,7 @@ def _pairs(client, ws, viewer):
 # ---------------------------------------------------------------------------
 
 class TestDirectMessages:
-    def test_self_dm_saves_reloads_and_is_private_to_sender(self, client, workspace, people, db, pushes):
+    def test_self_dm_saves_reloads_and_is_private_to_sender(self, client, workspace, people, db):
         address = f"human:{MIA}"
         _dm(client, workspace, by="mia", to=address, content="personal note")
         assert _conv(client, workspace, "mia", address, address) == ["personal note"]
@@ -142,7 +118,7 @@ class TestDirectMessages:
         assert [address, address] not in _pairs(client, workspace, "adam")
         assert _notifs(db, kind="dm") == []
 
-    def test_dm_is_attributed_to_signed_in_sender(self, client, workspace, people, db, pushes):
+    def test_dm_is_attributed_to_signed_in_sender(self, client, workspace, people, db):
         data = _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="hi adam")
         assert data["source"] == f"human:{MIA}"
         assert data["payload"]["sender_email"] == MIA
@@ -150,7 +126,7 @@ class TestDirectMessages:
         row = db.execute(select(EventRecord).where(EventRecord.id == data["id"])).scalar_one()
         assert row.source == f"human:{MIA}"
 
-    def test_machine_dm_keeps_declared_source(self, client, workspace, people, db, pushes):
+    def test_machine_dm_keeps_declared_source(self, client, workspace, people, db):
         r = client.post("/v1/events", json={
             "type": "workspace.message.posted", "source": "openagents:agent-alpha",
             "target": f"human:{ADAM}", "network": workspace["id"], "visibility": "direct",
@@ -159,7 +135,7 @@ class TestDirectMessages:
         assert r.status_code == 200
         assert r.json()["data"]["source"] == "openagents:agent-alpha"
 
-    def test_both_sides_see_it_third_member_does_not(self, client, workspace, people, pushes):
+    def test_both_sides_see_it_third_member_does_not(self, client, workspace, people):
         _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="secret plan")
         _dm(client, workspace, by="adam", to=f"human:{MIA}", content="sounds good")
         a, m = f"human:{ADAM}", f"human:{MIA}"
@@ -179,7 +155,7 @@ class TestDirectMessages:
         r = client.get(f"/v1/events?network={workspace['id']}&conversation={a},{m}", headers=_tok(workspace))
         assert len(r.json()["data"]["events"]) == 2
 
-    def test_cache_is_not_shared_between_people(self, client, workspace, people, pushes, monkeypatch):
+    def test_cache_is_not_shared_between_people(self, client, workspace, people, monkeypatch):
         from app import cache
         store = {}
         monkeypatch.setattr(cache, "get_bytes", lambda k: store.get(k))
@@ -197,7 +173,7 @@ class TestDirectMessages:
         assert _conv(client, workspace, "vic", "human:user", "openagents:agent-alpha") == ["old dm"]
         assert ["human:user", "openagents:agent-alpha"] in _pairs(client, workspace, "vic")
 
-    def test_dm_notification_addressed_to_recipient_and_bursts_collapse(self, client, workspace, people, db, pushes):
+    def test_dm_notification_addressed_to_recipient_and_bursts_collapse(self, client, workspace, people, db):
         _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="first", sender_name="Mia M")
         rows = _notifs(db, kind="dm")
         assert len(rows) == 1
@@ -206,12 +182,10 @@ class TestDirectMessages:
         assert n.channel_name == f"dm:human:{ADAM},human:{MIA}"
         assert n.title == "Mia M sent you a message"
         assert n.message == "first"
-        assert len(pushes) == 1 and pushes[0]["recipient_email"] == ADAM and pushes[0]["sender_email"] == MIA
 
         _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="second")
         rows = _notifs(db, kind="dm")
         assert len(rows) == 1 and rows[0].message == "second"
-        assert len(pushes) == 1, "a collapsed burst does not buzz again"
 
         # Once read, the next message is a fresh notification.
         rows[0].is_read = True
@@ -222,7 +196,7 @@ class TestDirectMessages:
         # Nobody else got anything.
         assert not [r for r in _notifs(db) if r.recipient_email != ADAM]
 
-    def test_dm_to_self_or_agent_creates_no_person_notification(self, client, workspace, people, db, pushes):
+    def test_dm_to_self_or_agent_creates_no_person_notification(self, client, workspace, people, db):
         _dm(client, workspace, by="mia", to=f"human:{MIA}", content="note to self")
         _dm(client, workspace, by="mia", to="openagents:agent-alpha", content="hi agent")
         assert _notifs(db, kind="dm") == []
@@ -233,34 +207,32 @@ class TestDirectMessages:
 # ---------------------------------------------------------------------------
 
 class TestMentions:
-    def test_mention_one_person(self, client, workspace, people, db, pushes):
+    def test_mention_one_person(self, client, workspace, people, db):
         _thread(client, workspace, name="t1", by="mia")
         _say(client, workspace, channel="t1", by="mia", content="@adam can you look?")
         rows = _notifs(db, kind="mention")
         assert [(r.recipient_email, r.channel_name) for r in rows] == [(ADAM, "t1")]
         assert rows[0].title == "Mia mentioned you in Title t1"
-        assert [p["recipient_email"] for p in pushes] == [ADAM]
 
-    def test_mention_with_adjacent_cjk_notifies_the_person(self, client, workspace, people, db, pushes):
+    def test_mention_with_adjacent_cjk_notifies_the_person(self, client, workspace, people, db):
         _thread(client, workspace, name="t1cjk", by="mia")
         _say(client, workspace, channel="t1cjk", by="mia", content="你好@adam请看一下")
         rows = _notifs(db, kind="mention")
         assert [(r.recipient_email, r.channel_name) for r in rows] == [(ADAM, "t1cjk")]
 
-    def test_mention_two_people_one_notification_each(self, client, workspace, people, db, pushes):
+    def test_mention_two_people_one_notification_each(self, client, workspace, people, db):
         _thread(client, workspace, name="t2", by="mia")
         _say(client, workspace, channel="t2", by="mia", content=f"@adam and @{VIC} please review",
              mentioned=[ADAM])
         rows = _notifs(db, kind="mention")
         assert sorted(r.recipient_email for r in rows) == [ADAM, VIC]
 
-    def test_no_notification_when_recipient_cannot_see_private_thread(self, client, workspace, people, db, pushes):
+    def test_no_notification_when_recipient_cannot_see_private_thread(self, client, workspace, people, db):
         _thread(client, workspace, name="t3", by="mia", visibility="private")
         _say(client, workspace, channel="t3", by="mia", content="@adam secret stuff", mentioned=[ADAM])
         assert _notifs(db, kind="mention") == []
-        assert pushes == []
 
-    def test_mentioning_yourself_creates_none(self, client, workspace, people, db, pushes):
+    def test_mentioning_yourself_creates_none(self, client, workspace, people, db):
         _thread(client, workspace, name="t4", by="mia")
         _say(client, workspace, channel="t4", by="mia", content="@mia reminder", mentioned=[MIA])
         assert _notifs(db, kind="mention") == []
@@ -269,53 +241,6 @@ class TestMentions:
 # ---------------------------------------------------------------------------
 # Push scoping
 # ---------------------------------------------------------------------------
-
-class TestPushScoping:
-    def _devices(self, db, ws):
-        for i, email in enumerate((ADAM, MIA, VIC, None)):
-            db.add(DeviceToken(workspace_id=ws["id"], fcm_token=f"tok-{i}", device_type="ios", user_email=email))
-        db.commit()
-
-    def _run(self, monkeypatch, snapshot):
-        import app.services.push as push_mod
-        from tests.conftest import TestingSessionLocal
-        sent = []
-        monkeypatch.setattr(push_mod, "SessionLocal", TestingSessionLocal)
-        monkeypatch.setattr(push_mod, "send_push",
-                            lambda tokens, alert, data: (sent.append(sorted(tokens)), ([], []))[1])
-        push_mod.fanout_for_notification(snapshot)
-        return sent
-
-    def _snap(self, ws, **over):
-        s = {"id": "n1", "workspace_id": ws["id"], "title": "t", "message": "m", "priority": "normal",
-             "channel_name": "c", "source": f"human:{MIA}", "reason": "mention"}
-        s.update(over)
-        return s
-
-    def test_addressed_notification_pushes_only_recipient(self, client, workspace, people, db, monkeypatch):
-        self._devices(db, workspace)
-        sent = self._run(monkeypatch, self._snap(workspace, recipient_email=ADAM, sender_email=MIA))
-        assert sent == [["tok-0"]]
-
-    def test_workspace_wide_notification_skips_sender(self, client, workspace, people, db, monkeypatch):
-        self._devices(db, workspace)
-        sent = self._run(monkeypatch, self._snap(workspace, recipient_email="", sender_email=MIA))
-        assert sent == [["tok-0", "tok-2", "tok-3"]]
-
-    def test_event_path_skips_human_only_mentions(self, client, workspace, people, db, monkeypatch):
-        import app.services.push as push_mod
-        from tests.conftest import TestingSessionLocal
-        self._devices(db, workspace)
-        sent = []
-        monkeypatch.setattr(push_mod, "SessionLocal", TestingSessionLocal)
-        monkeypatch.setattr(push_mod, "send_push",
-                            lambda tokens, alert, data: (sent.append(tokens), ([], []))[1])
-        push_mod._fanout_impl(workspace["id"], {
-            "type": "workspace.message.posted", "source": f"human:{MIA}", "target": "channel/x",
-            "payload": {"content": "@adam look", "message_type": "chat", "sender_email": MIA},
-        })
-        assert sent == []
-
 
 class TestAgentDmPrivacy:
     """Identified agents read only their own DMs and their owner's."""
@@ -326,7 +251,7 @@ class TestAgentDmPrivacy:
         assert r.status_code == 200, r.text
         return [e["payload"].get("content") for e in r.json()["data"]["events"]]
 
-    def test_agent_not_a_party_cannot_read_peoples_dm(self, client, workspace, people, db, pushes):
+    def test_agent_not_a_party_cannot_read_peoples_dm(self, client, workspace, people, db):
         from app.models import WorkspaceMember
         member = db.query(WorkspaceMember).filter_by(workspace_id=workspace["id"], agent_name="agent-alpha").one()
         member.owner_email = None
@@ -338,7 +263,7 @@ class TestAgentDmPrivacy:
                        headers={**_tok(workspace), "X-Agent-Name": "agent-alpha"})
         assert [a, m] not in [sorted(c["agents"]) for c in r.json()["data"]["conversations"]]
 
-    def test_agent_reads_its_owners_dm_and_its_own(self, client, workspace, people, db, pushes):
+    def test_agent_reads_its_owners_dm_and_its_own(self, client, workspace, people, db):
         from app.models import WorkspaceMember
         member = db.query(WorkspaceMember).filter_by(workspace_id=workspace["id"], agent_name="agent-alpha").one()
         member.owner_email = ADAM
@@ -350,7 +275,7 @@ class TestAgentDmPrivacy:
         assert self._agent_conv(client, workspace, "agent-alpha", v, "openagents:agent-alpha") == ["for the agent"]
 
 
-def test_mention_snippet_uses_display_names(client, workspace, people, db, pushes):
+def test_mention_snippet_uses_display_names(client, workspace, people, db):
     _thread(client, workspace, name="snip", by="adam", visibility="workspace")
     _say(client, workspace, channel="snip", by="adam", content=f"@{MIA} please review", mentioned=[MIA])
     rows = _notifs(db, recipient_email=MIA, kind="mention")
@@ -370,14 +295,14 @@ def _post_plain(client, ws, *, channel, by, content, mentioned=None):
 
 
 class TestPeopleOnlyMentionsDoNotWakeAgents:
-    def test_pinging_a_person_wakes_no_agent(self, client, workspace, people, db, pushes):
+    def test_pinging_a_person_wakes_no_agent(self, client, workspace, people, db):
         _thread(client, workspace, name="ping", by="adam", visibility="workspace")
         targets = _post_plain(client, workspace, channel="ping", by="adam",
                               content=f"@{MIA} can you review?", mentioned=[MIA])
         assert not targets or targets == ["__no_response__"]
         assert _notifs(db, recipient_email=MIA, kind="mention")
 
-    def test_mentioning_an_agent_and_a_person_still_routes_the_agent(self, client, workspace, people, db, pushes):
+    def test_mentioning_an_agent_and_a_person_still_routes_the_agent(self, client, workspace, people, db):
         _thread(client, workspace, name="ping2", by="adam", visibility="workspace")
         targets = _post_plain(client, workspace, channel="ping2", by="adam",
                               content=f"@agent-alpha draft it, @{MIA} reviews", mentioned=[MIA])
@@ -392,7 +317,7 @@ class TestSignalsNotInbox:
         assert r.status_code == 200, r.text
         return r.json()["data"]
 
-    def test_inbox_excludes_signals_but_kinds_filter_returns_them(self, client, workspace, people, db, pushes):
+    def test_inbox_excludes_signals_but_kinds_filter_returns_them(self, client, workspace, people, db):
         _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="hello adam", sender_name="Mia")
         inbox = self._list(client, workspace, "adam")
         assert not any(n.get("kind") in ("dm", "mention") for n in inbox["notifications"])
@@ -422,7 +347,7 @@ class TestSignalsNotInbox:
         assert inbox['unread_count'] == 1
         assert db.query(NotificationRecord).filter_by(workspace_id=workspace['id']).count() == 4
 
-    def test_read_channel_clears_signals_for_that_channel_only(self, client, workspace, people, db, pushes):
+    def test_read_channel_clears_signals_for_that_channel_only(self, client, workspace, people, db):
         _thread(client, workspace, name="sig1", by="mia", visibility="workspace")
         _thread(client, workspace, name="sig2", by="mia", visibility="workspace")
         _say(client, workspace, channel="sig1", by="mia", content=f"@{ADAM} one", mentioned=[ADAM])
@@ -432,7 +357,7 @@ class TestSignalsNotInbox:
         left = self._list(client, workspace, "adam", "&kinds=mention&is_read=false")["notifications"]
         assert [n["channel_name"] for n in left] == ["sig2"]
 
-    def test_read_all_leaves_signals_alone(self, client, workspace, people, db, pushes):
+    def test_read_all_leaves_signals_alone(self, client, workspace, people, db):
         _dm(client, workspace, by="mia", to=f"human:{ADAM}", content="ping")
         client.patch(f"/v1/notifications/read-all?network={workspace['id']}", headers=_as("adam", workspace))
         assert self._list(client, workspace, "adam", "&kinds=dm&is_read=false")["unread_count"] == 1
@@ -477,7 +402,7 @@ def test_conversation_unread_counts_incoming_messages_since_read(client, workspa
     assert r.status_code == 400
 
 @pytest.mark.parametrize('visibility', ['workspace', 'private'])
-def test_all_notifies_only_joined_people_without_waking_agents(client, workspace, people, db, pushes, visibility):
+def test_all_notifies_only_joined_people_without_waking_agents(client, workspace, people, db, visibility):
     from app.models import Channel, ChannelHumanMember
     _thread(client, workspace, name='all-ping', by='adam', visibility=visibility)
     channel = db.query(Channel).filter_by(workspace_id=workspace['id'], name='all-ping').one()

@@ -12,11 +12,10 @@ import type { NodeAgent, WorkspaceNode } from '@/lib/types';
  * Agents (open a device's gallery) and "Change in settings" on an agent's
  * profile (open that agent's full form). Both wait for the node list.
  */
-export function useConnectRequests({ nodes, loaded, localNodeId, onRefresh, openGallery, openEditor }: {
+export function useConnectRequests({ nodes, loaded, onRefresh, openGallery, openEditor }: {
   nodes: WorkspaceNode[];
   /** A node load has finished at least once. */
   loaded: boolean;
-  localNodeId: string | null;
   onRefresh: () => void | Promise<void>;
   openGallery: (nodeId: string) => void;
   openEditor: (nodeId: string, agent: NodeAgent) => void;
@@ -30,10 +29,10 @@ export function useConnectRequests({ nodes, loaded, localNodeId, onRefresh, open
     if (!addAgentPending || !loaded) return;
     consumeAddAgent();
     const online = nodes.filter((n) => n.status === 'online');
-    const target = online.find((n) => n.nodeId === localNodeId) || online[0] || nodes[0];
+    const target = online[0] || nodes[0];
     if (target) openGallery(target.nodeId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addAgentPending, consumeAddAgent, loaded, nodes, localNodeId]);
+  }, [addAgentPending, consumeAddAgent, loaded, nodes]);
 
   // The list on hand may predate the agent (the tab kept an old snapshot), so
   // one that lacks it is fetched again before the request gives up.

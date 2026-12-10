@@ -27,13 +27,12 @@ function ModelSection({ busy, children }: { busy?: boolean; children: ReactNode 
   );
 }
 
-/** The model a managed agent, or one someone shared, runs on. */
-export function ReadOnlyModelCard({ model, managed }: { model: string; managed: boolean }) {
+export function ReadOnlyModelCard({ model }: { model: string }) {
   const t = useT();
   return (
     <ModelSection>
       <div className="font-mono text-xs">{model || '—'}</div>
-      <p className={HINT}>{t(managed ? 'agents.modelManagedHint' : 'agents.ownerOnlyHint')}</p>
+      <p className={HINT}>{t('agents.ownerOnlyHint')}</p>
     </ModelSection>
   );
 }
@@ -104,17 +103,16 @@ export function ModelCard({ m }: { m: AgentModelOptions }) {
             if (v === CUSTOM_MODEL) { m.setManualEntry(true); return; }
             void m.handleModelChange(v === DEFAULT_MODEL ? '' : v);
           }}
-          disabled={savingModel || (m.isCloud && !m.cloudConfig)}
+          disabled={savingModel}
         >
           <SelectTrigger className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectGroup>{!m.isCloud && (
+            <SelectGroup>
               <SelectItem value={DEFAULT_MODEL}>
                 {t('agents.modelDefault')}
               </SelectItem>
-            )}
             {/* A model the agent is on but the list does not have
                 — a hand-edited config, or one the provider dropped.
                 Listing it is what keeps the picker from silently
@@ -160,7 +158,7 @@ export function ModelCard({ m }: { m: AgentModelOptions }) {
           </Button>
         </div>
       )}
-      {!m.isCloud && modelApplies && (
+      {modelApplies && (
         <p className={HINT}>{t('agents.modelHint')}</p>
       )}
     </ModelSection>

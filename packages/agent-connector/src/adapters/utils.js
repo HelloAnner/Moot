@@ -342,7 +342,55 @@ function promptFitsArgv(prompt, platform = process.platform) {
   return String(prompt || '').length <= limit;
 }
 
+function descendantsOf(rows, rootPid) {
+  const children = new Map();
+  for (const r of rows || []) {
+    if (!r || !Number.isInteger(r.pid) || r.pid === r.ppid) continue;
+    if (!children.has(r.ppid)) children.set(r.ppid, []);
+    children.get(r.ppid).push(r);
+  }
+  const out = [];
+  const seen = new Set([rootPid]);
+  const queue = [rootPid];
+  while (queue.length) {
+    const pid = queue.shift();
+    for (const c of children.get(pid) || []) {
+      if (seen.has(c.pid)) continue;
+      seen.add(c.pid);
+      out.push(c);
+      queue.push(c.pid);
+    }
+  }
+  return out;
+}
+
+function parseProcessTable(text) {
+  const rows = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)$/);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]) });
+  }
+  return rows;
+}
+
+function contentText(content) {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  if (content.type === 'text') return String(content.text || '');
+  if (content.type === 'content' && content.content) return contentText(content.content);
+  return '';
+}
+
+function truncate(s, n) {
+  const str = String(s || '');
+  return str.length > n ? `${str.slice(0, n - 1)}…` : str;
+}
+
 module.exports = {
+  descendantsOf,
+  parseProcessTable,
+  contentText,
+  truncate,
   promptFitsArgv,
   SESSION_DEFAULT_RE,
   networkErrorText,

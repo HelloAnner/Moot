@@ -24,8 +24,7 @@ import type { AgentSetupForm } from './use-agent-setup-form';
 export function AgentSetupConfigView({ form, props, entry, onSubmit }: { form: AgentSetupForm; props: AgentSetupProps; entry: AgentCatalogEntry; onSubmit: () => void }) {
   const t = useT();
   const { node, extensions, editAgent, contextLabel, onBack } = props;
-  const { isEdit, busy, error, selectedStatus, signIn, creds, startType, backToSelection } = form;
-  const compact = !!extensions?.compact;
+  const { isEdit, busy, error, selectedStatus, signIn, creds, backToSelection } = form;
   // A button beside "Needs login", not a bare link: it is the one thing to do
   // about that state.
   const signInLink = signIn && (
@@ -34,75 +33,16 @@ export function AgentSetupConfigView({ form, props, entry, onSubmit }: { form: A
     </Button>
   );
   const saveButton = (
-    <Button data-testid="agent-setup-submit" size={compact ? 'lg' : undefined} onClick={onSubmit} disabled={busy || !form.name.trim() || extensions?.disabled} className={compact ? 'w-full' : 'shrink-0'}>
-      {busy ? <Spinner data-icon="inline-start" /> : !isEdit && (!extensions?.headerActions || compact) && <Plus data-icon="inline-start" />}
+    <Button data-testid="agent-setup-submit" onClick={onSubmit} disabled={busy || !form.name.trim() || extensions?.disabled} className="shrink-0">
+      {busy ? <Spinner data-icon="inline-start" /> : !isEdit && !extensions?.headerActions && <Plus data-icon="inline-start" />}
       {isEdit ? t('connect.nodeSaveChanges') : creds.signInUnconfirmed && creds.credsError ? t('connect.agentAddAnyway') : t('connect.agentAddTitle')}
     </Button>
   );
   const errorText = (className?: string) => <Alert variant="destructive" className={className}><AlertCircle /><AlertDescription>{error}</AlertDescription></Alert>;
   const body = <AgentSetupFormBody form={form} props={props} />;
 
-  if (extensions?.guided && !isEdit && !compact && !extensions.configuration) {
+  if (extensions?.guided && !isEdit && !extensions.configuration) {
     return <AgentSetupWizard form={form} props={props} entry={entry} onSubmit={onSubmit} />;
-  }
-
-  // ---- Desktop layout: breadcrumb, title, the form beside an info column,
-  // and its actions at the bottom of the form.
-  if (compact) {
-    // Opened on a type (the launcher always does), the way back is to the page
-    // that opened it — there is no type list behind this form to return to.
-    const leave = isEdit || startType ? onBack : backToSelection;
-    const title = t('connect.agentConfigure', { name: isEdit ? editAgent!.displayName || editAgent!.name : agentDisplayName(entry) });
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="flex flex-col gap-6 px-9 pt-6">
-            <div className="flex flex-col gap-1">
-              {/* Same lead-in as the type picker before it: an explicit way back,
-                  not only the breadcrumb's first step. */}
-              <nav className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Button variant="ghost" size="sm" onClick={leave} disabled={busy} className="-ml-2">
-                  <ChevronLeft data-icon="inline-start" />{t('connect.nodeBack')}
-                </Button>
-                <Separator orientation="vertical" className="mx-1 data-vertical:h-4" />
-                <Button variant="link" size="sm" onClick={leave} disabled={busy} className="h-auto px-0 font-normal text-muted-foreground hover:text-foreground">
-                  {extensions?.breadcrumbRoot || t('connect.nodeBackToAgents')}
-                </Button>
-                <span aria-hidden>/</span>
-                <span className="text-foreground">{title}</span>
-              </nav>
-              <div className="mt-2 flex items-center gap-2">
-                <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{title}</h1>
-                <RuntimeStatusBadge status={selectedStatus} />
-                {signInLink}
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {isEdit ? contextLabel : t('connect.compactFormSubtitle')}
-              </p>
-            </div>
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_15rem]">
-              <div className="flex min-w-0 flex-col gap-5">
-                {body}
-                {error && errorText()}
-                {/* The actions close the form, splitting the full width of its
-                    column, and stay in view at the bottom while it scrolls:
-                    users who signed in and saw no Add button went back
-                    without ever scrolling down to it. */}
-                <div data-testid="agent-setup-actions" className="sticky bottom-0 z-10 grid grid-cols-2 gap-4 border-t bg-background pt-4 pb-6">
-                  <Button variant="outline" size="lg" className="w-full" onClick={leave} disabled={busy}>
-                    {t('connect.compactCancel')}
-                  </Button>
-                  {saveButton}
-                </div>
-              </div>
-              {extensions?.aside && form.selected && (
-                <aside className="min-w-0 lg:border-l lg:pl-6">{extensions.aside({ type: form.selected })}</aside>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
   }
 
   const back = isEdit ? onBack : backToSelection;

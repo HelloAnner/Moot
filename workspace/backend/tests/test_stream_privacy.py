@@ -10,7 +10,7 @@ import json
 import pytest
 
 from tests.test_people_messaging import (  # noqa: F401  (fixtures)
-    ADAM, MIA, VIC, _as, _dm, _say, _thread, _tok, people, pushes, quiet_side_effects,
+    ADAM, MIA, VIC, _as, _dm, _say, _thread, _tok, people,
 )
 
 
@@ -24,7 +24,7 @@ def published(monkeypatch):
 
 
 @pytest.fixture
-def scenario(client, workspace, people, pushes, published):
+def scenario(client, workspace, people, published):
     """A private thread between mia and adam, and a DM mia → adam."""
     from app.models import Channel
     from app.services.visibility import add_channel_participant

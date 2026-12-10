@@ -1,20 +1,18 @@
 'use client';
 
-import { isRoutineSession, isIssueWorkSession } from '@/lib/conversation-list';
+import { isIssueWorkSession } from '@/lib/conversation-list';
 
 import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMe } from '@/hooks/use-me';
 import { ApiError, workspaceApi } from './api';
 import { StopRequestTracker, confirmsStop } from './stop-requests';
-import { useOpenAgentsAuth } from './openagents-auth-context';
+import { useWorkspaceAuth } from './workspace-auth-context';
 import { generateUserId, getStoredIdentity, storeIdentity } from './identity';
 import { networkAgentToWorkspaceAgent, networkChannelToSession } from './types';
-import { desktopHost, requestedDesktopThread } from './desktop-host';
 import { requestedResource } from './resource-link';
 import { isOpaqueThreadId, requestedThreadId, resolveThreadLink } from './thread-link';
 import { toast } from 'sonner';
 import { useT } from './i18n';
-import { newDesktopAgentReply } from './desktop-agent-reply';
 import { useUploadQueue } from '@/hooks/use-upload-queue';
 import { dmCounterpart, dmStopTargetAgentName, isMyAddress, myAddress } from './dm';
 import { dmUnreadCounts } from './dm-unread';
@@ -27,7 +25,7 @@ import { LiveStreamContext } from '@/lib/live-stream-context';
 import { forgetWorkspaceSnapshot, readWorkspaceSnapshot, snapshotKey, writeWorkspaceSnapshot, type WorkspaceSnapshot } from './workspace-snapshot';
 import { groupSignals, withoutLocallyRead, type UnreadSignals } from './signals';
 import type { PendingUpload } from '@/hooks/use-upload-queue';
-import type { ApprovalRequest, BrowserPersistentContext, BrowserTab, BrowserTabLimits, DMConversation, KanbanTask, Workflow, WorkflowStep, KnowledgeEntry, NotificationItem, OnlineUser, RoutineDraft, RoutineItem, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
+import type { ApprovalRequest, DMConversation, KnowledgeEntry, NotificationItem, OnlineUser, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
 
 /** Background polls refetch lists that rarely change. A new-but-equal array
  *  re-renders every consumer of this (unmemoized) context, hidden views
@@ -47,7 +45,7 @@ import type { ChannelVisibility } from './types'; // v1.1 M1
 import type { ArtifactVisibility } from './types'; // permission model v1.1
 
 function useWorkspaceIdentity() {
-  const { user } = useOpenAgentsAuth();
+  const { user } = useWorkspaceAuth();
   const [localIdentity, setLocalIdentity] = useState<WorkspaceIdentity>(() => {
     const stored = typeof window !== 'undefined' ? getStoredIdentity() : null;
     const id = stored?.id || (typeof window !== 'undefined' ? generateUserId() : '');
@@ -203,7 +201,7 @@ interface WorkspaceContextValue {
   addParticipant: (sessionId: string, agentName: string) => Promise<void>;
   removeParticipant: (sessionId: string, agentName: string) => Promise<void>;
   setSessionMaster: (sessionId: string, agentName: string) => Promise<void>;
-  setSessionOrchestration: (sessionId: string, updates: { mode?: string; responseMode?: 'proactive' | 'passive'; instruction?: string | null; workflowId?: string | null }) => Promise<void>;
+  setSessionOrchestration: (sessionId: string, updates: { responseMode?: 'proactive' | 'passive'; instruction?: string | null }) => Promise<void>;
   renameWorkspace: (name: string) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   workspaceLoadError: { message: string; status: number | null } | null;
@@ -233,53 +231,10 @@ interface WorkspaceContextValue {
   /** Destroy entries — bytes included. Not undoable. */
   purgeTrash: (trashIds: string[]) => Promise<void>;
   emptyTrash: () => Promise<void>;
-  browserTabs: BrowserTab[];
-  /** Per-kind quota from the last tab listing; null until the first load. */
-  browserTabLimits: BrowserTabLimits | null;
-  selectedBrowserTabId: string | null;
-  setSelectedBrowserTabId: (id: string | null) => void;
-  /**
-   * A permanent tab picked while asleep (no live session). The browser view
-   * shows its wake-up state; cleared as soon as a live tab is selected.
-   */
-  selectedBrowserContextId: string | null;
-  setSelectedBrowserContextId: (id: string | null) => void;
-  refreshBrowserTabs: () => Promise<void>;
-  openBrowserTab: (url?: string, opts?: { persistent?: boolean; name?: string }) => Promise<BrowserTab>;
-  closeBrowserTab: (tabId: string) => Promise<void>;
-  navigateBrowserTab: (tabId: string, url: string) => Promise<BrowserTab>;
-  reconnectBrowserTab: (tabId: string) => Promise<BrowserTab>;
-  browserContexts: BrowserPersistentContext[];
-  refreshBrowserContexts: () => Promise<void>;
-  persistBrowserTab: (tabId: string, name: string) => Promise<BrowserPersistentContext>;
-  unpersistBrowserTab: (tabId: string) => Promise<void>;
-  deleteBrowserContext: (contextId: string) => Promise<void>;
-  openBrowserTabWithContext: (contextId: string, url?: string) => Promise<BrowserTab>;
   dmConversations: DMConversation[];
   refreshDMConversations: () => Promise<void>;
   todos: TodoItem[];
   refreshTodos: () => Promise<void>;
-  tasks: KanbanTask[];
-  refreshTasks: () => Promise<void>;
-  createTask: (input: { issueId?: string; title: string; description?: string; status?: KanbanTask['status']; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => Promise<KanbanTask>;
-  updateTask: (id: string, updates: { title?: string; description?: string; status?: KanbanTask['status']; position?: number; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => Promise<void>;
-  /** Run a task: kicks off the agent (its stored assignee, or the one passed) and moves it to In Progress. */
-  runTask: (id: string, agent?: string) => Promise<KanbanTask>;
-  /** Stop a running task: halts the agent and returns the card to Backlog. */
-  stopTask: (id: string) => Promise<void>;
-  deleteTask: (id: string) => Promise<void>;
-  workflows: Workflow[];
-  refreshWorkflows: () => Promise<void>;
-  createWorkflow: (input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }) => Promise<Workflow>;
-  updateWorkflow: (id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }) => Promise<void>;
-  deleteWorkflow: (id: string) => Promise<void>;
-  routines: RoutineItem[];
-  refreshRoutines: () => Promise<void>;
-  createRoutine: (params: RoutineDraft) => Promise<void>;
-  updateRoutine: (
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ) => Promise<void>;
   knowledge: KnowledgeEntry[];
   refreshKnowledge: () => Promise<void>;
   createKnowledge: (params: { title: string; content: string; folderPath?: string; description?: string; visibility?: ArtifactVisibility }) => Promise<KnowledgeEntry>;
@@ -543,20 +498,12 @@ export function WorkspaceProvider({
     if (resource?.view === 'files') setSelectedFileId(resource.id);
   }, []);
   const [currentFilePath, setCurrentFilePath] = useState('');
-  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
-  const [browserTabLimits, setBrowserTabLimits] = useState<BrowserTabLimits | null>(null);
-  const [selectedBrowserTabId, setSelectedBrowserTabId] = useState<string | null>(null);
-  const [selectedBrowserContextId, setSelectedBrowserContextId] = useState<string | null>(null);
-  const [browserContexts, setBrowserContexts] = useState<BrowserPersistentContext[]>([]);
   const [dmConversations, setDMConversations] = useState<DMConversation[]>([]);
   const receiveDMConversations = useCallback((conversations: DMConversation[]) => {
     adoptRemoteReads(conversations.map((c) => [`dm:${c.agents[0]},${c.agents[1]}`, c.readAt] as const));
     setDMConversations(conversations);
   }, [adoptRemoteReads]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [tasks, setTasks] = useState<KanbanTask[]>([]);
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [routines, setRoutines] = useState<RoutineItem[]>([]);
   const [knowledge, setKnowledge] = useState<KnowledgeEntry[]>([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -569,35 +516,6 @@ export function WorkspaceProvider({
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
   const [pendingApprovalsByAgent, setPendingApprovalsByAgent] = useState<Record<string, number>>({});
   const [manuallyRenamedSessions, setManuallyRenamedSessions] = useState<Set<string>>(new Set());
-
-  // Auto-select browser tabs for split browser view:
-  // - On first load: select the most recently created agent tab (if any)
-  // - On subsequent polls: select any newly appearing tab
-  const prevTabIdsRef = useRef<Set<string>>(new Set());
-  const initialSelectDoneRef = useRef(false);
-  useEffect(() => {
-    if (browserTabs.length === 0) return;
-    const currentIds = new Set(browserTabs.map(t => t.id));
-    const prevIds = prevTabIdsRef.current;
-
-    if (!initialSelectDoneRef.current) {
-      // First load — pick the most recent agent-opened tab if nothing is selected
-      initialSelectDoneRef.current = true;
-      if (!selectedBrowserTabId) {
-        const agentTabs = browserTabs.filter(t => t.createdBy?.startsWith('openagents:'));
-        if (agentTabs.length > 0) {
-          setSelectedBrowserTabId(agentTabs[agentTabs.length - 1].id);
-        }
-      }
-    } else {
-      // Subsequent polls — auto-select any newly appearing tab
-      const newTabs = browserTabs.filter(t => !prevIds.has(t.id));
-      if (newTabs.length > 0) {
-        setSelectedBrowserTabId(newTabs[newTabs.length - 1].id);
-      }
-    }
-    prevTabIdsRef.current = currentIds;
-  }, [browserTabs]);
 
   // Notification sound — client-side preference stored in localStorage
   const [notificationSound, _setNotificationSound] = useState(true);
@@ -875,18 +793,11 @@ export function WorkspaceProvider({
     setApiReady(true);
   }, [workspaceId, token, bearerToken]);
 
-  // In the desktop app this page is one tab among several; give the tab the
-  // workspace's real name and both of the names it can be routed by.
-  useEffect(() => {
-    if (!workspace) return;
-    desktopHost()?.reportWorkspace?.({ id: workspace.workspaceId, slug: workspace.slug, name: workspace.name });
-  }, [workspace?.workspaceId, workspace?.slug, workspace?.name]);
-
   const refreshWorkspace = useCallback(async () => {
     try {
       // The agents come from discover, as every other refresh takes them: the
       // workspace record's copies lack ownerEmail/canStartThread, and the
-      // sidebar filters on those — taking them dropped Yumi (and the viewer's
+      // sidebar filters on those — taking them dropped the viewer's
       // own agents) until the next discovery poll put them back.
       const [ws, discovery] = await Promise.all([
         workspaceApi.getWorkspace(),
@@ -902,7 +813,6 @@ export function WorkspaceProvider({
 
   // Track last known event timestamps per channel for change detection
   const lastKnownEventAtRef = React.useRef<Record<string, number | null>>({});
-  const lastKnownLatestRef = React.useRef<Record<string, { id: string; timestamp: number }>>({});
   const currentSessionIdRef = React.useRef<string | null>(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
   // Leave the DM with an agent that was just removed: it has nobody left to
@@ -958,7 +868,6 @@ export function WorkspaceProvider({
               icon: remote.icon,
               participants: remote.participants,
               master: remote.master,
-              orchestrationMode: remote.orchestrationMode,
               responseMode: remote.responseMode,
               membersCanAddAgents: remote.membersCanAddAgents,
               participantsCanInvite: remote.participantsCanInvite,
@@ -968,7 +877,6 @@ export function WorkspaceProvider({
               readAt: remote.readAt,
               completionAt: remote.completionAt,
               visibility: remote.visibility,
-              workflowId: remote.workflowId,
               createdAt: remote.createdAt || s.createdAt,
               status: remote.status,
               starred: remote.starred,
@@ -980,39 +888,16 @@ export function WorkspaceProvider({
         return keepIfSame(prev, [...merged, ...newChannels]);
       });
 
-      // Detect channels with new activity and fetch their latest message preview
-      const host = desktopHost();
-      // Older workspaces can have no channel activity timestamp. Use one bulk
-      // latest-event request for those, rather than polling every channel.
-      const latest = host && updated.some((ch) => ch.lastEventAt == null)
-        ? await workspaceApi.latestPerChannel().catch(() => null)
-        : null;
-      const staleChannels = updated.filter((ch) => {
-        const prev = lastKnownEventAtRef.current[ch.sessionId];
-        if (ch.lastEventAt != null) return ch.lastEventAt !== prev;
-        if (!latest) return false;
-        const event = latest.channels[ch.sessionId];
-        if (!event) return false;
-        const known = lastKnownLatestRef.current[ch.sessionId];
-        if (!known) {
-          lastKnownLatestRef.current[ch.sessionId] = { id: event.id, timestamp: event.timestamp };
-          return false;
-        }
-        return event.id !== known.id;
-      });
-
-      // On the web, ChatView handles the selected thread. On desktop, keep its
-      // previous timestamp until the reply check completes below.
-      // Other channels' timestamps are updated after successful preview fetch.
+      const staleChannels = updated.filter((ch) =>
+        ch.lastEventAt != null && ch.lastEventAt !== lastKnownEventAtRef.current[ch.sessionId]
+      );
       const currentSid = currentSessionIdRef.current;
-      if (currentSid && !host) {
+      if (currentSid) {
         const currentCh = updated.find((ch) => ch.sessionId === currentSid);
         if (currentCh) lastKnownEventAtRef.current[currentSid] = currentCh.lastEventAt;
       }
 
-      // The visible thread has its own stream, but the desktop notification
-      // bridge observes it here too so replies still alert while the window is away.
-      const toFetch = staleChannels.filter((ch) => host || ch.sessionId !== currentSid);
+      const toFetch = staleChannels.filter((ch) => ch.sessionId !== currentSid);
       if (toFetch.length > 0) {
         const previews = await Promise.all(
           toFetch.map(async (ch) => {
@@ -1042,21 +927,6 @@ export function WorkspaceProvider({
               const content = payload?.content || '';
               const msgType = payload?.message_type || 'chat';
               const isStatus = msgType === 'status' || msgType === 'thinking';
-              // Compare with the previously discovered activity. A status-only
-              // change must not re-notify an older final answer in the batch.
-              const previousAt = ch.lastEventAt == null
-                ? lastKnownLatestRef.current[ch.sessionId]?.timestamp
-                : lastKnownEventAtRef.current[ch.sessionId];
-              const reply = newDesktopAgentReply(result.events, previousAt);
-              if (host?.notifyAgentReply && reply) {
-                host.notifyAgentReply({
-                  workspaceId,
-                  sessionId: ch.sessionId,
-                  eventId: reply.id,
-                  sender: (reply.payload?.sender_name as string) || reply.source.replace(/^openagents:/, ''),
-                  content: reply.payload?.content as string,
-                });
-              }
               const isAgent = (pick.source || '').startsWith('openagents:');
               return { sessionId: ch.sessionId, senderName: sender, content, isStatus, isAgent };
             } catch { /* ignore */ }
@@ -1073,8 +943,6 @@ export function WorkspaceProvider({
           if (p) {
             const ch = toFetch[i];
             lastKnownEventAtRef.current[ch.sessionId] = ch.lastEventAt;
-            const event = latest?.channels[ch.sessionId];
-            if (event) lastKnownLatestRef.current[ch.sessionId] = { id: event.id, timestamp: event.timestamp };
           }
         }
         if (Object.keys(batch).length > 0) {
@@ -1148,7 +1016,6 @@ export function WorkspaceProvider({
         }
         workspaceApi.listConversations(undefined, lastReadRef.current).then(receiveDMConversations).catch(() => {});
         workspaceApi.listTodos().then((r) => setTodos(prev => keepIfSame(prev, r.todos))).catch(() => {});
-        workspaceApi.listTasks().then((r) => setTasks(prev => keepIfSame(prev, r.tasks))).catch(() => {});
         workspaceApi.listNotifications().then((r) => {
           setNotifications(r.notifications);
           setNotificationsLoaded(true);
@@ -1189,100 +1056,6 @@ export function WorkspaceProvider({
     }
   }, []);
 
-  const refreshTasks = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listTasks();
-      setTasks(result.tasks);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createTask = useCallback(async (input: { issueId?: string; title: string; description?: string; status?: KanbanTask['status']; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => {
-    const task = await workspaceApi.createTask(input);
-    setTasks((prev) => [...prev, task]);
-    return task;
-  }, []);
-
-  const updateTask = useCallback(async (id: string, updates: { title?: string; description?: string; status?: KanbanTask['status']; position?: number; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => {
-    // Optimistic — the board reflects the change immediately.
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } as KanbanTask : t)));
-    try {
-      const task = await workspaceApi.updateTask(id, updates);
-      setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
-    } catch {
-      refreshTasks();
-    }
-  }, [refreshTasks]);
-
-  const runTask = useCallback(async (id: string, agent?: string) => {
-    const task = await workspaceApi.assignTask(id, agent);
-    setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
-    return task;
-  }, []);
-
-  const stopTask = useCallback(async (id: string) => {
-    const task = tasks.find((t) => t.id === id);
-    // Signal the agent to abort its current run in the task thread.
-    if (task?.assignee && task.channelName) {
-      try {
-        await workspaceApi.sendAgentControl(task.assignee, 'stop', { channel: task.channelName });
-      } catch {
-        // Best-effort — still return the card to Backlog below.
-      }
-    }
-    // Paused tasks live back in Backlog; the thread is kept for a later re-run.
-    await updateTask(id, { status: 'backlog' });
-  }, [tasks, updateTask]);
-
-  const deleteTask = useCallback(async (id: string) => {
-    setTasks((prev) => prev.filter((t) => t.id !== id));
-    try {
-      await workspaceApi.deleteTask(id);
-    } catch {
-      refreshTasks();
-    }
-  }, [refreshTasks]);
-
-  const refreshWorkflows = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listWorkflows();
-      setWorkflows(result.workflows);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createWorkflow = useCallback(async (input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }) => {
-    const wf = await workspaceApi.createWorkflow(input);
-    setWorkflows((prev) => [wf, ...prev]);
-    return wf;
-  }, []);
-
-  const updateWorkflow = useCallback(async (id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }) => {
-    const wf = await workspaceApi.updateWorkflow(id, updates);
-    setWorkflows((prev) => prev.map((w) => (w.id === id ? wf : w)));
-  }, []);
-
-  const deleteWorkflow = useCallback(async (id: string) => {
-    setWorkflows((prev) => prev.filter((w) => w.id !== id));
-    try {
-      await workspaceApi.deleteWorkflow(id);
-    } catch {
-      refreshWorkflows();
-    }
-  }, [refreshWorkflows]);
-
-  const refreshRoutines = useCallback(async () => {
-    const result = await workspaceApi.listRoutines();
-    setRoutines(prev => keepIfSame(prev, result.routines));
-  }, []);
-
-  const createRoutine = useCallback(async (params: RoutineDraft) => {
-    await workspaceApi.createRoutine(params);
-    await refreshRoutines();
-  }, [refreshRoutines]);
-
   const refreshApprovals = useCallback(async () => {
     try {
       const r = await workspaceApi.listApprovals({ status: 'pending' });
@@ -1292,14 +1065,6 @@ export function WorkspaceProvider({
       // Non-critical
     }
   }, []);
-
-  const updateRoutine = useCallback(async (
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ) => {
-    await workspaceApi.updateRoutine(routineId, params);
-    await refreshRoutines();
-  }, [refreshRoutines]);
 
   const refreshNotifications = useCallback(async () => {
     try {
@@ -1521,82 +1286,6 @@ export function WorkspaceProvider({
     return map;
   }, [pendingFolderOps]);
 
-  const refreshBrowserTabs = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserTabs();
-      setBrowserTabs(result.tabs);
-      if (result.limits) setBrowserTabLimits(result.limits);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const openBrowserTab = useCallback(async (url = 'about:blank', opts: { persistent?: boolean; name?: string } = {}) => {
-    const tab = await workspaceApi.openBrowserTab(url, opts);
-    await refreshBrowserTabs();
-    if (opts.persistent) {
-      try { setBrowserContexts((await workspaceApi.listBrowserContexts()).contexts); } catch { /* the next poll catches up */ }
-    }
-    return tab;
-  }, [refreshBrowserTabs]);
-
-  const closeBrowserTab = useCallback(async (tabId: string) => {
-    await workspaceApi.closeBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.filter((t) => t.id !== tabId));
-    if (selectedBrowserTabId === tabId) setSelectedBrowserTabId(null);
-  }, [selectedBrowserTabId]);
-
-  const navigateBrowserTab = useCallback(async (tabId: string, url: string) => {
-    const tab = await workspaceApi.navigateBrowserTab(tabId, url);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const reconnectBrowserTab = useCallback(async (tabId: string) => {
-    const tab = await workspaceApi.reconnectBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? tab : t)));
-    return tab;
-  }, []);
-
-  const refreshBrowserContexts = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listBrowserContexts();
-      setBrowserContexts(result.contexts);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const persistBrowserTab = useCallback(async (tabId: string, name: string) => {
-    const result = await workspaceApi.persistBrowserTab(tabId, name);
-    // Update the tab in state with the new context_id
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? result.tab : t)));
-    // Add the new context to state
-    setBrowserContexts((prev) => [result.context, ...prev]);
-    return result.context;
-  }, []);
-
-  const unpersistBrowserTab = useCallback(async (tabId: string) => {
-    const updatedTab = await workspaceApi.unpersistBrowserTab(tabId);
-    setBrowserTabs((prev) => prev.map((t) => (t.id === tabId ? updatedTab : t)));
-    // Refresh contexts to remove the deleted one
-    await refreshBrowserContexts();
-  }, [refreshBrowserContexts]);
-
-  const deleteBrowserContext = useCallback(async (contextId: string) => {
-    await workspaceApi.deleteBrowserContext(contextId);
-    setBrowserContexts((prev) => prev.filter((c) => c.id !== contextId));
-    // Clear context_id from any tabs that referenced it
-    setBrowserTabs((prev) => prev.map((t) => (t.contextId === contextId ? { ...t, contextId: null } : t)));
-  }, []);
-
-  const openBrowserTabWithContext = useCallback(async (contextId: string, url = 'about:blank') => {
-    const tab = await workspaceApi.openBrowserTab(url, { contextId });
-    await refreshBrowserTabs();
-    setSelectedBrowserTabId(tab.id);
-    return tab;
-  }, [refreshBrowserTabs]);
-
   const refreshDMConversations = useCallback(async () => {
     try {
       const convos = await workspaceApi.listConversations(undefined, lastReadRef.current);
@@ -1628,15 +1317,7 @@ export function WorkspaceProvider({
       setFiles([]);
       setFileStorage(null);
       setTrashEntries([]);
-      setBrowserTabs([]);
-      setSelectedBrowserTabId(null);
-      prevTabIdsRef.current = new Set();
-      initialSelectDoneRef.current = false;
-      setBrowserContexts([]);
       setTodos([]);
-      setTasks([]);
-      setWorkflows([]);
-      setRoutines([]);
       setKnowledge([]);
       setNotifications([]);
       setNotificationsLoaded(false);
@@ -1646,7 +1327,6 @@ export function WorkspaceProvider({
       locallyReadSignalIdsRef.current = new Set();
       setDMConversations([]);
       lastKnownEventAtRef.current = {};
-      lastKnownLatestRef.current = {};
       const applyRoster = ({ workspace: ws, discovery }: WorkspaceSnapshot) => {
         setWorkspace(ws);
         setAgents(discovery.agents.map(networkAgentToWorkspaceAgent));
@@ -1681,13 +1361,13 @@ export function WorkspaceProvider({
           cur != null &&
           (channelSessions.some((s) => s.sessionId === cur) || cur.startsWith('dm:'));
         // Live thread links use /threads/<id>. Keep support for older query and hash
-        // links from desktop notifications and approval pages. Only resolve
+        // links from invitations and approval pages. Only resolve
         // accessible channels or a DM the signed-in viewer participates in.
-        const threadLocation = desktopHost() ? window.location.hash.slice(1) : window.location.pathname + window.location.search;
+        const threadLocation = window.location.href;
         const linkedThread = requestedThreadId(threadLocation);
         let requestedThread = linkedThread
           ? resolveThreadLink(threadLocation, channelSessions.map((s) => s.sessionId), myAddress(currentUserRef.current))
-          : requestedDesktopThread(window.location.hash, channelSessions.map((s) => s.sessionId));
+          : null;
         if (linkedThread && !requestedThread && isOpaqueThreadId(linkedThread)) {
           try { requestedThread = (await workspaceApi.resolveThreadLink(linkedThread)).session_id; }
           catch { /* Legacy channel IDs still use access-filtered discovery above. */ }
@@ -1695,7 +1375,7 @@ export function WorkspaceProvider({
         }
         if (requestedThread) {
           setCurrentSessionId(requestedThread);
-          if (!desktopHost()) {
+          if (window.location.hash.startsWith('#?thread=')) {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
           }
         } else if (linkedThread) {
@@ -1705,7 +1385,7 @@ export function WorkspaceProvider({
           const toMs = (s: WorkspaceSession) =>
             s.lastEventAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
           const newest = [...channelSessions]
-            .filter((s) => s.status === 'active' && !isIssueWorkSession(s) && !isRoutineSession(s))
+            .filter((s) => s.status === 'active' && !isIssueWorkSession(s))
             .sort((a, b) => toMs(b) - toMs(a))[0];
           if (newest) {
             setCurrentSessionId(newest.sessionId);
@@ -1733,7 +1413,6 @@ export function WorkspaceProvider({
         loadOptional(workspaceApi.listFiles(), (r) => commitFiles(r.files, filesEpoch, r.storage));
         loadOptional(workspaceApi.listTrash(), (r) => setTrashEntries(r.entries));
         loadOptional(workspaceApi.listTodos(), (r) => setTodos(r.todos));
-        loadOptional(workspaceApi.listTasks(), (r) => setTasks(r.tasks));
         loadOptional(workspaceApi.listNotifications(), (r) => {
           setNotifications(r.notifications);
           setNotificationsLoaded(true);
@@ -1746,9 +1425,6 @@ export function WorkspaceProvider({
         loadOptional(workspaceApi.latestPerChannel(), (bulk) => {
           const batch: Record<string, LastMessageInfo> = {};
           for (const [channelName, event] of Object.entries(bulk.channels)) {
-            if ((lastKnownLatestRef.current[channelName]?.timestamp ?? -1) < event.timestamp) {
-              lastKnownLatestRef.current[channelName] = { id: event.id, timestamp: event.timestamp };
-            }
             const payload = event.payload as Record<string, string>;
             const sender = payload?.sender_name || event.source.replace(/^(openagents:|human:)/, '');
             const content = payload?.content || '';
@@ -1869,15 +1545,13 @@ export function WorkspaceProvider({
   const hasUnreadInThreads = useMemo(
     () => unreadDmSessionIds.size > 0 || sessions.some((s) =>
       s.status === 'active' &&
-      !isRoutineSession(s) &&
-      !s.sessionId.startsWith('task:') &&
       !isIssueWorkSession(s) &&
       unreadSessionIds.has(s.sessionId)),
     [sessions, unreadSessionIds, unreadDmSessionIds],
   );
 
   const unreadThreadsTotal = useMemo(() =>
-    sessions.filter(s => s.status === 'active' && !isRoutineSession(s) && !isIssueWorkSession(s) && !s.sessionId.startsWith('task:') && !s.sessionId.startsWith('dm:'))
+    sessions.filter(s => s.status === 'active' && !isIssueWorkSession(s) && !s.sessionId.startsWith('dm:'))
       .reduce((sum, s) => sum + (unreadThreadCounts[s.sessionId] || (unreadSessionIds.has(s.sessionId) ? 1 : 0)), 0)
       + Array.from(unreadDmSessionIds).reduce((sum, id) => sum + (unreadDmCounts[id] || 1), 0),
     [sessions, unreadThreadCounts, unreadSessionIds, unreadDmCounts, unreadDmSessionIds]);
@@ -1995,15 +1669,10 @@ export function WorkspaceProvider({
     discover: () => refreshDiscovery({ panels: false }),
     conversations: refreshDMConversations,
     todos: refreshTodos,
-    tasks: refreshTasks,
-    workflows: refreshWorkflows,
-    routines: refreshRoutines,
     knowledge: refreshKnowledge,
     notifications: refreshNotifications,
     approvals: refreshApprovals,
     files: refreshFiles,
-    browser_tabs: refreshBrowserTabs,
-    browser_contexts: refreshBrowserContexts,
   };
   useEffect(() => {
     if (!liveStream) return;
@@ -2048,7 +1717,7 @@ export function WorkspaceProvider({
     const masterAgent = opts?.master;
     // Personal assistants stay in DMs, never in a thread's default roster.
     const participants = opts?.participants
-      || agents.filter((a) => !a.builtin).map((a) => a.agentName);
+      || agents.map((a) => a.agentName);
 
     const session = await workspaceApi.createChannel({
       title: opts?.title,
@@ -2135,7 +1804,7 @@ export function WorkspaceProvider({
 
   const setSessionOrchestration = useCallback(async (
     sessionId: string,
-    updates: { mode?: string; responseMode?: 'proactive' | 'passive'; instruction?: string | null; workflowId?: string | null },
+    updates: { responseMode?: 'proactive' | 'passive'; instruction?: string | null },
   ) => {
     // Optimistic: apply the mode/instruction locally, roll back on failure.
     // Snapshot the pre-update session inside the state updater so we read
@@ -2148,20 +1817,16 @@ export function WorkspaceProvider({
         rollback.prev = s;
         return {
           ...s,
-          orchestrationMode: updates.mode ?? s.orchestrationMode,
           responseMode: updates.responseMode ?? s.responseMode,
           orchestrationInstruction:
             updates.instruction !== undefined ? updates.instruction : s.orchestrationInstruction,
-          workflowId: updates.workflowId !== undefined ? updates.workflowId : s.workflowId,
         };
       })
     );
     try {
       await workspaceApi.updateChannel(sessionId, {
-        ...(updates.mode !== undefined && { orchestrationMode: updates.mode }),
         ...(updates.responseMode !== undefined && { responseMode: updates.responseMode }),
         ...(updates.instruction !== undefined && { orchestrationInstruction: updates.instruction }),
-        ...(updates.workflowId !== undefined && { workflowId: updates.workflowId }),
       });
     } catch (error) {
       if (rollback.prev) {
@@ -2359,43 +2024,10 @@ export function WorkspaceProvider({
         restoreFromTrash,
         purgeTrash,
         emptyTrash,
-        browserTabs,
-        browserTabLimits,
-        selectedBrowserContextId,
-        setSelectedBrowserContextId,
-        selectedBrowserTabId,
-        setSelectedBrowserTabId,
-        refreshBrowserTabs,
-        openBrowserTab,
-        closeBrowserTab,
-        navigateBrowserTab,
-        reconnectBrowserTab,
-        browserContexts,
-        refreshBrowserContexts,
-        persistBrowserTab,
-        unpersistBrowserTab,
-        deleteBrowserContext,
-        openBrowserTabWithContext,
         dmConversations,
         refreshDMConversations,
         todos,
         refreshTodos,
-        tasks,
-        refreshTasks,
-        createTask,
-        updateTask,
-        runTask,
-        stopTask,
-        deleteTask,
-        workflows,
-        refreshWorkflows,
-        createWorkflow,
-        updateWorkflow,
-        deleteWorkflow,
-        routines,
-        refreshRoutines,
-        createRoutine,
-        updateRoutine,
         knowledge,
         refreshKnowledge,
         createKnowledge,

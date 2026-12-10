@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
-  exchangeHandoffToken, loadWorkspaceSession, renewWorkspaceSession, saveWorkspaceSession, sessionNeedsRenewal,
+  loadWorkspaceSession, renewWorkspaceSession, saveWorkspaceSession, sessionNeedsRenewal,
 } from './workspace-session';
 
 const request = vi.fn();
@@ -17,35 +17,6 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-it('exchanges the handoff directly and persists the returned session', async () => {
-  request.mockResolvedValue(new Response(JSON.stringify({ data: {
-    session_token: 'test-session', email: 'test@example.com', display_name: 'Test',
-    expires_at: new Date(Date.now() + 3600_000).toISOString(),
-  } })));
-  const session = await exchangeHandoffToken('test-custom-token');
-  expect(request).toHaveBeenCalledExactlyOnceWith(
-    'https://workspace-endpoint.openagents.org/v1/auth/session', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ custom_token: 'test-custom-token' }),
-    },
-  );
-  expect(loadWorkspaceSession()).toEqual(session);
-});
-
-it.each([401, 503])('preserves the backend %s rejection without switching transport', async status => {
-  request.mockResolvedValue(new Response(JSON.stringify({ message: 'Please retry sign-in' }), { status }));
-  await expect(exchangeHandoffToken('test-custom-token')).rejects.toThrow('Please retry sign-in');
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(loadWorkspaceSession()).toBeNull();
-});
-
-it('does not silently route a network failure or subsequent API traffic through a proxy', async () => {
-  request.mockRejectedValue(new TypeError('Failed to fetch'));
-  await expect(exchangeHandoffToken('test-custom-token')).rejects.toThrow('Failed to fetch');
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(loadWorkspaceSession()).toBeNull();
-});
-
 const held = { token: 'held-session', email: 'test@example.com', displayName: 'Test', expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 
 it('renews a held session with it as the bearer and stores the new one', async () => {
@@ -56,7 +27,7 @@ it('renews a held session with it as the bearer and stores the new one', async (
   } })));
   const renewed = await renewWorkspaceSession(held);
   expect(request).toHaveBeenCalledExactlyOnceWith(
-    'https://workspace-endpoint.openagents.org/v1/auth/session/renew',
+    '/v1/auth/session/renew',
     { method: 'POST', headers: { Authorization: 'Bearer held-session' } },
   );
   expect(renewed?.token).toBe('fresh-session');

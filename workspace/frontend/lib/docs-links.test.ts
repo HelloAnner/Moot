@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { docsUrl } from './docs-links';
 
-describe('docsUrl', () => {
-  it('opens the Chinese guide for a Chinese UI and the English one otherwise', () => {
-    expect(docsUrl('zh-CN')).toBe('https://openagents.org/docs/zh/getting-started/overview');
-    expect(docsUrl('en-US')).toBe('https://openagents.org/docs/en/getting-started/overview');
-    // The guide has no other languages yet.
-    expect(docsUrl('ja-JP')).toBe('https://openagents.org/docs/en/getting-started/overview');
-  });
+afterEach(() => vi.unstubAllEnvs());
+
+it('links to the Moot deployment guide by default', () => {
+  vi.stubEnv('NEXT_PUBLIC_DOCS_URL', '');
+  expect(docsUrl()).toBe('https://github.com/LevyXie/Moot/blob/main/workspace/README.md');
+});
+
+it('accepts a private guide configured by the deployment', () => {
+  vi.stubEnv('NEXT_PUBLIC_DOCS_URL', '/help');
+  expect(docsUrl()).toBe('/help');
 });

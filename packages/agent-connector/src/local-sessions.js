@@ -224,7 +224,7 @@ function idFromFile(type, file) {
 
 // Sessions an OpenAgents agent ran (a workspace thread), not the person's
 // own: they carry the workspace briefing or run in the launcher's data directory.
-const OPENAGENTS_RUN = /connected to an OpenAgents workspace|^You previously worked in this channel|^You are agent '[^']+'|^OWNER-REVIEWED SHARED INSTRUCTIONS/;
+const OPENAGENTS_RUN = /connected to (?:an OpenAgents|a Moot) workspace|^You previously worked in this channel|^You are agent '[^']+'|^OWNER-REVIEWED SHARED INSTRUCTIONS/;
 
 function ranByOpenAgents(firstPrompt, cwd, env) {
   if (OPENAGENTS_RUN.test(firstPrompt || '')) return true;

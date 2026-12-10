@@ -106,7 +106,7 @@ class Config {
     if (config.agents.some((a) => a.name === name)) {
       throw new Error(`Agent '${name}' already exists`);
     }
-    const entry = { name, type: type || 'openclaw', role: role || 'worker' };
+    const entry = { name, type: type || 'claude', role: role || 'worker' };
     if (agentPath) entry.path = agentPath;
     if (env && Object.keys(env).length > 0) entry.env = env;
     config.agents.push(entry);

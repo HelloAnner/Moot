@@ -9,7 +9,7 @@ const { execSync, execFileSync } = require('child_process');
 // lives on the other side of the Windows/WSL boundary.
 const { spawn } = require('./wsl');
 const os = require('os');
-const { WorkspaceClient } = require('./workspace-client');
+const { WorkspaceClient, requireWorkspaceEndpoint } = require('./workspace-client');
 const { listEndpointModels } = require('./model-list');
 const { supportsCliModels, cliModelsWithKey } = require('./cli-models');
 const { agnLoginCommand, loginCommandOf } = require('./agent-login');
@@ -328,13 +328,13 @@ class Daemon {
     // The test runs the agent's CLI: not while npm replaces it (a running
     // opencode.exe fails the update on Windows), and not to report a CLI
     // missing that is only being swapped. It runs on the new one after.
-    const updating = this._runtimeUpgrades.get(agent.type || 'openclaw');
+    const updating = this._runtimeUpgrades.get(agent.type || 'claude');
     if (updating) {
       await this._waitForRuntimeUpdate(updating.job);
       agent = this.config.getAgent(name);
       if (!agent || this._probeInFlight.has(name)) return this._probes[name] || null;
     }
-    const type = agent.type || 'openclaw';
+    const type = agent.type || 'claude';
     this._probeInFlight.add(name);
     try {
       // By agent name, not type: the probe runs on this agent's own env, so a
@@ -411,7 +411,7 @@ class Daemon {
    * sweep, so the device card kept that error for an agent that now worked.
    */
   _reprobeAfterRepair(agentType, failed = (p) => REPROBE_AFTER_REPAIR.has(p.code)) {
-    const due = this.config.getAgents().filter((a) => (a.type || 'openclaw') === agentType
+    const due = this.config.getAgents().filter((a) => (a.type || 'claude') === agentType
       && this._probes[a.name] && failed(this._probes[a.name]));
     if (!due.length) return;
     (async () => {
@@ -900,7 +900,7 @@ class Daemon {
     // so it works from the thread's history instead.
     let resumable = false;
     const agentCfg = agentName ? this.config.getAgent(agentName) : null;
-    if (agentCfg && this._agentOnNodeWorkspace(agentCfg, n) && (agentCfg.type || 'openclaw') === type
+    if (agentCfg && this._agentOnNodeWorkspace(agentCfg, n) && (agentCfg.type || 'claude') === type
         && Daemon.RESUMABLE_IMPORTS.has(type)) {
       require('./session-imports').recordImport(n.workspace_id, agentName, channel, { type, session_id: session.id, file: session.file });
       resumable = true;
@@ -1084,17 +1084,13 @@ class Daemon {
   _typedEndpoint(type, baseUrl, apiKey) {
     let entry = null;
     try { entry = this.registry.getEntry(type); } catch {}
-    if (type === 'deepseek') {
-      const { dshModelsEndpoint } = require('./adapters/deepseek-runtime');
-      return { ...dshModelsEndpoint(baseUrl), apiKey };
-    }
+
     const protocol = (entry && entry.protocol) || 'openai';
     // No endpoint typed: the provider the agent uses by default, so a plain
     // API key can be tested and its models listed too.
     if (!baseUrl) {
       const declared = ((entry && entry.env_config) || []).find((f) => f && /_BASE_URL$/.test(f.name || '') && f.default);
       baseUrl = declared ? declared.default
-        : type === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/openai'
         : protocol === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
     }
     return { baseUrl, apiKey, protocol };
@@ -1114,12 +1110,7 @@ class Daemon {
     const keyVar = keyVars.find((k) => k && String(env[k] || '').trim());
     const apiKey = keyVar ? String(env[keyVar]).trim() : '';
     const baseUrl = this._configuredBaseUrl(a, typeEnv);
-    if (a.type === 'deepseek') {
-      // dsh's URL names its Messages API, or is blank for DeepSeek's own; the
-      // model list lives elsewhere, so list where that endpoint keeps it.
-      const { dshModelsEndpoint } = require('./adapters/deepseek-runtime');
-      return { ...dshModelsEndpoint(baseUrl), apiKey };
-    }
+
     return { baseUrl, apiKey, protocol };
   }
 
@@ -1232,12 +1223,7 @@ class Daemon {
       changes[MODEL_MODE_KEY] = String(args.model || '').trim() ? '' : MODEL_DEFAULT;
     }
     if (Object.keys(changes).length) this.config.updateAgentEnv(name, changes);
-    // Hermes reads its endpoint from config.yaml, not the agent env: without
-    // this a Hermes agent moved to the sign-in kept calling the relay
-    // (AgentConnector._configureAgentNativeAuth does the same for agn).
-    if (type === 'hermes' && changes[AUTH_MODE_KEY] === CLI_LOGIN) {
-      try { require('./adapters/hermes').restoreNativeAuth(); } catch {}
-    }
+
   }
 
   /**
@@ -2249,7 +2235,7 @@ async _runNodeCommand(n, cmd) {
 
   _launchAgent(agentCfg) {
     const name = agentCfg.name;
-    const type = agentCfg.type || 'openclaw';
+    const type = agentCfg.type || 'claude';
 
     // Prevent duplicate launches — if an adapter is already running, skip
     if (this._adapters && this._adapters[name]) {
@@ -2519,11 +2505,10 @@ async _runNodeCommand(n, cmd) {
     const { createAdapter } = require('./adapters');
     const { skillsToDisabledModules } = require('./skill-catalog');
     const { redactDiagnostic } = require('./adapters/health-status');
-    const agentType = agentCfg.type || 'openclaw';
-    const endpoint = network.endpoint || 'https://workspace-endpoint.openagents.org';
-
+    const agentType = agentCfg.type || 'claude';
     let adapter;
     try {
+      const endpoint = requireWorkspaceEndpoint(network.endpoint);
       adapter = createAdapter(agentType, {
         // Networks created via the launcher can be persisted with id: null
         // (the workspace service returns only a slug). The server identifies
@@ -2756,13 +2741,11 @@ async _runNodeCommand(n, cmd) {
   }
 
   _buildAgentEnv(agentCfg) {
-    const type = agentCfg.type || 'openclaw';
+    const type = agentCfg.type || 'claude';
     const merged = this.envManager.getForAgent(type, this.registry, agentCfg.env);
     // A signed-in agent drops every key, the launcher's own environment's too.
     const env = stripForCliLogin(type, { ...process.env, ...merged }, this.registry, agentCfg.env);
-    return type === 'openclaw'
-      ? require('./adapters/openclaw').instanceEnv(agentCfg.name, env, this.config.configDir)
-      : env;
+    return env;
   }
 
   _agentConfigFingerprint(agentCfg) {

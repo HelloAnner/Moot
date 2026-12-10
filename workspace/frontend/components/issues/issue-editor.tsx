@@ -8,7 +8,7 @@ import type { WorkspaceIssue } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { AttachmentPicker } from '@/components/tasks/new-task-dialog';
+import { AttachmentPicker } from '@/components/files/attachment-picker';
 import { IssueAssigneePicker } from './issue-assignee-picker';
 import { IssueMentionInput } from './issue-mention-input';
 import { useIssueMentions } from './use-issue-mentions';
@@ -164,7 +164,7 @@ export function IssueEditor({
               >
                 {t(
                   uploading
-                    ? 'tasks.attachUploading'
+                    ? 'fileUpload.attachUploading'
                     : busy
                     ? 'common.saving'
                     : issue

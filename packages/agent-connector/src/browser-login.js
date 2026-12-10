@@ -24,8 +24,6 @@ const OPENAI_DEVICE = url => host(url, ['auth.openai.com'], p => p === '/codex/d
 const LOGIN_SPECS = {
   claude: { default: { args: ['auth', 'login'], link: url => host(url, ['claude.ai', 'claude.com'], p => p.endsWith('/oauth/authorize')), pasteCode: true, pipes: true } },
   codex: { default: { args: ['login', '--device-auth'], link: OPENAI_DEVICE, deviceCode: true, pipes: true } },
-  // Separate from the Cursor editor; the CLI polls cursor.com until the page approves it.
-  cursor: { default: { args: ['login'], link: url => host(url, ['cursor.com', 'www.cursor.com'], p => p === '/loginDeepControl') } },
   // `-p`/`-m` skip OpenCode's provider and method menus (1.17+).
   opencode: {
     chatgpt: { args: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'], link: OPENAI_DEVICE, deviceCode: true, pipes: true },

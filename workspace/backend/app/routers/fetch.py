@@ -1,24 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-Server-side URL fetch chain for agents.
-
-POST /v1/fetch — read a web page without holding a shared-browser tab:
-
-  1. Static HTTP GET + text extraction (fast, no browser).
-  2. If the page is a JS shell (Notion, Next.js apps, ...), render it in an
-     ephemeral browser session (created and closed within this request —
-     never counts against the workspace tab quota).
-  3. If the rendered page is a login wall / bot challenge, return
-     AUTH_REQUIRED so the agent can open a shared browser tab and let a
-     human take over.
-
-Errors carry a stable error_code, so the caller can ask for the one action
-that would actually help instead of a generic "fetch failed":
-  JS_RENDER_TIMEOUT | AUTH_REQUIRED | BOT_CHALLENGE | DNS_OR_TLS_ERROR |
-  CONTENT_BLOCKED | NAVIGATION_FAILED | UNSUPPORTED_CONTENT |
-  CLIENT_ENV_BLOCKED | SHARE_TOKEN_REQUIRED | CONTENT_UNAVAILABLE |
-  IP_OR_REGION_BLOCKED
-"""
+"""Read static public web pages with bounded, SSRF-safe HTTP requests."""
 
 import logging
 import os
@@ -33,7 +13,6 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.browser import BrowserManager, BrowserNavigationError, classify_navigation_error
 from app.database import get_db
 from app.net_security import (
     OUTBOUND_USER_AGENT,
@@ -42,10 +21,29 @@ from app.net_security import (
     validate_public_url,
 )
 from app.response import ResponseCode, json_response, success_response
-from app.routers.browser import _resolve_bf_key
 from app.routers.network import _resolve_workspace, _verify_workspace_access
 
 logger = logging.getLogger(__name__)
+
+
+class FetchContentError(RuntimeError):
+    """Fetch failure with a machine-readable code the agent can act on."""
+
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
+
+
+def classify_navigation_error(exc: Exception) -> str:
+    """Map a raw navigation exception to a stable error code."""
+    low = str(exc).lower()
+    if "err_name_not_resolved" in low or "err_cert" in low or "ssl" in low or "tls" in low or "dns" in low:
+        return "DNS_OR_TLS_ERROR"
+    if "timeout" in low or "timed out" in low:
+        return "NAV_TIMEOUT"
+    if "err_blocked" in low or "err_connection_refused" in low or "403" in low:
+        return "CONTENT_BLOCKED"
+    return "NAVIGATION_FAILED"
 
 router = APIRouter(prefix="/v1", tags=["Fetch"])
 
@@ -55,7 +53,7 @@ DEFAULT_MAX_CHARS = 20000
 USER_AGENT = OUTBOUND_USER_AGENT
 
 # A static fetch that yields less text than this (from a large HTML payload)
-# is treated as a JS shell and escalated to browser rendering.
+# is treated as a JS shell.
 JS_SHELL_MIN_TEXT_CHARS = 200
 
 _JS_SHELL_MARKERS = (
@@ -283,38 +281,6 @@ def _collect_assets(html: str, tag_images: list[dict], base_url: str) -> list[di
     return assets
 
 
-def _normalize_rendered_assets(images: Optional[list], base_url: str) -> list[dict]:
-    """Shape the rendered page's image list like the static tier's assets.
-
-    The browser reports what the DOM actually resolved, so these are already
-    absolute and already images — no markup heuristics needed. Anything
-    malformed is dropped rather than trusted, since it crosses a process
-    boundary (Browser Fabric or Chromium) before arriving here.
-    """
-    assets: list[dict] = []
-    seen: set[str] = set()
-    for entry in images or []:
-        if not isinstance(entry, dict):
-            continue
-        raw = (entry.get("url") or "").strip()
-        if not raw or raw.startswith("data:"):
-            continue
-        url = urljoin(base_url, raw)
-        if urlparse(url).scheme not in ("http", "https") or url in seen:
-            continue
-        seen.add(url)
-        assets.append({
-            "url": url,
-            "type": "image",
-            "mime": _guess_mime(url),
-            "alt": str(entry.get("alt") or "")[:200],
-            "source": "browser",
-        })
-        if len(assets) >= ASSET_LIMIT:
-            break
-    return assets
-
-
 def _extract_text(html: str, base_url: str = "") -> dict:
     parser = _TextExtractor()
     try:
@@ -350,14 +316,8 @@ _WALL_MESSAGES = {
     "IP_OR_REGION_BLOCKED": "The site refused this request at the network level",
 }
 
-_GENERIC_BOT_HINT = (
-    "Open the URL in the shared browser (workspace_browser_open) and ask a human "
-    "to complete the challenge there."
-)
-_GENERIC_AUTH_HINT = (
-    "Open the URL in the shared browser (workspace_browser_open) and ask a human "
-    "to sign in there."
-)
+_GENERIC_BOT_HINT = "Ask a person to open the page in their browser."
+_GENERIC_AUTH_HINT = "Ask a person with access to open the page."
 
 
 def _host_matches(host: str, domains: tuple) -> bool:
@@ -433,7 +393,7 @@ class FetchRequest(BaseModel):
     url: str
     network: str
     source: Optional[str] = "human:user"
-    mode: str = "auto"                 # auto | static | render
+    mode: str = "auto"
     max_chars: int = DEFAULT_MAX_CHARS
 
 
@@ -486,7 +446,7 @@ def _success(content: str, source: str, url: str, title: str, max_chars: int,
 
 async def _static_fetch(url: str) -> dict:
     """Tier 1: SSRF-safe streamed HTTP GET. Returns {html, final_url,
-    status_code} or raises UnsafeURLError / BrowserNavigationError."""
+    status_code} or raises UnsafeURLError / FetchContentError."""
     result = await safe_fetch(
         url,
         max_bytes=MAX_RESPONSE_BYTES,
@@ -499,7 +459,7 @@ async def _static_fetch(url: str) -> dict:
         t in content_type
         for t in ("text/html", "text/plain", "application/xhtml", "application/xml", "application/json")
     ):
-        raise BrowserNavigationError(
+        raise FetchContentError(
             "UNSUPPORTED_CONTENT",
             f"Content-type '{content_type}' is not text; download it via the files API instead",
         )
@@ -567,13 +527,13 @@ async def fetch_url(
     trace = {"host": urlparse(body.url).netloc.lower(), "url": _redact_url(body.url), "mode": body.mode}
     started = time.monotonic()
     try:
-        return await _run_fetch_chain(body, workspace, db, trace)
+        return await _fetch_page(body, workspace, trace)
     finally:
         trace["ms"] = int((time.monotonic() - started) * 1000)
         _log_fetch(trace)
 
 
-async def _run_fetch_chain(body: FetchRequest, workspace, db: Session, trace: dict):
+async def _fetch_page(body: FetchRequest, workspace, trace: dict):
     # Positional-only, so a caller passing something like status=404 through
     # **extra can never collide with a parameter name here.
     def fail(response_code: ResponseCode, message: str, error_code: str, /, **extra):
@@ -595,104 +555,38 @@ async def _run_fetch_chain(body: FetchRequest, workspace, db: Session, trace: di
 
     # SSRF guard — reject internal/metadata targets before any outbound call.
     # This is the entry check only; the static tier re-validates and pins every
-    # redirect hop, and the browser tier is bounded by the egress proxy.
+    # redirect hop.
     try:
         await validate_public_url(body.url)
     except UnsafeURLError as e:
         return fail(ResponseCode.BAD_REQUEST, str(e), e.code)
 
     max_chars = max(1000, min(body.max_chars, 100000))
-    manager = BrowserManager.get()
+    trace["tier"] = "static"
+    if body.mode not in ("auto", "static"):
+        return fail(ResponseCode.BAD_REQUEST, "Only static fetch is available", "UNSUPPORTED_MODE")
 
-    # ---- Tier 1: static HTTP ----
-    static_result = None
-    static_error = None
-    if body.mode in ("auto", "static"):
-        try:
-            static_result = await _static_fetch(body.url)
-        except UnsafeURLError as e:
-            # A redirect hop pointed at an internal address — never fall back.
-            return fail(ResponseCode.BAD_REQUEST, str(e), e.code)
-        except BrowserNavigationError as e:
-            return fail(ResponseCode.BAD_REQUEST, str(e), e.code)
-        except httpx.TimeoutException as e:
-            static_error = ("NAV_TIMEOUT", f"Static fetch timed out after {STATIC_TIMEOUT_SECONDS}s: {e}")
-        except httpx.HTTPError as e:
-            static_error = (classify_navigation_error(e), f"Static fetch failed: {e}")
-
-    if static_result is not None:
-        trace["status"] = static_result["status_code"]
-        trace["content_type"] = static_result.get("content_type")
-        trace["bytes"] = static_result.get("bytes") or 0
-        extracted = _extract_text(static_result["html"], static_result["final_url"])
-        wall = _detect_wall(extracted["text"], extracted["title"], static_result["final_url"])
-        upstream_error = static_result["status_code"] >= 400
-        needs_render = (
-            upstream_error
-            or _looks_like_js_shell(static_result["html"], extracted)
-            or wall is not None
-        )
-        if body.mode == "static" or not needs_render:
-            if wall:
-                code, hint = wall
-                trace["tier"] = "static"
-                return fail(ResponseCode.BAD_REQUEST, _WALL_MESSAGES[code], code, hint=hint)
-            # In static mode we don't escalate to a browser, so an upstream
-            # 4xx/5xx must be reported as an error, not returned as success.
-            if body.mode == "static" and upstream_error:
-                trace["tier"] = "static"
-                return fail(
-                    ResponseCode.BAD_REQUEST,
-                    f"Upstream returned HTTP {static_result['status_code']}",
-                    "UPSTREAM_HTTP_ERROR",
-                    status=static_result["status_code"],
-                )
-            return ok(extracted["text"], "static", static_result["final_url"],
-                      extracted["title"], max_chars, extracted["assets"])
-    elif body.mode == "static":
-        code, message = static_error
-        trace["tier"] = "static"
-        return fail(ResponseCode.BAD_REQUEST, message, code)
-
-    # ---- Tier 2: ephemeral browser render ----
-    #
-    # The entry URL was validated above, but that constrains only the first
-    # request. Where the page goes next is constrained by the egress proxy the
-    # local browser is launched behind (app.browser_egress). In Browser Fabric
-    # mode the page runs on BF's infrastructure and this process cannot
-    # intercept its navigation, so the render tier there is only as confined
-    # as BF's own egress policy.
-    trace["tier"] = "browser"
-    # _resolve_bf_key returns (key, source). A tuple is truthy, so passing it
-    # through makes is_cloud_for() take the Browser Fabric path and send
-    # "Bearer (None, None)" — a 401 — even when no key is configured and the
-    # local browser should render the page.
-    bf_key, _bf_source = await _resolve_bf_key(workspace, db)
     try:
-        rendered = await manager.render_page_text(body.url, api_key=bf_key)
-    except UnsafeURLError as e:
-        return fail(ResponseCode.BAD_REQUEST, str(e), e.code)
-    except BrowserNavigationError as e:
-        code = "JS_RENDER_TIMEOUT" if e.code == "NAV_TIMEOUT" else e.code
-        return fail(ResponseCode.BAD_REQUEST, f"Browser render failed: {e}", code)
-    except Exception as e:
-        logger.error("Ephemeral render failed for %s: %s", _redact_url(body.url), e)
-        # If the static tier had usable content, degrade gracefully to it
-        if static_result is not None:
-            extracted = _extract_text(static_result["html"], static_result["final_url"])
-            if extracted["text"]:
-                return ok(extracted["text"], "static", static_result["final_url"],
-                          extracted["title"], max_chars, extracted["assets"])
-        if static_error is not None:
-            code, message = static_error
-            return fail(ResponseCode.BAD_REQUEST, message, code)
-        return fail(ResponseCode.INTERNAL_ERROR, "Browser render failed", "NAVIGATION_FAILED")
+        result = await _static_fetch(body.url)
+    except (UnsafeURLError, FetchContentError) as exc:
+        return fail(ResponseCode.BAD_REQUEST, str(exc), exc.code)
+    except httpx.TimeoutException:
+        return fail(ResponseCode.BAD_REQUEST, "Static fetch timed out", "NAV_TIMEOUT")
+    except httpx.HTTPError as exc:
+        return fail(ResponseCode.BAD_REQUEST, str(exc), classify_navigation_error(exc))
 
-    # ---- Tier 3: wall detection on the rendered page ----
-    wall = _detect_wall(rendered["text"], rendered["title"], rendered["url"])
+    trace["status"] = result["status_code"]
+    trace["content_type"] = result.get("content_type")
+    trace["bytes"] = result.get("bytes") or 0
+    url = result["final_url"]
+    extracted = _extract_text(result["html"], url)
+    wall = _detect_wall(extracted["text"], extracted["title"], url)
     if wall:
         code, hint = wall
         return fail(ResponseCode.BAD_REQUEST, _WALL_MESSAGES[code], code, hint=hint)
-
-    return ok(rendered["text"], "browser", rendered["url"], rendered["title"], max_chars,
-              _normalize_rendered_assets(rendered.get("images"), rendered["url"]))
+    if result["status_code"] >= 400:
+        status = result["status_code"]
+        return fail(ResponseCode.BAD_REQUEST, f"Upstream returned HTTP {status}", "UPSTREAM_HTTP_ERROR", status=status)
+    if body.mode == "auto" and _looks_like_js_shell(result["html"], extracted):
+        return fail(ResponseCode.BAD_REQUEST, "This page needs JavaScript", "UNSUPPORTED_CONTENT")
+    return ok(extracted["text"], "static", url, extracted["title"], max_chars, extracted["assets"])

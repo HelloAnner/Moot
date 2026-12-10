@@ -1,14 +1,10 @@
 'use client';
 
-import { Download } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { SheetStage, delimiterFor } from '@/components/files/sheet-stage';
 import { MAX_XLSX_BYTES, isXlsx, parseXlsx, type WorkbookSheet } from '@/components/files/xlsx';
 import { WorkbookView } from '@/components/files/xlsx-stage';
-import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n';
-import { WEB_PROJECT_TYPE } from '@/lib/web-projects';
-import { LIVE_PREVIEW_TYPE } from '@/lib/live-previews';
 
 /** A file's bytes, read into what the artifact viewer renders. */
 export interface LoadedArtifact {
@@ -32,14 +28,6 @@ export async function readArtifactResponse(
 ): Promise<LoadedArtifact | null> {
   const type = meta.contentType || response.headers.get('content-type') || '';
   const filename = meta.filename || '';
-  if (type.includes(LIVE_PREVIEW_TYPE)) {
-    await response.body?.cancel();
-    return { type: 'live' };
-  }
-  if (type.includes(WEB_PROJECT_TYPE)) {
-    await response.body?.cancel();
-    return { type: 'project' };
-  }
   if (/text\/html/.test(type) || /\.html?$/i.test(filename)) {
     const text = await response.text();
     return signal?.aborted ? null : { text, type: 'html' };
@@ -63,11 +51,9 @@ export async function readArtifactResponse(
  * The artifact viewer's body for loaded bytes. HTML always renders in a
  * sandboxed frame without same-origin rights.
  */
-export function ArtifactBody({ loaded, filename, onDownload }: {
+export function ArtifactBody({ loaded, filename }: {
   loaded: LoadedArtifact;
   filename: string;
-  /** Replaces the plain download link (e.g. the share pages' download button). */
-  onDownload?: () => void;
 }) {
   const t = useT();
   if (loaded.failed) return <p role="alert" className="p-6 text-sm text-muted-foreground">{t('artifactPanel.unavailable')}</p>;
@@ -79,13 +65,5 @@ export function ArtifactBody({ loaded, filename, onDownload }: {
   if (loaded.text !== undefined) return <pre className="h-full overflow-auto whitespace-pre-wrap break-words p-5 text-sm" data-artifact-text="">{loaded.text}</pre>;
   if (loaded.type?.startsWith('image/')) return <div className="flex h-full items-center justify-center overflow-auto p-4"><img src={loaded.url} alt={filename} className="max-h-full max-w-full object-contain" /></div>;
   if (loaded.type?.includes('pdf')) return <iframe src={loaded.url} title={filename || t('artifactPanel.document')} className="h-full w-full border-0" />;
-  if (onDownload) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center" data-artifact-download="">
-        <p className="text-sm text-muted-foreground">{filename}</p>
-        <Button variant="outline" onClick={onDownload}><Download data-icon="inline-start" />{t('artifactPanel.download')}</Button>
-      </div>
-    );
-  }
   return <div className="p-6"><a className="text-sm text-primary underline" href={loaded.url} download={filename}>{t('artifactPanel.download')}</a></div>;
 }

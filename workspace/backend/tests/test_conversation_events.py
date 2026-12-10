@@ -5,7 +5,7 @@ import re
 import pytest
 from sqlalchemy import event
 from app.models import DirectThreadLink, EventRecord
-from tests.test_people_messaging import people, quiet_side_effects, _as, _tok  # noqa: F401
+from tests.test_people_messaging import people, _as, _tok  # noqa: F401
 
 
 def seed(db, workspace, source, target, timestamp, event_type='workspace.message.posted', content='hello'):

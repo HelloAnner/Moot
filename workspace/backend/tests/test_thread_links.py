@@ -2,7 +2,7 @@
 from uuid import UUID
 from sqlalchemy import select
 from app.models import Channel, Workspace
-from tests.test_visibility import _bearer, _create_thread, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, _create_thread, people  # noqa: F401
 
 
 def link(client, ws, session, user='mia'):

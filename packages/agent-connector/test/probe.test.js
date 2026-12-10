@@ -689,17 +689,6 @@ describe('probeAgentType', () => {
   // The adapter runs a China-pinned agent with CODEBUDDY_INTERNET_ENVIRONMENT
   // set; a probe without it asked the other site and passed for an agent
   // that then failed every message.
-  it('asks CodeBuddy on the site the agent runs on', async () => {
-    const entry = {
-      name: 'codebuddy', label: 'CodeBuddy',
-      probe: { args: ['-e', 'console.log("site=" + (process.env.CODEBUDDY_INTERNET_ENVIRONMENT || "default"))'], timeout_s: 30 },
-    };
-    const health = { installed: true, ready: false, auth_status: 'unknown', binary: process.execPath };
-    const china = await probeAgentType(fakeConnector({ entry, health, env: { CODEBUDDY_REGION: 'china' } }), 'codebuddy');
-    assert.equal(china.reply, 'site=internal');
-    const intl = await probeAgentType(fakeConnector({ entry, health }), 'codebuddy');
-    assert.equal(intl.reply, 'site=default');
-  });
 
   it('treats exit-0-with-no-output as empty_response', async () => {
     const entry = { name: 'claude', label: 'Claude', probe: { args: ['-e', ''], timeout_s: 30 } };
@@ -1108,67 +1097,6 @@ describe('a direct test calls the endpoint the agent\'s key is for', () => {
   });
 });
 
-describe('a direct test of a Pi agent speaks the API format Pi uses', () => {
-  const PI = {
-    name: 'pi', label: 'Pi',
-    resolve_env: { rules: [
-      { from: 'LLM_API_KEY', to: 'PI_API_KEY' }, { from: 'LLM_BASE_URL', to: 'PI_BASE_URL' }, { from: 'LLM_MODEL', to: 'PI_MODEL' },
-    ] },
-    env_config: [{ name: 'PI_API_KEY', password: true }, { name: 'PI_BASE_URL' }],
-  };
-  const connector = fakeConnector({ entry: PI, health: { installed: true, ready: true } });
-  const relay = { LLM_API_KEY: 'sk-pi-123456', LLM_BASE_URL: 'https://relay.example/v1', PI_BASE_URL: 'https://relay.example/v1', PI_MODEL: 'm' };
-
-  function withLLM(run) {
-    const path = require.resolve('../src/utils');
-    const original = require.cache[path];
-    const seen = [];
-    require.cache[path] = {
-      id: path, filename: path, loaded: true,
-      exports: { testLLMConnection: async (env, opts) => { seen.push(opts); return { success: true, response: 'hi' }; } },
-    };
-    return run(seen).finally(() => {
-      if (original) require.cache[path] = original;
-      else delete require.cache[path];
-    });
-  }
-
-  it('tests an Anthropic-format Pi agent on the Anthropic API', async () => {
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'pi', { agentEnv: { ...relay, PI_PROVIDER: 'anthropic', PI_API_FORMAT: 'anthropic-messages' } });
-      await probeAgentType(connector, 'pi', { agentEnv: { ...relay, PI_PROVIDER: 'anthropic' } });
-      assert.deepEqual(seen.map((o) => o.protocol), ['anthropic', 'anthropic']);
-    });
-  });
-
-  it('tests a relay-only Pi agent the way Pi infers it', async () => {
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'pi', { agentEnv: relay });
-      assert.equal(seen[0].protocol, 'openai');
-    });
-  });
-
-  it('leaves a Pi agent on its own provider config to the client', async () => {
-    // No PI_PROVIDER or PI_BASE_URL: the launcher's provider is not in play,
-    // and Pi runs on its own config, here an Anthropic relay.
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'pi', { agentEnv: {
-        ANTHROPIC_API_KEY: 'sk-ant-123456', ANTHROPIC_BASE_URL: 'https://anthropic-relay.example', PI_MODEL: 'm',
-      } });
-      assert.equal(seen.length, 1);
-      assert.equal(seen[0].protocol, undefined);
-      assert.equal(seen[0].baseUrl, undefined);
-    });
-  });
-
-  it('reports static checks for a format the direct test does not speak', async () => {
-    await withLLM(async (seen) => {
-      const r = await probeAgentType(connector, 'pi', { agentEnv: { ...relay, PI_PROVIDER: 'openai' } });
-      assert.equal(seen.length, 0);
-      assert.equal(r.code, CODE.STATIC_ONLY);
-    });
-  });
-});
 
 // Daily errors dashboard, 2026-11-23.
 describe('a spent relay account is out of credit, not a rejected key', () => {
@@ -1214,95 +1142,10 @@ describe('Codex retrying its stream until the clock ran out', () => {
   });
 });
 
-describe('CodeBuddy\'s Git Bash notice is not the reason a test failed', () => {
-  const NOTICE = [
-    '',
-    'Note: Git Bash not detected. CodeBuddy Code will use PowerShell for shell commands.',
-    'Git Bash-only features (/enter-worktree, POSIX shell snapshot) will be disabled.',
-    'To enable Git Bash features, install Git for Windows (https://git-scm.com/downloads/win)',
-    '  or set: CODEBUDDY_CODE_GIT_BASH_PATH=C:\\Program Files\\Git\\bin\\bash.exe',
-    'Suppress this notice with: CODEBUDDY_SKIP_GIT_BASH_CHECK=1',
-    '',
-  ].join('\r\n');
 
-  it('quotes what came after it', () => {
-    const msg = failureMessage({ stdout: 'Session not found, please run /login', stderr: NOTICE, code: 1 }, CODE.CLI_ERROR, 120000);
-    assert.doesNotMatch(msg, /Git Bash/);
-    assert.match(msg, /please run \/login/);
-  });
-
-  it('says only the exit code when nothing else was said', () => {
-    assert.equal(failureMessage({ stdout: '', stderr: NOTICE, code: 1 }, CODE.CLI_ERROR, 120000), 'Exited with code 1');
-  });
-});
-
-describe('an Aider direct test sends the model LiteLLM would', () => {
-  const AIDER = { name: 'aider', label: 'Aider', env_config: [{ name: 'AIDER_MODEL' }, { name: 'LLM_API_KEY', password: true }] };
-  const connector = fakeConnector({ entry: AIDER, health: { installed: true, ready: true } });
-
-  function withLLM(run) {
-    const path = require.resolve('../src/utils');
-    const original = require.cache[path];
-    const seen = [];
-    require.cache[path] = {
-      id: path, filename: path, loaded: true,
-      exports: { testLLMConnection: async (env, opts) => { seen.push({ env, opts }); return { success: true, response: 'hi' }; } },
-    };
-    return run(seen).finally(() => {
-      if (original) require.cache[path] = original;
-      else delete require.cache[path];
-    });
-  }
-
-  it('takes the provider prefix off', async () => {
-    // DeepSeek refused "deepseek/deepseek-flash", a model it serves as
-    // "deepseek-flash", and the test failed an agent that works.
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'aider', { agentEnv: {
-        LLM_API_KEY: 'sk-test-123456', LLM_BASE_URL: 'https://api.deepseek.com', AIDER_MODEL: 'deepseek/deepseek-flash',
-      } });
-      assert.equal(seen[0].opts.model, 'deepseek-flash');
-    });
-  });
-
-  it('leaves a configuration Aider would refuse as it is', async () => {
-    // openrouter with an anthropic/ model is a conflict Aider will not start
-    // on; the test must not invent a model name for it.
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'aider', { agentEnv: {
-        LLM_API_KEY: 'sk-test-123456', AIDER_PROVIDER: 'openrouter', AIDER_MODEL: 'anthropic/claude-x',
-      } });
-      assert.equal(seen[0].opts.model, 'anthropic/claude-x');
-    });
-  });
-
-  it('keeps a slash the endpoint itself expects', async () => {
-    // On an OpenAI-compatible endpoint Aider sends "openai/<model>" and
-    // LiteLLM passes "<model>" on whole.
-    await withLLM(async (seen) => {
-      await probeAgentType(connector, 'aider', { agentEnv: {
-        LLM_API_KEY: 'sk-test-123456', LLM_BASE_URL: 'https://relay.example/v1',
-        AIDER_PROVIDER: 'openai-compatible', AIDER_MODEL: 'meta/llama-4',
-      } });
-      assert.equal(seen[0].opts.model, 'meta/llama-4');
-    });
-  });
-});
 
 // Daily errors dashboard, 2026-11-24.
 describe('failures that used to read as an unknown CLI error or a bad key', () => {
-  it('reads Gemini CLI on a personal Google account as an ineligible account', () => {
-    const out = 'An unexpected critical error occurred:IneligibleTierError: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity CLI';
-    assert.equal(classifyFailure(out), CODE.ACCOUNT_INELIGIBLE);
-    // The account record dumped before the error mentions no billing that wins.
-    assert.equal(
-      classifyFailure("{ tierId: 'free-tier', tierName: 'Gemini Code Assist for individuals', billing: 'none' }\nError: This client is no longer supported for Gemini Code Assist for individuals."),
-      CODE.ACCOUNT_INELIGIBLE,
-    );
-    const g = buildGuidance(CODE.ACCOUNT_INELIGIBLE, { name: 'gemini', label: 'Gemini CLI' }, {}).join(' ');
-    assert.match(g, /GEMINI_API_KEY/);
-    assert.match(g, /Antigravity/);
-  });
 
   it('reads a plan\'s own spend or usage cap as out of credit', () => {
     assert.equal(

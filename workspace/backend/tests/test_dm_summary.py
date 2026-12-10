@@ -13,7 +13,7 @@ from app.routers.events import _dm_privacy_clause
 from app.services import dm_summary
 from app.services.conversation_queries import conversation_pairs_query
 from app.services.poll_queries import dm_generation, dm_rewrite_generation
-from tests.test_people_messaging import people, quiet_side_effects, _as  # noqa: F401
+from tests.test_people_messaging import people, _as  # noqa: F401
 
 
 @pytest.fixture

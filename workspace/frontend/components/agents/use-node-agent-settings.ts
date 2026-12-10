@@ -25,26 +25,6 @@ async function waitForCommand(nodeId: string, commandId: string): Promise<NodeCo
 }
 
 /**
- * Whether a provider (Acenta) hosts this agent's runtime. Such an agent joins
- * through a connection of its own, so it carries a node id and a folder
- * (`/workspace` in the provider's sandbox), yet it has no device of yours,
- * folder or key to change. null until known.
- */
-export function useHostedRuntime(agentName: string | undefined, enabled: boolean): boolean | null {
-  const [hosted, setHosted] = useState<boolean | null>(null);
-  useEffect(() => {
-    setHosted(null);
-    if (!enabled || !agentName) return;
-    let cancelled = false;
-    workspaceApi.listHostedAgents()
-      .then((rows) => { if (!cancelled) setHosted(rows.some((h) => h.agentName === agentName)); })
-      .catch(() => { if (!cancelled) setHosted(false); });
-    return () => { cancelled = true; };
-  }, [agentName, enabled]);
-  return hosted;
-}
-
-/**
  * The device side of a node agent, for editing it in place from the profile:
  * what its device reports (folder, key, endpoint) and a `configure` that sends
  * configure_agent and waits for the device's answer. Keys go encrypted to the

@@ -1,6 +1,6 @@
 """Shared folders do not disclose or grant access to private knowledge."""
 from app.models import Workspace
-from tests.test_visibility import _bearer, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, people  # noqa: F401
 
 
 def test_folders_visible_but_private_entries_stay_private(client, workspace, people, db):

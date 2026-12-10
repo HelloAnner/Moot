@@ -5,11 +5,6 @@ export function isOwnedAgent(agent: WorkspaceAgent, email: string): boolean {
   return !!viewer && agent.ownerEmail?.trim().toLowerCase() === viewer;
 }
 
-/** Yumi belongs in everyone's own sidebar group, without changing ownership permissions. */
-export function isMySidebarAgent(agent: WorkspaceAgent, email: string): boolean {
-  return agent.builtin === true || isOwnedAgent(agent, email);
-}
-
 /** Owned agents and agents the server permits this viewer to contact directly. */
 export function sidebarAgents(agents: WorkspaceAgent[], email: string) {
   const viewer = email.trim().toLowerCase();
@@ -32,20 +27,15 @@ export function sidebarAgentGroups(agents: WorkspaceAgent[], email: string, conv
       }
     }
   }
-  // Yumi leads its group: with five of the viewer's own agents online it
-  // otherwise sorted past the cut-off and the help it offers went out of sight.
   const roster = sidebarAgents(agents, email);
-  const permitted = roster.filter(agent => agent.status === 'online' ||
-    (isOwnedAgent(agent, email) && /^acenta-[a-f0-9]{8}$/i.test(agent.agentName))).sort((a, b) =>
-    Number(b.builtin === true) - Number(a.builtin === true) ||
-    Number(b.status === 'online') - Number(a.status === 'online') ||
+  const permitted = roster.filter(agent => agent.status === 'online').sort((a, b) =>
     (recency.get(b.agentName) || 0) - (recency.get(a.agentName) || 0) || a.agentName.localeCompare(b.agentName));
   return [true, false].map(owned => {
-    const all = permitted.filter(agent => isMySidebarAgent(agent, email) === owned);
+    const all = permitted.filter(agent => isOwnedAgent(agent, email) === owned);
     // Four of the viewer's own (about what people connect) and three shared:
     // at five each the agents pushed the members group below the fold.
     const shown = all.slice(0, owned ? 4 : 3);
-    const total = roster.filter(agent => isMySidebarAgent(agent, email) === owned).length;
+    const total = roster.filter(agent => isOwnedAgent(agent, email) === owned).length;
     return { owned, all, shown, moreOnline: all.length - shown.length, total };
   });
 }

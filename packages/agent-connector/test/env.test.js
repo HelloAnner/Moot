@@ -172,13 +172,6 @@ describe('stripForCliLogin', () => {
     assert.ok(!keys.has('CLAUDE_CODE_OAUTH_TOKEN'));
   });
 
-  it('covers gemini, whose keys are only known through its readiness check', () => {
-    const env = stripForCliLogin('gemini',
-      { GEMINI_API_KEY: 'g-old', GOOGLE_API_KEY: 'g-old', GEMINI_MODEL: 'gemini-3-pro', ...signedIn }, registry, signedIn);
-    assert.equal(env.GEMINI_API_KEY, undefined);
-    assert.equal(env.GOOGLE_API_KEY, undefined);
-    assert.equal(env.GEMINI_MODEL, 'gemini-3-pro');
-  });
 
   it('keeps readiness variables that are not keys', () => {
     assert.ok(!credentialKeys('copilot', registry).has('GH_TOKEN'));
@@ -215,32 +208,14 @@ describe('EnvManager.getForAgent', () => {
   const { Registry } = require('../src/registry');
   const registry = new Registry(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-reg-')));
 
-  it('runs a Pi agent on its own provider, not a relay left in pi.env', () => {
-    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-env-'));
-    const mgr = new EnvManager(configDir);
-    mgr.save('pi', {
-      LLM_API_KEY: 'relay-key',
-      LLM_BASE_URL: 'https://relay.example/v1',
-      LLM_MODEL: 'gpt-5.6-terra',
-    });
-    const env = mgr.getForAgent('pi', registry, {
-      PI_PROVIDER: 'deepseek',
-      PI_API_KEY: 'deepseek-key',
-      PI_MODEL: 'deepseek-flash',
-    });
-    assert.equal(env.PI_API_KEY, 'deepseek-key');
-    assert.equal(env.PI_MODEL, 'deepseek-flash');
-    assert.equal(env.PI_BASE_URL, undefined);
-    assert.equal(env.LLM_BASE_URL, undefined);
-  });
 
   it('still runs an agent without a key of its own on the type env', () => {
     const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-env-'));
     const mgr = new EnvManager(configDir);
-    mgr.save('pi', { LLM_API_KEY: 'relay-key', LLM_BASE_URL: 'https://relay.example/v1', LLM_MODEL: 'm' });
-    const env = mgr.getForAgent('pi', registry, {});
-    assert.equal(env.PI_API_KEY, 'relay-key');
-    assert.equal(env.PI_BASE_URL, 'https://relay.example/v1');
-    assert.equal(env.PI_MODEL, 'm');
+    mgr.save('codex', { LLM_API_KEY: 'relay-key', LLM_BASE_URL: 'https://relay.example/v1', LLM_MODEL: 'm' });
+    const env = mgr.getForAgent('codex', registry, {});
+    assert.equal(env.OPENAI_API_KEY, 'relay-key');
+    assert.equal(env.OPENAI_BASE_URL, 'https://relay.example/v1');
+    assert.equal(env.CODEX_MODEL, 'm');
   });
 });
