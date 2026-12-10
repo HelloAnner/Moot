@@ -56,11 +56,11 @@ export function availabilityLabel(t: TranslateFn, availability: AgentAvailabilit
  * as "needs you". */
 export function availabilityDotClass(availability: AgentAvailability): string {
   switch (availability) {
-    case 'online': return 'bg-green-500';
-    case 'busy': return 'bg-sky-500';
-    case 'waiting': return 'bg-amber-400';
-    case 'device_offline': return 'bg-zinc-300 dark:bg-zinc-600 ring-2 ring-rose-400/40';
-    default: return 'bg-zinc-300 dark:bg-zinc-600';
+    case 'online': return 'bg-success';
+    case 'busy': return 'bg-foreground/70';
+    case 'waiting': return 'bg-attention';
+    case 'device_offline': return 'bg-subtle-foreground/50 ring-2 ring-destructive/30';
+    default: return 'bg-subtle-foreground/50';
   }
 }
 
