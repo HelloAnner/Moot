@@ -147,9 +147,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         <p className="text-sm text-muted-foreground">
           {peek.target_kind === 'channel'
             ? t('collab.inviteTargetChannel', { title: peek.target_title || peek.target_id || '' })
-            : peek.target_kind === 'agent'
-              ? t('collab.inviteTargetAgent', { title: peek.target_title || peek.target_id || '' })
-              : t('collab.inviteTargetTask', { title: peek.target_title || peek.target_id || '' })}
+            : t('collab.inviteTargetAgent', { title: peek.target_title || peek.target_id || '' })}
         </p>
       )}
       {peek.note && (

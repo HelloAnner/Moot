@@ -3,7 +3,7 @@
 import { toast } from 'sonner';
 import { useState, useMemo } from 'react';
 import { Plus } from 'lucide-react';
-import { channelSessions, isIssueWorkSession, isRoutineSession, mergeConversationRows, sessionActivityTime, type ConversationRow } from '@/lib/conversation-list';
+import { channelSessions, isIssueWorkSession, mergeConversationRows, sessionActivityTime, type ConversationRow } from '@/lib/conversation-list';
 import { agentLabel } from '@/lib/helpers';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useLayout } from '@/components/layout/layout-context';
@@ -50,9 +50,7 @@ export function ThreadList() {
     return [...sessions]
       .filter((s) =>
         s.status !== 'deleted' && !isIssueWorkSession(s) &&
-        // Task working threads live on the Kanban board, not the thread list.
-        !s.sessionId.startsWith('task:') && !s.sessionId.startsWith('dm:') &&
-        !isRoutineSession(s))
+        !s.sessionId.startsWith('dm:'))
       .sort((a, b) => {
         if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
         if (sortOrder === 'title') return (a.title || '').localeCompare(b.title || '');

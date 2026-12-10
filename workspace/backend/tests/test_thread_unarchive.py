@@ -5,15 +5,6 @@ import pytest
 from app.models import Channel
 
 
-@pytest.fixture(autouse=True)
-def no_side_effects(monkeypatch):
-
-
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
-
-
 def _send(client, ws, event):
     r = client.post("/v1/events", json={"network": ws["id"], **event},
                     headers={"X-Workspace-Token": ws["token"]})

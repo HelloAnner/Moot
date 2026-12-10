@@ -29,7 +29,6 @@ from app.local_auth import (
 )
 from app.models import (
     Channel,
-    KanbanTask,
     User,
     Workspace,
     WorkspaceInvite,
@@ -91,20 +90,9 @@ def _load_channel(db: Session, workspace: Workspace, name: str | None):
     ).scalar_one_or_none()
 
 
-def _load_task(db: Session, workspace: Workspace, task_id: str | None):
-    if not task_id:
-        return None
-    return db.execute(
-        select(KanbanTask).where(
-            KanbanTask.workspace_id == workspace.id,
-            KanbanTask.id == task_id,
-        )
-    ).scalar_one_or_none()
-
-
 def _target_title(db: Session, workspace: Workspace, invite: WorkspaceInvite) -> str | None:
     """Human label for the invite's target (v1.1): the thread's title, the
-    agent's display name, or the task's title. None when there is no target
+    agent's display name. None when there is no target
     or it no longer exists."""
     kind, target_id = invite.target_kind, invite.target_id
     if not kind or not target_id:
@@ -121,9 +109,6 @@ def _target_title(db: Session, workspace: Workspace, invite: WorkspaceInvite) ->
             )
         ).scalar_one_or_none()
         return (m.display_name or m.agent_name) if m is not None else None
-    if kind == "task":
-        task = _load_task(db, workspace, target_id)
-        return task.title if task is not None else None
     return None
 
 
@@ -132,7 +117,6 @@ def _apply_target(db: Session, workspace: Workspace, invite: WorkspaceInvite, us
 
     channel → thread ACL row, redirect to the thread
     agent   → AgentGrant from the inviter, redirect to the agent
-    task    → thread ACL row on the task's thread (when it has one)
     Idempotent; nothing here touches the workspace role."""
     from app.services.visibility import add_channel_participant
 
@@ -153,15 +137,6 @@ def _apply_target(db: Session, workspace: Workspace, invite: WorkspaceInvite, us
             grantee_id=email, rights=["read", "act"], granted_by=invite.created_by, note=invite.note,
         )
         return f"#?agent={target_id}"
-    if kind == "task":
-        task = _load_task(db, workspace, target_id)
-        if task is None or not task.channel_name:
-            return None
-        ch = _load_channel(db, workspace, task.channel_name)
-        if ch is None:
-            return None
-        add_channel_participant(db, ch, email)
-        return f"#?thread={ch.name}"
     return None
 
 

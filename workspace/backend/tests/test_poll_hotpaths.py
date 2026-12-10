@@ -11,7 +11,7 @@ from app import cache
 from app.services import dm_summary
 from app.models import Channel, ChannelHumanMember, EventRecord
 from app.services.access_model import Principal, thread_shared_agent_names
-from tests.test_people_messaging import people, quiet_side_effects, _as  # noqa: F401
+from tests.test_people_messaging import people, _as  # noqa: F401
 
 
 @pytest.fixture

@@ -17,21 +17,11 @@ from app.models import (
     ChannelHumanMember,
     EventRecord,
     FileRecord,
-    KanbanTask,
     User,
     WorkspaceInvite,
     WorkspaceMembership,
 )
 from sqlalchemy import select
-
-
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-
-
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
 
 
 def _claims(email, name=None):
@@ -572,19 +562,6 @@ class TestTargetedInvites:
         _, nina_ag = _discover(client, workspace, _bearer("nina"))
         assert "deploy-bot" in nina_ag
 
-    def test_task_target_lands_on_its_thread(self, client, workspace, people, db):
-        _create_thread(client, workspace, name="task:t1", by="mia")
-        db.add(KanbanTask(id="t1", workspace_id=workspace["id"], title="Ship v1.1", created_by="human:mia", channel_name="task:t1"))
-        db.commit()
-        r = _create_invite(client, workspace, _bearer("adam"), email="zoe@acme.test", target_kind="task", target_id="t1")
-        assert r.status_code == 200, r.text
-        token = r.json()["data"]["url"].rsplit("/", 1)[1]
-        assert client.get(f"/v1/invites/{token}").json()["data"]["target_title"] == "Ship v1.1"
-        r = client.post(f"/v1/invites/{token}/accept", headers=_bearer("zoe"))
-        assert r.status_code == 200, r.text
-        assert r.json()["data"]["redirect"] == "#?thread=task:t1"
-        zoe_ch, _ = _discover(client, workspace, _bearer("zoe"))
-        assert "task:t1" in zoe_ch
 
     def test_email_invite_without_target_lands_on_workspace(self, client, workspace, people):
         r = _create_invite(client, workspace, _bearer("adam", workspace), role="viewer", email="zoe@acme.test")
@@ -598,6 +575,5 @@ class TestTargetedInvites:
         h = _bearer("adam", workspace)
         assert _create_invite(client, workspace, h, target_kind="channel", target_id="nope").status_code == 404
         assert _create_invite(client, workspace, h, target_kind="agent", target_id="nope").status_code == 404
-        assert _create_invite(client, workspace, h, target_kind="task", target_id="nope").status_code == 404
         assert _create_invite(client, workspace, h, target_kind="channel").status_code == 400
         assert _create_invite(client, workspace, h, target_kind="bogus", target_id="x").status_code == 422

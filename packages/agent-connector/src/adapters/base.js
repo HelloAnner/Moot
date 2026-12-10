@@ -1068,8 +1068,6 @@ class BaseAdapter {
       await this._handleUserStop((payload && payload.channel) || null);
     } else if (action === 'status') {
       await this._postStatusReport(payload);
-    } else if (action === 'routines') {
-      await this._postRoutinesReport(payload);
     } else if (action === 'skill.install') {
       await this._handleSkillInstall(payload);
     } else if (action === 'skill.uninstall') {
@@ -1280,77 +1278,6 @@ class BaseAdapter {
       });
     } catch (e) {
       this._log(`Status: failed to post: ${e && e.message ? e.message : e}`, 'warn');
-    }
-  }
-
-  /**
-   * Post a markdown table of the agent's routines (active and paused) back
-   * to the requesting channel. Used by the `/routines` slash command. Each agent
-   * reports only routines it owns (created_by === openagents:<agentName>)
-   * so the user sees a clear "my routines" view per agent, mirroring how
-   * /status reports per-agent uptime.
-   */
-  async _postRoutinesReport(payload) {
-    const channel = (payload && typeof payload === 'object') ? payload.channel : null;
-    if (!channel) return;
-
-    let routines = [];
-    try {
-      const data = await this.client.listRoutines(this.workspaceId, channel, this.token);
-      // Accept both the canonical `openagents:<name>` source and the bare
-      // `<name>` form. Agents that follow the workspace prompt verbatim
-      // produce the prefixed form, but some agents send the bare name when
-      // they construct the POST body themselves.
-      const prefixed = `openagents:${this.agentName}`;
-      routines = ((data && data.routines) || []).filter(
-        (r) => r.created_by === prefixed || r.created_by === this.agentName,
-      );
-    } catch (e) {
-      this._log(`Routines: failed to list: ${e && e.message ? e.message : e}`, 'warn');
-      try {
-        await this.client.sendMessage(
-          this.workspaceId, channel, this.token,
-          `**Routines for \`${this.agentName}\`**\n\n_Failed to fetch routines._`,
-          { senderType: 'agent', senderName: this.agentName, messageType: 'chat', sessionId: this._sessionId },
-        );
-      } catch {}
-      return;
-    }
-
-    let content;
-    if (!routines.length) {
-      content = `**Routines for \`${this.agentName}\`**\n\n_No routines._`;
-    } else {
-      const rows = routines.map((r) => {
-        const schedule = (r.schedule_interval_minutes != null)
-          ? `every ${r.schedule_interval_minutes} min`
-          : `${String(r.schedule_hour ?? 0).padStart(2, '0')}:${String(r.schedule_minute ?? 0).padStart(2, '0')} UTC` +
-            (r.schedule_days ? ` (days [${r.schedule_days.join(',')}])` : ' daily');
-        // A paused routine keeps its last next_fires_at, which is stale (often
-        // in the past) — show that it's paused instead of a time it won't fire.
-        const paused = r.status && r.status !== 'active';
-        const next = paused ? '—' : (r.next_fires_at || '—');
-        const name = String(r.name || '').replace(/\|/g, '\\|') + (paused ? ` [${r.status}]` : '');
-        const id = String(r.id || '').slice(0, 8);
-        return `| \`${id}\` | ${name} | ${schedule} | ${next} |`;
-      });
-      content =
-        `**Routines for \`${this.agentName}\`** (${routines.length})\n\n` +
-        '| ID | Name | Schedule | Next fires |\n' +
-        '|---|---|---|---|\n' +
-        rows.join('\n');
-    }
-
-    try {
-      await this.client.sendMessage(this.workspaceId, channel, this.token, content, {
-        senderType: 'agent',
-        senderName: this.agentName,
-        messageType: 'chat',
-        metadata: { agent_mode: this._mode },
-        sessionId: this._sessionId,
-      });
-    } catch (e) {
-      this._log(`Routines: failed to post: ${e && e.message ? e.message : e}`, 'warn');
     }
   }
 
@@ -1683,15 +1610,6 @@ class BaseAdapter {
     }
 
     if (this._channelBusy.has(channel)) {
-      // A routine that's already running must not stack up. Routine fires are
-      // periodic, so a fire that arrives while the previous run is still going
-      // is simply dropped — the next scheduled tick re-fires once the agent is
-      // free. (The backend guard normally prevents this from even being sent;
-      // this is the last line of defense against a queue backlog.)
-      if (msg.senderName === 'system:routine') {
-        this._log(`Skipping routine fire in ${channel} — previous run still in progress`);
-        return;
-      }
       if (!this._channelQueues[channel]) this._channelQueues[channel] = [];
       if (this._channelQueues[channel].length >= MAX_CHANNEL_QUEUE) {
         this._log(`Queue full in ${channel} (${MAX_CHANNEL_QUEUE}) — message not queued`, 'warn');

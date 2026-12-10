@@ -5,7 +5,6 @@ from sqlalchemy import select
 from app.config import config
 from app.models import Channel, ChannelMember, ChannelHumanMember, WorkspaceMember, EventRecord, ApprovalRequest, ChannelAgentSharing
 from tests.test_issues import two_members, _bearer  # noqa: F401
-from tests.test_visibility import no_push  # noqa: F401
 
 
 @pytest.fixture

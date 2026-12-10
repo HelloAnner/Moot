@@ -301,46 +301,6 @@ describe('WorkspaceClient request deadlines', () => {
   }
 });
 
-describe('WorkspaceClient.updateRoutine', () => {
-  const capture = () => {
-    const client = new WorkspaceClient('http://127.0.0.1:19999');
-    const seen = {};
-    client._patch = async (path, body) => {
-      seen.path = path;
-      seen.body = body;
-      return { data: { id: 'r1' } };
-    };
-    return { client, seen };
-  };
-
-  it('PATCHes the routine and sends only the fields given', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { name: 'Renamed' });
-    assert.equal(seen.path, '/v1/routines/r1');
-    assert.deepEqual(seen.body, { network: 'ws-1', name: 'Renamed' });
-  });
-
-  it('keeps the schedule modes exclusive', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { interval_minutes: 30, hour: 9, minute: 0 });
-    assert.equal(seen.body.interval_minutes, 30);
-    assert.ok(!('hour' in seen.body), 'hour must not ride along in interval mode');
-    assert.ok(!('minute' in seen.body), 'minute must not ride along in interval mode');
-  });
-
-  it('sends a days-only edit without inventing a time', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { days: [0, 4] });
-    assert.deepEqual(seen.body, { network: 'ws-1', days: [0, 4] });
-  });
-
-  it('forwards a pause', async () => {
-    const { client, seen } = capture();
-    await client.updateRoutine('ws-1', 'tok', 'r1', { status: 'paused' });
-    assert.deepEqual(seen.body, { network: 'ws-1', status: 'paused' });
-  });
-});
-
 describe('reliable message delivery', () => {
   it('preserves HTTP status for HTML 503 responses', async () => {
     const server = http.createServer((req, res) => { res.writeHead(503, { 'Content-Type': 'text/html' }); res.end('<html>Unavailable</html>'); });
@@ -366,14 +326,4 @@ describe('reliable message delivery', () => {
 });
 
 describe('WorkspaceClient routine conversation links', () => {
-  it('retains the originating conversation separately from background execution', async () => {
-    const client = new WorkspaceClient('http://127.0.0.1:19999');
-    let body;
-    client._post = async (_path, value) => { body = value; return { data: { id: 'r1' } }; };
-    await client.createRoutine('ws-1', 'team-thread', 'tok', { name: 'Feedback', message: 'Check feedback', interval_minutes: 60, source: 'claude' });
-    assert.equal(body.source_channel, 'team-thread');
-    assert.equal(body.channel, 'team-thread');
-    await client.createRoutine('ws-1', 'routines:claude', 'tok', { name: 'Feedback', message: 'Check feedback', interval_minutes: 60, source: 'claude' });
-    assert.equal(body.source_channel, undefined);
-  });
 });

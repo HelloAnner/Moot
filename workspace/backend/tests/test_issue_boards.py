@@ -1,5 +1,5 @@
 """Issue boards: a fixed Team issues board plus boards people add."""
-from tests.test_visibility import _bearer, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, people  # noqa: F401
 
 
 def url(ws, suffix=""):

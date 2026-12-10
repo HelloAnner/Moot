@@ -366,12 +366,12 @@ def test_cannot_share_unlinked_or_nonchat_result(client, workspace, db):
         )
 
 
-def test_issue_task_feature_is_removed_without_removing_workspace_tasks(client, workspace):
+def test_issues_are_available_without_the_task_board(client, workspace):
     issue = create(client, workspace)
     assert client.post(path(workspace, f"/{issue['id']}/tasks"), headers=headers(workspace),
                        json={"title": "Old issue task"}).status_code == 404
     assert client.post("/v1/tasks", headers=headers(workspace),
-                       json={"network": workspace["id"], "title": "Standalone task"}).status_code == 200
+                       json={"network": workspace["id"], "title": "Standalone task"}).status_code == 404
 
 
 def test_failed_thread_creation_leaves_issue_open(client, workspace):
@@ -641,7 +641,6 @@ def seed_issue_context(db, workspace, owner="human:ann@acme.test"):
 
 
 def test_create_human_assigned_issue_preserves_context(client, workspace, db, two_members):
-    from app.models import KanbanTask
     agent = db.get(WorkspaceMember, (workspace['id'], 'agent-alpha'))
     agent.owner_email = 'ann@acme.test'
     entry, file = seed_issue_context(db, workspace)
@@ -656,8 +655,6 @@ def test_create_human_assigned_issue_preserves_context(client, workspace, db, tw
     issue = response.json()['data']
     assert issue['created_by'] == 'human:ann@acme.test'
     assert issue['knowledge_ids'] == [entry.id]
-    task = db.scalar(select(KanbanTask).where(KanbanTask.issue_id == issue['id']))
-    assert task is None
     assert db.scalar(select(func.count()).select_from(Channel)) == before
     result = client.get(path(workspace, '/' + issue['id']), headers=_bearer('ben')).json()['data']
     assert result['attachments'][0]['filename'] == 'evidence.txt'
@@ -667,14 +664,12 @@ def test_create_human_assigned_issue_preserves_context(client, workspace, db, tw
 
 
 def test_create_human_assignment_does_not_prepare_agent_run(client, workspace, db, two_members):
-    from app.models import KanbanTask
     response = client.post(path(workspace), headers=_bearer('ann'), json={
         'title': 'Human follow-up', 'source': 'human:ann@acme.test', 'assignee': 'human:ben@acme.test',
     })
     assert response.status_code == 200, response.text
     issue = response.json()['data']
     assert issue['assignee_name'] == 'Ben'
-    assert db.scalar(select(KanbanTask).where(KanbanTask.issue_id == issue['id'])) is None
 
 
 @pytest.mark.parametrize('field', ['knowledge_ids', 'file_ids'])
@@ -848,7 +843,6 @@ def test_active_issues_exclude_paused_closed_before_pagination(client, workspace
 
 @pytest.mark.parametrize("instruction", ["", "Investigate the screenshots"])
 def test_invite_then_mention_posts_discussion_and_dispatches_without_changing_assignee(client, workspace, db, instruction):
-    from app.models import KanbanTask
     issue = create(client, workspace)
     add_agents(client, workspace, issue)
     add_agents(client, workspace, issue)  # safe retry after a comment failure
@@ -863,7 +857,6 @@ def test_invite_then_mention_posts_discussion_and_dispatches_without_changing_as
     assert len([p for p in result["participants"] if p["source"] == "openagents:agent-alpha"]) == 1
     assert any(c["content"] == content for c in result["comments"])
     assert result["threads"][0]["agents"] == ["agent-alpha"]
-    assert db.scalar(select(KanbanTask).where(KanbanTask.issue_id == issue['id'])) is None
 
 
 @pytest.mark.parametrize('shared', [False, True])
@@ -1151,14 +1144,13 @@ def _delete(client, ws, issue, auth):
 
 
 def test_creator_deletes_issue_with_its_work_thread_only(client, workspace, db, two_members):
-    from app.models import ApprovalRequest, IssueComment, IssueThread, KanbanTask, NotificationRecord
+    from app.models import ApprovalRequest, IssueComment, IssueThread, NotificationRecord
     issue = create(client, workspace, source='human:ann@acme.test')
     work = request_work(client, workspace, issue).json()['data']['channel_name']
     linked = workspace['channel']['name']
     assert client.post(path(workspace, f"/{issue['id']}/links"), headers=headers(workspace),
                        json={'channel_name': linked}).status_code == 200
     db.add_all([
-        KanbanTask(id='card', workspace_id=workspace['id'], issue_id=issue['id'], title='Card', created_by='human:ann@acme.test'),
         NotificationRecord(id='signal', workspace_id=workspace['id'], created_by='human:ann@acme.test', title='t', message='m',
                            channel_name=f"issue:{issue['id']}", recipient_email='ben@acme.test', kind='issue'),
         NotificationRecord(id='done', workspace_id=workspace['id'], created_by='openagents:agent-alpha', title='t', message='m',
@@ -1186,7 +1178,6 @@ def test_creator_deletes_issue_with_its_work_thread_only(client, workspace, db, 
     db.expire_all()
     status = {c.name: c.status for c in db.scalars(select(Channel).where(Channel.name.in_([work, linked])))}
     assert status == {work: 'deleted', linked: 'active'}
-    assert db.get(KanbanTask, 'card').issue_id is None
     assert not db.scalars(select(IssueComment).where(IssueComment.issue_id == issue['id'])).all()
     assert not db.scalars(select(IssueThread).where(IssueThread.issue_id == issue['id'])).all()
     assert db.get(NotificationRecord, 'signal').status == 'dismissed'

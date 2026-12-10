@@ -39,7 +39,7 @@ import { useT } from '@/lib/i18n';
 /** DMs and routine runs have no ACL of their own — only real channels do. */
 export function threadPrivacyApplies(channelName: string | null | undefined): boolean {
   if (!channelName) return false;
-  return !channelName.startsWith('dm:') && !channelName.startsWith('routine:') && !channelName.startsWith('task:');
+  return !channelName.startsWith('dm:');
 }
 
 export function ThreadPrivacyControl({ channelName, className, inDialog = false, joinOnly = false }: { channelName: string; className?: string; inDialog?: boolean; joinOnly?: boolean }) {

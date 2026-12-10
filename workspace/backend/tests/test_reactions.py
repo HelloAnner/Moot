@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from app.models import EventRecord, MessageReaction
-from tests.test_visibility import people, no_push, _bearer, _create_thread
+from tests.test_visibility import people, _bearer, _create_thread
 
 
 def test_reactions_are_personal_idempotent_and_do_not_dispatch(client,workspace,people,db):

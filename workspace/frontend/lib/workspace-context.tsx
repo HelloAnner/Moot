@@ -1,6 +1,6 @@
 'use client';
 
-import { isRoutineSession, isIssueWorkSession } from '@/lib/conversation-list';
+import { isIssueWorkSession } from '@/lib/conversation-list';
 
 import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMe } from '@/hooks/use-me';
@@ -27,7 +27,7 @@ import { LiveStreamContext } from '@/lib/live-stream-context';
 import { forgetWorkspaceSnapshot, readWorkspaceSnapshot, snapshotKey, writeWorkspaceSnapshot, type WorkspaceSnapshot } from './workspace-snapshot';
 import { groupSignals, withoutLocallyRead, type UnreadSignals } from './signals';
 import type { PendingUpload } from '@/hooks/use-upload-queue';
-import type { ApprovalRequest, DMConversation, KanbanTask, Workflow, WorkflowStep, KnowledgeEntry, NotificationItem, OnlineUser, RoutineDraft, RoutineItem, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
+import type { ApprovalRequest, DMConversation, KnowledgeEntry, NotificationItem, OnlineUser, TodoItem, TrashEntry, Workspace, WorkspaceAgent, WorkspaceFile, WorkspaceFileStorage, WorkspaceIdentity, WorkspaceSession } from './types';
 
 /** Background polls refetch lists that rarely change. A new-but-equal array
  *  re-renders every consumer of this (unmemoized) context, hidden views
@@ -203,7 +203,7 @@ interface WorkspaceContextValue {
   addParticipant: (sessionId: string, agentName: string) => Promise<void>;
   removeParticipant: (sessionId: string, agentName: string) => Promise<void>;
   setSessionMaster: (sessionId: string, agentName: string) => Promise<void>;
-  setSessionOrchestration: (sessionId: string, updates: { mode?: string; responseMode?: 'proactive' | 'passive'; instruction?: string | null; workflowId?: string | null }) => Promise<void>;
+  setSessionOrchestration: (sessionId: string, updates: { responseMode?: 'proactive' | 'passive'; instruction?: string | null }) => Promise<void>;
   renameWorkspace: (name: string) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   workspaceLoadError: { message: string; status: number | null } | null;
@@ -237,27 +237,6 @@ interface WorkspaceContextValue {
   refreshDMConversations: () => Promise<void>;
   todos: TodoItem[];
   refreshTodos: () => Promise<void>;
-  tasks: KanbanTask[];
-  refreshTasks: () => Promise<void>;
-  createTask: (input: { issueId?: string; title: string; description?: string; status?: KanbanTask['status']; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => Promise<KanbanTask>;
-  updateTask: (id: string, updates: { title?: string; description?: string; status?: KanbanTask['status']; position?: number; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => Promise<void>;
-  /** Run a task: kicks off the agent (its stored assignee, or the one passed) and moves it to In Progress. */
-  runTask: (id: string, agent?: string) => Promise<KanbanTask>;
-  /** Stop a running task: halts the agent and returns the card to Backlog. */
-  stopTask: (id: string) => Promise<void>;
-  deleteTask: (id: string) => Promise<void>;
-  workflows: Workflow[];
-  refreshWorkflows: () => Promise<void>;
-  createWorkflow: (input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }) => Promise<Workflow>;
-  updateWorkflow: (id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }) => Promise<void>;
-  deleteWorkflow: (id: string) => Promise<void>;
-  routines: RoutineItem[];
-  refreshRoutines: () => Promise<void>;
-  createRoutine: (params: RoutineDraft) => Promise<void>;
-  updateRoutine: (
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ) => Promise<void>;
   knowledge: KnowledgeEntry[];
   refreshKnowledge: () => Promise<void>;
   createKnowledge: (params: { title: string; content: string; folderPath?: string; description?: string; visibility?: ArtifactVisibility }) => Promise<KnowledgeEntry>;
@@ -527,9 +506,6 @@ export function WorkspaceProvider({
     setDMConversations(conversations);
   }, [adoptRemoteReads]);
   const [todos, setTodos] = useState<TodoItem[]>([]);
-  const [tasks, setTasks] = useState<KanbanTask[]>([]);
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [routines, setRoutines] = useState<RoutineItem[]>([]);
   const [knowledge, setKnowledge] = useState<KnowledgeEntry[]>([]);
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -902,7 +878,6 @@ export function WorkspaceProvider({
               icon: remote.icon,
               participants: remote.participants,
               master: remote.master,
-              orchestrationMode: remote.orchestrationMode,
               responseMode: remote.responseMode,
               membersCanAddAgents: remote.membersCanAddAgents,
               participantsCanInvite: remote.participantsCanInvite,
@@ -912,7 +887,6 @@ export function WorkspaceProvider({
               readAt: remote.readAt,
               completionAt: remote.completionAt,
               visibility: remote.visibility,
-              workflowId: remote.workflowId,
               createdAt: remote.createdAt || s.createdAt,
               status: remote.status,
               starred: remote.starred,
@@ -1092,7 +1066,6 @@ export function WorkspaceProvider({
         }
         workspaceApi.listConversations(undefined, lastReadRef.current).then(receiveDMConversations).catch(() => {});
         workspaceApi.listTodos().then((r) => setTodos(prev => keepIfSame(prev, r.todos))).catch(() => {});
-        workspaceApi.listTasks().then((r) => setTasks(prev => keepIfSame(prev, r.tasks))).catch(() => {});
         workspaceApi.listNotifications().then((r) => {
           setNotifications(r.notifications);
           setNotificationsLoaded(true);
@@ -1133,100 +1106,6 @@ export function WorkspaceProvider({
     }
   }, []);
 
-  const refreshTasks = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listTasks();
-      setTasks(result.tasks);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createTask = useCallback(async (input: { issueId?: string; title: string; description?: string; status?: KanbanTask['status']; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => {
-    const task = await workspaceApi.createTask(input);
-    setTasks((prev) => [...prev, task]);
-    return task;
-  }, []);
-
-  const updateTask = useCallback(async (id: string, updates: { title?: string; description?: string; status?: KanbanTask['status']; position?: number; assignee?: string | null; workflowId?: string | null; knowledgeIds?: string[]; fileIds?: string[] }) => {
-    // Optimistic — the board reflects the change immediately.
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } as KanbanTask : t)));
-    try {
-      const task = await workspaceApi.updateTask(id, updates);
-      setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
-    } catch {
-      refreshTasks();
-    }
-  }, [refreshTasks]);
-
-  const runTask = useCallback(async (id: string, agent?: string) => {
-    const task = await workspaceApi.assignTask(id, agent);
-    setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
-    return task;
-  }, []);
-
-  const stopTask = useCallback(async (id: string) => {
-    const task = tasks.find((t) => t.id === id);
-    // Signal the agent to abort its current run in the task thread.
-    if (task?.assignee && task.channelName) {
-      try {
-        await workspaceApi.sendAgentControl(task.assignee, 'stop', { channel: task.channelName });
-      } catch {
-        // Best-effort — still return the card to Backlog below.
-      }
-    }
-    // Paused tasks live back in Backlog; the thread is kept for a later re-run.
-    await updateTask(id, { status: 'backlog' });
-  }, [tasks, updateTask]);
-
-  const deleteTask = useCallback(async (id: string) => {
-    setTasks((prev) => prev.filter((t) => t.id !== id));
-    try {
-      await workspaceApi.deleteTask(id);
-    } catch {
-      refreshTasks();
-    }
-  }, [refreshTasks]);
-
-  const refreshWorkflows = useCallback(async () => {
-    try {
-      const result = await workspaceApi.listWorkflows();
-      setWorkflows(result.workflows);
-    } catch {
-      // Non-critical
-    }
-  }, []);
-
-  const createWorkflow = useCallback(async (input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }) => {
-    const wf = await workspaceApi.createWorkflow(input);
-    setWorkflows((prev) => [wf, ...prev]);
-    return wf;
-  }, []);
-
-  const updateWorkflow = useCallback(async (id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }) => {
-    const wf = await workspaceApi.updateWorkflow(id, updates);
-    setWorkflows((prev) => prev.map((w) => (w.id === id ? wf : w)));
-  }, []);
-
-  const deleteWorkflow = useCallback(async (id: string) => {
-    setWorkflows((prev) => prev.filter((w) => w.id !== id));
-    try {
-      await workspaceApi.deleteWorkflow(id);
-    } catch {
-      refreshWorkflows();
-    }
-  }, [refreshWorkflows]);
-
-  const refreshRoutines = useCallback(async () => {
-    const result = await workspaceApi.listRoutines();
-    setRoutines(prev => keepIfSame(prev, result.routines));
-  }, []);
-
-  const createRoutine = useCallback(async (params: RoutineDraft) => {
-    await workspaceApi.createRoutine(params);
-    await refreshRoutines();
-  }, [refreshRoutines]);
-
   const refreshApprovals = useCallback(async () => {
     try {
       const r = await workspaceApi.listApprovals({ status: 'pending' });
@@ -1236,14 +1115,6 @@ export function WorkspaceProvider({
       // Non-critical
     }
   }, []);
-
-  const updateRoutine = useCallback(async (
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ) => {
-    await workspaceApi.updateRoutine(routineId, params);
-    await refreshRoutines();
-  }, [refreshRoutines]);
 
   const refreshNotifications = useCallback(async () => {
     try {
@@ -1497,9 +1368,6 @@ export function WorkspaceProvider({
       setFileStorage(null);
       setTrashEntries([]);
       setTodos([]);
-      setTasks([]);
-      setWorkflows([]);
-      setRoutines([]);
       setKnowledge([]);
       setNotifications([]);
       setNotificationsLoaded(false);
@@ -1568,7 +1436,7 @@ export function WorkspaceProvider({
           const toMs = (s: WorkspaceSession) =>
             s.lastEventAt || (s.createdAt ? new Date(s.createdAt).getTime() : 0);
           const newest = [...channelSessions]
-            .filter((s) => s.status === 'active' && !isIssueWorkSession(s) && !isRoutineSession(s))
+            .filter((s) => s.status === 'active' && !isIssueWorkSession(s))
             .sort((a, b) => toMs(b) - toMs(a))[0];
           if (newest) {
             setCurrentSessionId(newest.sessionId);
@@ -1596,7 +1464,6 @@ export function WorkspaceProvider({
         loadOptional(workspaceApi.listFiles(), (r) => commitFiles(r.files, filesEpoch, r.storage));
         loadOptional(workspaceApi.listTrash(), (r) => setTrashEntries(r.entries));
         loadOptional(workspaceApi.listTodos(), (r) => setTodos(r.todos));
-        loadOptional(workspaceApi.listTasks(), (r) => setTasks(r.tasks));
         loadOptional(workspaceApi.listNotifications(), (r) => {
           setNotifications(r.notifications);
           setNotificationsLoaded(true);
@@ -1732,15 +1599,13 @@ export function WorkspaceProvider({
   const hasUnreadInThreads = useMemo(
     () => unreadDmSessionIds.size > 0 || sessions.some((s) =>
       s.status === 'active' &&
-      !isRoutineSession(s) &&
-      !s.sessionId.startsWith('task:') &&
       !isIssueWorkSession(s) &&
       unreadSessionIds.has(s.sessionId)),
     [sessions, unreadSessionIds, unreadDmSessionIds],
   );
 
   const unreadThreadsTotal = useMemo(() =>
-    sessions.filter(s => s.status === 'active' && !isRoutineSession(s) && !isIssueWorkSession(s) && !s.sessionId.startsWith('task:') && !s.sessionId.startsWith('dm:'))
+    sessions.filter(s => s.status === 'active' && !isIssueWorkSession(s) && !s.sessionId.startsWith('dm:'))
       .reduce((sum, s) => sum + (unreadThreadCounts[s.sessionId] || (unreadSessionIds.has(s.sessionId) ? 1 : 0)), 0)
       + Array.from(unreadDmSessionIds).reduce((sum, id) => sum + (unreadDmCounts[id] || 1), 0),
     [sessions, unreadThreadCounts, unreadSessionIds, unreadDmCounts, unreadDmSessionIds]);
@@ -1858,9 +1723,6 @@ export function WorkspaceProvider({
     discover: () => refreshDiscovery({ panels: false }),
     conversations: refreshDMConversations,
     todos: refreshTodos,
-    tasks: refreshTasks,
-    workflows: refreshWorkflows,
-    routines: refreshRoutines,
     knowledge: refreshKnowledge,
     notifications: refreshNotifications,
     approvals: refreshApprovals,
@@ -1996,7 +1858,7 @@ export function WorkspaceProvider({
 
   const setSessionOrchestration = useCallback(async (
     sessionId: string,
-    updates: { mode?: string; responseMode?: 'proactive' | 'passive'; instruction?: string | null; workflowId?: string | null },
+    updates: { responseMode?: 'proactive' | 'passive'; instruction?: string | null },
   ) => {
     // Optimistic: apply the mode/instruction locally, roll back on failure.
     // Snapshot the pre-update session inside the state updater so we read
@@ -2009,20 +1871,16 @@ export function WorkspaceProvider({
         rollback.prev = s;
         return {
           ...s,
-          orchestrationMode: updates.mode ?? s.orchestrationMode,
           responseMode: updates.responseMode ?? s.responseMode,
           orchestrationInstruction:
             updates.instruction !== undefined ? updates.instruction : s.orchestrationInstruction,
-          workflowId: updates.workflowId !== undefined ? updates.workflowId : s.workflowId,
         };
       })
     );
     try {
       await workspaceApi.updateChannel(sessionId, {
-        ...(updates.mode !== undefined && { orchestrationMode: updates.mode }),
         ...(updates.responseMode !== undefined && { responseMode: updates.responseMode }),
         ...(updates.instruction !== undefined && { orchestrationInstruction: updates.instruction }),
-        ...(updates.workflowId !== undefined && { workflowId: updates.workflowId }),
       });
     } catch (error) {
       if (rollback.prev) {
@@ -2224,22 +2082,6 @@ export function WorkspaceProvider({
         refreshDMConversations,
         todos,
         refreshTodos,
-        tasks,
-        refreshTasks,
-        createTask,
-        updateTask,
-        runTask,
-        stopTask,
-        deleteTask,
-        workflows,
-        refreshWorkflows,
-        createWorkflow,
-        updateWorkflow,
-        deleteWorkflow,
-        routines,
-        refreshRoutines,
-        createRoutine,
-        updateRoutine,
         knowledge,
         refreshKnowledge,
         createKnowledge,

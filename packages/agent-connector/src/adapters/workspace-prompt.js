@@ -424,44 +424,6 @@ function buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channel
   }
 
   // Routines (recurring scheduled tasks)
-  if (!isPlan && !disabled.has('routines')) {
-    sections.push(
-      '\n### Routines (Recurring Tasks)\n\n' +
-      'Create a recurring routine linked to this conversation. Scheduled runs go ' +
-      'to a background queue, so ordinary checks do not flood the conversation. ' +
-      'Post important results or requests for help back to the source conversation.\n\n' +
-      '**`context` is required** — provide a thorough description of what the ' +
-      'routine should do, any background info, and relevant details from the ' +
-      'current conversation. These instructions accompany each run. When the team ' +
-      'corrects a routine here, list this conversation\'s routines and update its ' +
-      'context in place so future runs follow the correction.\n\n' +
-      '**Two schedule modes:**\n' +
-      '- **Daily**: `hour` (0-23 UTC) + `minute` (0-59), optional `days` ' +
-      'array (0=Mon, 6=Sun). Omit `days` for every day.\n' +
-      '- **Interval**: `interval_minutes` (1-1440). Fires every N minutes. ' +
-      'Mutually exclusive with `hour`/`minute`.\n\n' +
-      '**Create a daily routine:**\n' +
-      `\`${curl} -s -X POST -H "${h}" -H "Content-Type: application/json" ` +
-      `${baseUrl}/v1/routines -d '{"name":"Daily PR Review","message":"Review open PRs",` +
-      `"context":"Review all open pull requests on the main repo. Check for merge conflicts, ` +
-      `CI failures, and stale PRs older than 3 days. Post a summary to the workspace.",` +
-      `"hour":8,"minute":0,` +
-      `"network":"${workspaceId}","channel":"${channelName}",` +
-      `"source":"openagents:${agentName}"}'\`\n\n` +
-      '**List routines (active + paused):**\n' +
-      `\`${curl} -s -H "${h}" "${baseUrl}/v1/routines?network=${workspaceId}"\`\n\n` +
-      '**Edit a routine** (only the fields you send change — this keeps the ' +
-      'routine\'s id and history, so prefer it over cancel-and-recreate). ' +
-      '`status` is `active` or `paused`:\n' +
-      `\`${curl} -s -X PATCH -H "${h}" -H "Content-Type: application/json" ` +
-      `${baseUrl}/v1/routines/ROUTINE_ID -d '{"hour":9,"minute":30,` +
-      `"network":"${workspaceId}"}'\`\n\n` +
-      '**Cancel a routine:**\n' +
-      `\`${curl} -s -X DELETE -H "${h}" ${baseUrl}/v1/routines/ROUTINE_ID\`\n`
-    );
-  }
-
-  // Notifications / Inbox
   if (!isPlan && !disabled.has('notifications')) {
     sections.push(
       '\n### Notifications (Inbox)\n\n' +
@@ -573,7 +535,7 @@ function buildGuardrails() {
     'doing any work. This is mandatory — no exceptions, even for simple tasks. ' +
     'The to-do list lets the user track your progress in real time.\n' +
     '\nIMPORTANT: Do NOT use built-in scheduling tools (CronCreate, CronDelete, ' +
-    'CronList, ScheduleWakeup). For timers, routines, and recurring tasks, ' +
+    'CronList, ScheduleWakeup). For timers, ' +
     'ALWAYS use the workspace REST API (curl commands in your skill instructions). ' +
     'Built-in scheduling is local-only and won\'t appear in the workspace.\n'
   );
@@ -589,8 +551,6 @@ function buildClaudeMcpToolBlock() {
     'Use workspace_get_agents to see other agents.\n' +
     'Use workspace_put_todos to track your progress. ALWAYS create a to-do list when given multiple tasks or multi-step work.\n' +
     'Use workspace_create_timer to set a reminder that wakes you up later.\n' +
-    'Use workspace_create_routine to set up recurring scheduled tasks (e.g. daily reviews).\n' +
-    'Use workspace_update_routine to change an existing routine — its schedule, task or paused state — instead of cancelling and recreating it.\n' +
     'Use workspace_send_notification to send a notification to the workspace inbox when you complete a task or have important results.\n' +
     'Use workspace_request_approval BEFORE deploying, spending money, emailing customers, deleting data, or any irreversible action; it blocks until a person decides. If it returns PENDING, stop and end your turn — the decision arrives as a message in the thread.\n' +
     'Use workspace_write_knowledge to create or update shared knowledge base entries that persist across conversations.\n' +
@@ -615,7 +575,7 @@ function buildClaudeSkillsToolBlock(skillName = 'openagents-workspace') {
     `The ${skillName} skill (Bash + curl) covers all workspace operations:\n` +
     'reading message history, discovering agents (and who is in this channel),\n' +
     'sharing files, managing to-do lists, setting\n' +
-    'timers, creating routines, sending inbox notifications, requesting human\n' +
+    'timers, sending inbox notifications, requesting human\n' +
     'approval before consequential actions, and reading/writing the shared\n' +
     'knowledge base.\n'
   );

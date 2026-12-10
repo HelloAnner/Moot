@@ -7,15 +7,11 @@ import type {
   ApiResponse,
   DMConversation,
   EventPollResponse,
-  KanbanTask,
   WorkspaceIssue,
   IssueBoard,
   IssueDetail,
   IssueComment,
   IssueStatus,
-  TaskRunInfo,
-  Workflow,
-  WorkflowStep,
   KnowledgeEntry,
   ArtifactVisibility,
   MessagePollResponse,
@@ -25,9 +21,6 @@ import type {
   NotificationItem,
   ONMEvent,
   PairingCode,
-  RoutineDraft,
-  RoutineItem,
-  RoutineRun,
   TimerItem,
   TodoItem,
   TeamInvite,
@@ -195,28 +188,6 @@ export class ApiError extends Error {
     try { msg = (JSON.parse(body) as { message?: string })?.message || ''; } catch { /* not JSON */ }
     this.serverMessage = msg;
   }
-}
-
-function toRoutineItem(raw: Record<string, unknown>): RoutineItem {
-  return {
-    id: raw.id as string,
-    name: raw.name as string,
-    message: raw.message as string,
-    context: (raw.context || null) as string | null,
-    sourceChannelName: (raw.source_channel_name || null) as string | null,
-    latestRun: (raw.latest_run || null) as RoutineRun | null,
-    scheduleHour: (raw.schedule_hour || 0) as number,
-    scheduleMinute: (raw.schedule_minute || 0) as number,
-    scheduleDays: (raw.schedule_days || null) as number[] | null,
-    scheduleIntervalMinutes: (raw.schedule_interval_minutes || null) as number | null,
-    timezone: (raw.timezone || 'UTC') as string,
-    nextFiresAt: (raw.next_fires_at || '') as string,
-    lastFiredAt: (raw.last_fired_at || null) as string | null,
-    status: (raw.status || 'active') as RoutineItem['status'],
-    createdBy: (raw.created_by || '') as string,
-    channelName: (raw.channel_name || '') as string,
-    createdAt: (raw.created_at || null) as string | null,
-  };
 }
 
 class WorkspaceApi {
@@ -620,16 +591,14 @@ class WorkspaceApi {
     };
   }
 
-  async updateChannel(channelName: string, updates: { title?: string; status?: string; starred?: boolean; pinned?: boolean; isChannel?: boolean; masterAgent?: string; responseMode?: 'proactive' | 'passive'; orchestrationMode?: string; orchestrationInstruction?: string | null; workflowId?: string | null }): Promise<unknown> {
+  async updateChannel(channelName: string, updates: { title?: string; status?: string; starred?: boolean; pinned?: boolean; isChannel?: boolean; masterAgent?: string; responseMode?: 'proactive' | 'passive'; orchestrationInstruction?: string | null }): Promise<unknown> {
     // Map camelCase fields → snake_case for the backend.
-    const { masterAgent, responseMode, orchestrationMode, orchestrationInstruction, workflowId, isChannel, ...rest } = updates;
+    const { masterAgent, responseMode, orchestrationInstruction, isChannel, ...rest } = updates;
     const body: Record<string, unknown> = { ...rest };
     if (isChannel !== undefined) body.is_channel = isChannel;
     if (masterAgent !== undefined) body.master_agent = masterAgent;
-    if (orchestrationMode !== undefined) body.orchestration_mode = orchestrationMode;
     if (responseMode !== undefined) body.response_mode = responseMode;
     if (orchestrationInstruction !== undefined) body.orchestration_instruction = orchestrationInstruction;
-    if (workflowId !== undefined) body.workflow_id = workflowId ?? '';
     return this.request(`/v1/workspaces/${this.workspaceId}/channels/${channelName}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -705,9 +674,7 @@ class WorkspaceApi {
       starred: false,
       participants: opts.participants || [],
       master: opts.master || null,
-      orchestrationMode: 'dynamic',
       orchestrationInstruction: null,
-      workflowId: null,
       createdAt: new Date(event.timestamp).toISOString(),
       lastEventAt: null,
       visibility: (event.metadata?.visibility as ChannelVisibility) || opts.visibility || 'workspace',
@@ -1548,123 +1515,6 @@ class WorkspaceApi {
   }
 
   // ---------------------------------------------------------------------------
-  // Kanban tasks (workspace-wide board)
-  // ---------------------------------------------------------------------------
-
-  private mapRunInfo(r: Record<string, unknown>): TaskRunInfo {
-    return {
-      status: (r.status || 'running') as TaskRunInfo['status'],
-      stepIndex: (r.step_index as number) ?? -1,
-      stepCount: (r.step_count as number) ?? 0,
-      stepName: (r.step_name as string) || null,
-      stepAssignee: (r.step_assignee as string) || null,
-      stepAssigneeKind: (r.step_assignee_kind as TaskRunInfo['stepAssigneeKind']) || null,
-      iterations: (r.iterations as number) ?? 0,
-      maxIterations: (r.max_iterations as number) ?? 5,
-    };
-  }
-
-  private mapTask(t: Record<string, unknown>): KanbanTask {
-    return {
-      issueId: (t.issue_id || null) as string | null,
-      id: t.id as string,
-      title: (t.title || '') as string,
-      description: (t.description || '') as string,
-      status: (t.status || 'backlog') as KanbanTask['status'],
-      assignee: (t.assignee || null) as string | null,
-      workflowId: (t.workflow_id || null) as string | null,
-      knowledgeIds: (t.knowledge_ids || []) as string[],
-      fileIds: (t.file_ids || []) as string[],
-      createdBy: (t.created_by || '') as string,
-      channelName: (t.channel_name || null) as string | null,
-      position: (t.position || 0) as number,
-      run: t.run ? this.mapRunInfo(t.run as Record<string, unknown>) : null,
-      lastMessage: (t.last_message || null) as string | null,
-      createdAt: (t.created_at || null) as string | null,
-      updatedAt: (t.updated_at || null) as string | null,
-    };
-  }
-
-  async listTasks(): Promise<{ tasks: KanbanTask[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ tasks: Record<string, unknown>[] }>(`/v1/tasks?${params}`);
-    return { tasks: (raw.tasks || []).map((t) => this.mapTask(t)) };
-  }
-
-  async createTask(input: {
-    issueId?: string;
-    title: string;
-    description?: string;
-    status?: KanbanTask['status'];
-    assignee?: string | null;
-    workflowId?: string | null;
-    knowledgeIds?: string[];
-    fileIds?: string[];
-  }): Promise<KanbanTask> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        ...(input.issueId ? { issue_id: input.issueId } : {}),
-        title: input.title,
-        description: input.description ?? '',
-        status: input.status ?? 'backlog',
-        ...(input.assignee ? { assignee: input.assignee } : {}),
-        ...(input.workflowId ? { workflow_id: input.workflowId } : {}),
-        ...(input.knowledgeIds?.length ? { knowledge_ids: input.knowledgeIds } : {}),
-        ...(input.fileIds?.length ? { file_ids: input.fileIds } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  async updateTask(id: string, updates: {
-    title?: string;
-    description?: string;
-    status?: KanbanTask['status'];
-    position?: number;
-    assignee?: string | null;
-    workflowId?: string | null;
-    knowledgeIds?: string[];
-    fileIds?: string[];
-  }): Promise<KanbanTask> {
-    const { workflowId, knowledgeIds, fileIds, ...rest } = updates;
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks/${id}`, {
-      method: 'PATCH',
-      // Send assignee/workflow_id as "" (not null) to clear them — the backend
-      // treats empty string as "clear" and JSON.stringify drops `undefined`.
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...rest,
-        ...(rest.assignee === null ? { assignee: '' } : {}),
-        ...(workflowId !== undefined ? { workflow_id: workflowId ?? '' } : {}),
-        ...(knowledgeIds !== undefined ? { knowledge_ids: knowledgeIds } : {}),
-        ...(fileIds !== undefined ? { file_ids: fileIds } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  /** Run a task. Omit `agent` to run the task's stored assignee. */
-  async assignTask(id: string, agent?: string): Promise<KanbanTask> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/tasks/${id}/assign`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        ...(agent ? { agent } : {}),
-      }),
-    });
-    return this.mapTask(raw);
-  }
-
-  async deleteTask(id: string): Promise<void> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    await this.request(`/v1/tasks/${id}?${params}`, { method: 'DELETE' });
-  }
-
-  // ---------------------------------------------------------------------------
   // Approvals — human-in-the-loop gates
   // ---------------------------------------------------------------------------
 
@@ -1758,63 +1608,6 @@ class WorkspaceApi {
     return this.mapApprovalPolicy(raw);
   }
 
-  // ---------------------------------------------------------------------------
-  // Workflows (collaboration templates)
-  // ---------------------------------------------------------------------------
-
-  private mapWorkflow(w: Record<string, unknown>): Workflow {
-    return {
-      id: w.id as string,
-      name: (w.name || '') as string,
-      description: (w.description || '') as string,
-      steps: ((w.steps as WorkflowStep[]) || []),
-      maxIterations: (w.max_iterations as number) ?? 5,
-      createdBy: (w.created_by || '') as string,
-      createdAt: (w.created_at || null) as string | null,
-      updatedAt: (w.updated_at || null) as string | null,
-    };
-  }
-
-  async listWorkflows(): Promise<{ workflows: Workflow[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ workflows: Record<string, unknown>[] }>(`/v1/workflows?${params}`);
-    return { workflows: (raw.workflows || []).map((w) => this.mapWorkflow(w)) };
-  }
-
-  async createWorkflow(input: { name: string; description?: string; steps: WorkflowStep[]; maxIterations?: number }): Promise<Workflow> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/workflows`, {
-      method: 'POST',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        source: 'human:user',
-        name: input.name,
-        description: input.description ?? '',
-        steps: input.steps,
-        max_iterations: input.maxIterations ?? 5,
-      }),
-    });
-    return this.mapWorkflow(raw);
-  }
-
-  async updateWorkflow(id: string, updates: { name?: string; description?: string; steps?: WorkflowStep[]; maxIterations?: number }): Promise<Workflow> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/workflows/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        network: this.workspaceId,
-        ...(updates.name !== undefined ? { name: updates.name } : {}),
-        ...(updates.description !== undefined ? { description: updates.description } : {}),
-        ...(updates.steps !== undefined ? { steps: updates.steps } : {}),
-        ...(updates.maxIterations !== undefined ? { max_iterations: updates.maxIterations } : {}),
-      }),
-    });
-    return this.mapWorkflow(raw);
-  }
-
-  async deleteWorkflow(id: string): Promise<void> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    await this.request(`/v1/workflows/${id}?${params}`, { method: 'DELETE' });
-  }
-
   async listTimers(channel?: string): Promise<{ timers: TimerItem[] }> {
     const params = new URLSearchParams({ network: this.workspaceId });
     if (channel) params.set('channel', channel);
@@ -1847,54 +1640,6 @@ class WorkspaceApi {
         message_type: 'queue_cancel',
       },
     });
-  }
-
-  async listRoutines(): Promise<{ routines: RoutineItem[] }> {
-    const params = new URLSearchParams({ network: this.workspaceId });
-    const raw = await this.request<{ routines: Record<string, unknown>[] }>(`/v1/routines?${params}`);
-    return { routines: (raw.routines || []).map(toRoutineItem) };
-  }
-
-  async createRoutine(params: RoutineDraft): Promise<RoutineItem> {
-    const raw = await this.request<Record<string, unknown>>('/v1/routines', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...params,
-        network: this.workspaceId,
-      }),
-    });
-    return toRoutineItem(raw);
-  }
-
-  /**
-   * Edit a routine in place. Omitted fields keep their current value; the
-   * schedule follows the same either/or rule as creation (`interval_minutes`
-   * or `hour`/`minute`/`days`).
-   */
-  async updateRoutine(
-    routineId: string,
-    params: Partial<RoutineDraft> & { status?: 'active' | 'paused' },
-  ): Promise<RoutineItem> {
-    const raw = await this.request<Record<string, unknown>>(`/v1/routines/${routineId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        ...params,
-        network: this.workspaceId,
-      }),
-    });
-    return toRoutineItem(raw);
-  }
-
-  async routineRuns(id: string): Promise<{ runs: RoutineRun[] }> {
-    return this.request(`/v1/routines/${encodeURIComponent(id)}/runs?${new URLSearchParams({network: this.workspaceId})}`);
-  }
-
-  async runRoutine(id: string): Promise<void> {
-    await this.request(`/v1/routines/${encodeURIComponent(id)}/run?${new URLSearchParams({network: this.workspaceId})}`, {method: 'POST'});
-  }
-
-  async cancelRoutine(routineId: string): Promise<void> {
-    await this.request<unknown>(`/v1/routines/${routineId}`, { method: 'DELETE' });
   }
 
   // ---------------------------------------------------------------------------

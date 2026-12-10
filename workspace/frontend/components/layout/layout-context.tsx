@@ -179,8 +179,6 @@ interface LayoutState {
   isDetailExpanded: boolean;
   toggleDetailExpanded: () => void;
   /** Whether the current view has a list panel at all */
-  selectedRoutineId: string | null;
-  setSelectedRoutineId: (id: string | null) => void;
   hasListPanel: boolean;
   /** Whether the icon rail is widened to show its labels */
   isRailExpanded: boolean;
@@ -286,7 +284,6 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
 
   // In the app-shell-4 layout the list lives *inside* the sidebar, so
   // "expand the detail pane" and "collapse the sidebar" are the same gesture.
-  const [selectedRoutineId, setSelectedRoutineId] = useState<string | null>(null);
   const hasListPanel = VIEWS_WITH_LIST.has(viewMode);
   // Default to open the first time a view is used; after that the user's own
   // choice for that view wins.
@@ -406,7 +403,6 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       isDetailExpanded,
       toggleDetailExpanded,
       hasListPanel,
-      selectedRoutineId, setSelectedRoutineId,
       isRailExpanded,
       toggleRail,
       setRailExpanded,

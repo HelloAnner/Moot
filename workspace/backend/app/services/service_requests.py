@@ -77,9 +77,6 @@ async def gate_requests(event, context):
         card_context = PipelineContext(network_id=str(workspace.id), agent_address=card.source,
             db=db, workspace=workspace, token=workspace.password_hash)
         await pipeline.process(card, card_context)
-        task = approvals._linked_task(db, str(workspace.id), channel)
-        if task is not None:
-            task.status = "need_input"
         notify(db, str(workspace.id), source="system:approval", title=request.action,
             message=f"Approval from {reviewer} is required before {member.display_name or member.agent_name} starts this request.",
             priority="high", channel_name=channel,
@@ -128,7 +125,4 @@ def release_request(db, workspace, approval, actor_label):
         workspace=workspace, token=workspace.password_hash,
         approved_service_agent=approval.requested_by if accepted else None)
     asyncio.run(pipeline.process(event, context))
-    task = approvals._linked_task(db, str(workspace.id), approval.channel_name)
-    if accepted and task is not None and task.status == "need_input":
-        task.status = "in_progress"
     db.flush()

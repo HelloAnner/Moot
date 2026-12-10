@@ -14,7 +14,7 @@ import pytest
 
 from app.access import resolve_machine_token, verify_workspace_access
 from app.models import Node, Workspace, WorkspaceMember
-from tests.test_visibility import people, no_push
+from tests.test_visibility import people
 
 @pytest.fixture(autouse=True)
 def pairing_identity(people):

@@ -10,7 +10,7 @@ import json
 import pytest
 
 from tests.test_people_messaging import (  # noqa: F401  (fixtures)
-    ADAM, MIA, VIC, _as, _dm, _say, _thread, _tok, people, quiet_side_effects,
+    ADAM, MIA, VIC, _as, _dm, _say, _thread, _tok, people,
 )
 
 

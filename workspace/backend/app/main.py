@@ -20,11 +20,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from app.config import config
-from app.services.routine_backoff import ROUTINE_STUCK_MS
 # Registers the commit hooks that invalidate cached permission results; it must
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
-from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, approvals, auth, briefs, events, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, read_state, routines, search, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, approvals, auth, briefs, events, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, read_state, search, sharing, thread_access, timers, todos, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -46,7 +45,7 @@ class _StreamShutdownFilter(logging.Filter):
 logging.getLogger("uvicorn.error").addFilter(_StreamShutdownFilter())
 
 
-# Background timer-loop cadence. Time-sensitive firing (timers/routines)
+# Background timer-loop cadence. Time-sensitive firing (timers)
 # runs every cycle; the heavy maintenance scans run far less often so they
 # never hold a pooled DB connection — or block the event loop — every 10s.
 TIMER_LOOP_INTERVAL_SECONDS = 10
@@ -108,7 +107,6 @@ def _run_maintenance():
                 Channel.starred == False,  # noqa: E712
                 Channel.last_event_at != None,  # noqa: E711
                 Channel.last_event_at < stale_thread_cutoff,
-                ~Channel.name.startswith("routines:"),
             )
             .values(status="archived")
             .returning(Channel.id)
@@ -133,19 +131,17 @@ def _fire_due_blocking():
 
 
 async def _fire_due_in_thread():
-    """Fire due timers and routines.
+    """Fire due timers.
 
     Runs every loop cycle. Opens one short-lived session that is committed
     and closed within the cycle, so it never holds a pooled connection across
     the sleep interval. The coroutine runs on a private worker-thread loop,
     including when no timer is due: even checking out a connection can block.
     """
-    from sqlalchemy import select, update
+    from sqlalchemy import select
     from app.database import SessionLocal
-    from app.models import EventRecord, RoutineRecord, TimerRecord, Workspace
+    from app.models import TimerRecord, Workspace
     from app.pipeline_factory import pipeline
-    from app.routers.routines import _compute_next_fires_at
-    from app.services.routine_backoff import backoff_wait_ms, consecutive_failed_runs
     from openagents.core.onm_events import Event
     from openagents.core.onm_mods import PipelineContext
 
@@ -190,198 +186,6 @@ async def _fire_due_in_thread():
                 await pipeline.process(event, ctx)
             except Exception:
                 logger.exception("Timer fire failed for %s", timer.id)
-
-        # ── Fire due routines ──
-        due_routines = db.execute(
-            select(RoutineRecord).where(
-                RoutineRecord.status == "active",
-                RoutineRecord.next_fires_at <= now,
-            ).limit(50)
-        ).scalars().all()
-
-        # Materialize fields now — the per-routine commit below would otherwise
-        # expire these ORM rows and force a re-query on every iteration.
-        pending_routines = [
-            {
-                "id": r.id,
-                "channel_name": r.channel_name,
-                "name": r.name,
-                "message": r.message,
-                "context": r.context,
-                "source_channel": r.source_channel_name,
-                "created_by": r.created_by,
-                "workspace_id": r.workspace_id,
-                "next_fire": _compute_next_fires_at(
-                    r.schedule_hour,
-                    r.schedule_minute,
-                    r.schedule_days,
-                    r.schedule_interval_minutes,
-                ),
-            }
-            for r in due_routines
-        ]
-
-        now_ms = int(now.timestamp() * 1000)
-        for rt in pending_routines:
-            routine_id = rt["id"]
-            channel_name = rt["channel_name"]
-            r_name = rt["name"]
-            r_message = rt["message"]
-            r_context = rt["context"]
-            created_by = rt["created_by"]
-            workspace_id = rt["workspace_id"]
-            next_fire = rt["next_fire"]
-
-            # ── Atomically claim this tick so only one replica fires it ──
-            #
-            # The backend runs multiple replicas, each with its own scheduler
-            # loop. Without a claim, every replica sees the same due routine
-            # (next_fires_at <= now) and fires it, double-posting the routine
-            # context into the channel. This conditional UPDATE advances
-            # next_fires_at only while the row is still due, so under Postgres
-            # READ COMMITTED exactly one replica's UPDATE matches a row — the
-            # losers block on the row lock, then re-check the predicate after
-            # the winner commits, see a future time, and match nothing. We fire
-            # only if we claimed a row; committing straight away releases the
-            # lock so a losing replica isn't stalled for the whole cycle.
-            #
-            # synchronize_session=False: the default re-evaluates this WHERE in
-            # Python against the rows loaded above, which is wasted work (the
-            # commit below expires them anyway) and makes the claim depend on
-            # how the driver hands datetimes back — on a database that returns
-            # them naive, `next_fires_at <= now` raised TypeError and no
-            # routine ever fired.
-            claimed = db.execute(
-                update(RoutineRecord)
-                .where(
-                    RoutineRecord.id == routine_id,
-                    RoutineRecord.status == "active",
-                    RoutineRecord.next_fires_at <= now,
-                )
-                .values(next_fires_at=next_fire)
-                .execution_options(synchronize_session=False)
-            )
-            db.commit()
-            if claimed.rowcount == 0:
-                continue  # another replica already claimed this tick
-
-            workspace = db.execute(
-                select(Workspace).where(Workspace.id == workspace_id)
-            ).scalar_one_or_none()
-            if not workspace:
-                continue
-            agent_name = created_by.replace("openagents:", "")
-
-            # Skip if the previous run of this routine is still in progress.
-            #
-            # A routine fires into the agent's dedicated routine channel and the
-            # agent works the task as a single turn, ending with a final `chat`
-            # answer. Firing again before that answer lands makes the adapter
-            # queue the new fire behind the running one, and on a short interval
-            # a long-running task snowballs into a backlog of duplicate runs.
-            #
-            # So: find the most recent fire in this channel and, if the agent
-            # hasn't posted a `chat` reply since, skip this tick — the claim
-            # above already advanced the schedule, so the next due tick
-            # re-checks. A run that produces no answer within ROUTINE_STUCK_MS
-            # (crashed adapter, etc.) is allowed to re-fire so it can recover.
-            last_fire = db.execute(
-                select(EventRecord)
-                .where(
-                    EventRecord.network_id == workspace.id,
-                    EventRecord.target == f"channel/{channel_name}",
-                    EventRecord.type == "workspace.message.posted",
-                    EventRecord.source == "system:routine",
-                )
-                .order_by(EventRecord.timestamp.desc())
-                .limit(1)
-            ).scalar_one_or_none()
-            if last_fire is not None:
-                answered = db.execute(
-                    select(EventRecord.id)
-                    .where(
-                        EventRecord.network_id == workspace.id,
-                        EventRecord.target == f"channel/{channel_name}",
-                        EventRecord.type == "workspace.message.posted",
-                        EventRecord.source == f"openagents:{agent_name}",
-                        EventRecord.timestamp > last_fire.timestamp,
-                        EventRecord.payload["message_type"].astext == "chat",
-                    )
-                    .limit(1)
-                ).scalar_one_or_none()
-                run_age_ms = now_ms - int(last_fire.timestamp or 0)
-                if answered is None and run_age_ms < ROUTINE_STUCK_MS:
-                    # Previous run still working — skip (schedule already advanced).
-                    continue
-
-                # The agent keeps failing (usage limit, broken CLI): fire less
-                # often until a run succeeds, instead of posting the same
-                # error on every tick. See services/routine_backoff.py.
-                failures, last_fire_ms = consecutive_failed_runs(
-                    db, workspace.id, channel_name, agent_name,
-                )
-                wait_ms = backoff_wait_ms(failures)
-                if wait_ms and last_fire_ms and now_ms - last_fire_ms < wait_ms:
-                    logger.info(
-                        "Routine %s backing off: %d failed runs in a row, next try in %ds",
-                        routine_id, failures, (wait_ms - (now_ms - last_fire_ms)) // 1000,
-                    )
-                    continue
-
-            ctx = PipelineContext(
-                network_id=str(workspace.id),
-                agent_address=created_by,
-                db=db,
-                workspace=workspace,
-                token=workspace.password_hash,
-            )
-            try:
-                content = f"Routine \"{r_name}\" fired: {r_message}"
-                if r_context:
-                    content = f"**Routine Context for \"{r_name}\"**\n\n{r_context}\n\n---\n\n{content}"
-
-                if rt["source_channel"]:
-                    content += (
-                        f"\n\nSource conversation: {rt['source_channel']}. "
-                        "Read recent messages there with workspace_get_history (or the workspace history API) "
-                        "before starting, and incorporate relevant team corrections to this task. "
-                        "Save agreed corrections with workspace_update_routine so future runs retain them. "
-                        "Keep ordinary check results in this background run. "
-                        "If a meaningful result, approval, or login is needed, send one concise "
-                        "message to the source conversation using workspace messaging. "
-                        "Use workspace_list_routines and workspace_update_routine when the team changes the instructions."
-                    )
-                fire_event = Event(
-                    type="workspace.message.posted",
-                    source="system:routine",
-                    target=f"channel/{channel_name}",
-                    payload={
-                        "content": content,
-                        "message_type": "chat",
-                        "routine_id": routine_id,
-                        "routine_agent": agent_name,
-                        "source_channel": rt["source_channel"],
-                    },
-                    metadata={"target_agents": [agent_name]},
-                )
-                await pipeline.process(fire_event, ctx)
-            except Exception:
-                logger.exception("Routine fire failed for %s", routine_id)
-
-            # Record the actual fire time (schedule already advanced by the claim).
-            db.execute(
-                update(RoutineRecord)
-                .where(RoutineRecord.id == routine_id)
-                .values(last_fired_at=now)
-            )
-            db.commit()
-
-        # ── Expire due agent watches (one final wake-up for silent ones) ──
-        try:
-            from app.services.watches import expire_due
-            await expire_due(db, now)
-        except Exception:
-            logger.exception("Watch expiry failed")
 
         db.commit()
     finally:
@@ -642,14 +446,12 @@ app.include_router(imported_sessions.router)
 app.include_router(invites.router)
 app.include_router(network.router)
 app.include_router(nodes.router)
-app.include_router(nodes.devices_router)  # /v1/devices/* alias — must stay after devices.router
+app.include_router(nodes.devices_router)
 app.include_router(notifications.router)
 app.include_router(read_state.router)
 app.include_router(search.router)
 app.include_router(issues.router)
-app.include_router(tasks.router)
 app.include_router(todos.router)
-app.include_router(watches.router)
 app.include_router(workspaces.router)
 
 

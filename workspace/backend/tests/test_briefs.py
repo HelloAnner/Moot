@@ -12,15 +12,6 @@ from app.models import Channel, ChannelHumanMember, User, WorkspaceMembership
 from sqlalchemy import select
 
 
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-
-
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
-
-
 def _claims(email, name=None):
     return {"provider": "firebase", "email": email, "firebase_uid": email,
             "apple_sub": None, "display_name": name or email.split("@")[0]}

@@ -19,10 +19,10 @@ export interface InvitePeek {
   /** Masked (r***@example.com) when the invite is email-bound, else null. */
   invitedEmail: string | null;
   expiresAt: string | null;
-  // ── v1.1 M2 — targeted invites (into a thread / an agent / a task) ──
+  // ── v1.1 M2 — targeted invites (into a thread or agent) ──
   target_kind?: InviteTargetKind | null;
   target_id?: string | null;
-  /** Thread title / agent display name / task title, for the landing copy. */
+  /** Thread title or agent display name, for the landing copy. */
   target_title?: string | null;
   note?: string | null;
 }
@@ -41,7 +41,7 @@ export interface InviteAcceptResult {
 }
 
 // ── v1.1 M2 ──
-export type InviteTargetKind = 'agent' | 'channel' | 'task';
+export type InviteTargetKind = 'agent' | 'channel';
 
 /** The peek/accept endpoints are camelCase elsewhere; the v1.1 target fields
  * are specified snake_case. Accept either spelling so a backend that settles

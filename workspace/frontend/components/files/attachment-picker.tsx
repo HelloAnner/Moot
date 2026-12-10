@@ -45,11 +45,11 @@ function PendingCard({ item, onRemove, onRetry }: { item: UploadItem; onRemove: 
         <AttachmentTitle>{item.file.name}</AttachmentTitle>
         {failed ? (
           <AttachmentDescription role="alert">
-            {t(item.error === 'tooLarge' ? 'tasks.attachTooLarge' : 'tasks.attachFailed', { size: MAX_UPLOAD_BYTES / (1024 * 1024) })}
+            {t(item.error === 'tooLarge' ? 'fileUpload.attachTooLarge' : 'fileUpload.attachFailed', { size: MAX_UPLOAD_BYTES / (1024 * 1024) })}
           </AttachmentDescription>
         ) : (
           <>
-            <AttachmentDescription className="tabular-nums">{percent === null ? t('tasks.attachUploading') : `${percent}%`}</AttachmentDescription>
+            <AttachmentDescription className="tabular-nums">{percent === null ? t('fileUpload.attachUploading') : `${percent}%`}</AttachmentDescription>
             <Progress value={percent} aria-label={item.file.name} className="mt-1" />
           </>
         )}
@@ -60,7 +60,7 @@ function PendingCard({ item, onRemove, onRetry }: { item: UploadItem; onRemove: 
                 <RotateCw />
               </AttachmentAction></WithTooltip>
         )}
-        <RemoveAction label={t(failed ? 'common.remove' : 'tasks.attachCancel', { name: item.file.name })} onClick={onRemove} />
+        <RemoveAction label={t(failed ? 'common.remove' : 'fileUpload.attachCancel', { name: item.file.name })} onClick={onRemove} />
       </AttachmentActions>
     </Attachment>
   );
@@ -162,7 +162,7 @@ export function AttachmentPicker({
       {!compact && (
         <div className="flex items-center gap-1.5 text-sm leading-snug font-medium">
           <Paperclip className="size-3.5 text-muted-foreground" />
-          {t('tasks.fieldAttachments')}
+          {t('fileUpload.fieldAttachments')}
           <span className="font-normal text-muted-foreground">({t('common.optional')})</span>
         </div>
       )}
@@ -180,7 +180,7 @@ export function AttachmentPicker({
                     : f?.contentType.startsWith('video/') ? <Film /> : <FileIcon />}
                 </AttachmentMedia>
                 <AttachmentContent>
-                  <AttachmentTitle>{f?.filename ?? t('tasks.attachedFile')}</AttachmentTitle>
+                  <AttachmentTitle>{f?.filename ?? t('fileUpload.attachedFile')}</AttachmentTitle>
                 </AttachmentContent>
                 <AttachmentActions>
                   <RemoveAction label={t('common.remove')} disabled={disabled} onClick={() => remove(id)} />
@@ -203,11 +203,11 @@ export function AttachmentPicker({
         className={compact ? 'self-start text-muted-foreground' : 'w-full border-dashed text-muted-foreground'}
       >
         <Paperclip data-icon="inline-start" />
-        {t(dragging && !disabled ? 'tasks.attachDrop' : compact ? 'issues.attachFiles' : 'tasks.attachAdd')}
+        {t(dragging && !disabled ? 'fileUpload.attachDrop' : compact ? 'issues.attachFiles' : 'fileUpload.attachAdd')}
       </Button>
       <input
         disabled={disabled}
-        aria-label={t(compact ? 'issues.attachFiles' : 'tasks.fieldAttachments')}
+        aria-label={t(compact ? 'issues.attachFiles' : 'fileUpload.fieldAttachments')}
         ref={inputRef}
         type="file"
         multiple
@@ -218,7 +218,7 @@ export function AttachmentPicker({
           e.target.value = '';
         }}
       />
-      {!compact && <p className="text-xs text-muted-foreground/70">{t('tasks.attachLimit', { size: MAX_UPLOAD_BYTES / (1024 * 1024) })}</p>}
+      {!compact && <p className="text-xs text-muted-foreground/70">{t('fileUpload.attachLimit', { size: MAX_UPLOAD_BYTES / (1024 * 1024) })}</p>}
     </div>
   );
 }

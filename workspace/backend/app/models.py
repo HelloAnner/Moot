@@ -69,8 +69,6 @@ class EventRecord(Base):
     __table_args__ = (
         Index("idx_events_network_type", "network_id", "type"),
         # JSON ->> expression is PostgreSQL-only; SQLite (tests) skips this index.
-        Index("idx_events_routine_history", "network_id", payload["routine_id"].astext, timestamp.desc(),
-              postgresql_where=text("source = 'system:routine'")).ddl_if(dialect="postgresql"),
         Index("idx_events_network_target", "network_id", "target"),
         Index("idx_events_network_timestamp", "network_id", "timestamp"),
         Index("idx_events_network_type_target_ts", "network_id", "type", "target", "timestamp"),
@@ -228,7 +226,6 @@ class Channel(Base):
     #                master; the master delegates via @mention
     #   "workflow" → a structured Workflow template drives the thread step by
     #                step (see workflow_id + the workflow_runs table)
-    orchestration_mode = Column(Text, nullable=False, server_default=text("'dynamic'"))
     # Whether conversation messages may proactively wake agents.
     response_mode = Column(Text, nullable=False, default="proactive", server_default=text("'proactive'"))
     # Legacy free-text collaboration plan — superseded by structured workflows
@@ -236,7 +233,6 @@ class Channel(Base):
     orchestration_instruction = Column(Text, nullable=True)
     # Structured workflow selected for this thread ("workflow" mode). The live
     # run lives in workflow_runs, keyed by this channel's name.
-    workflow_id = Column(Text, nullable=True)
     status = Column(Text, default="active")           # active | archived | deleted
     # A shared browsing label only; routing, privacy, and membership are unchanged.
     is_channel = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
@@ -784,108 +780,6 @@ class IssueThread(Base):
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
 
-class KanbanTask(Base):
-    """A Kanban board task — workspace-wide, assignable to a single agent.
-
-    Distinct from ``TodoRecord`` (agent-private, in-thread planning
-    checklists). A Kanban task is a GitHub-issue-like work item on a shared
-    board. Assigning it to an agent spins up a dedicated *hidden* thread
-    (a ``task:<id>`` channel) where the agent does the long-running work; a
-    fast-model classifier watches the agent's replies there and moves the
-    card between columns (``in_progress`` → ``need_input`` / ``done``).
-    """
-    __tablename__ = "kanban_tasks"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    issue_id = Column(Text, ForeignKey("issues.id", ondelete="SET NULL"), nullable=True, index=True)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    title = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    # backlog | todo | in_progress | need_input | done
-    status = Column(Text, nullable=False, default="backlog", server_default="backlog")
-    assignee = Column(Text, nullable=True)                 # bare agent name; null = unassigned
-    # A task runs on either a single agent (assignee) OR a workflow template.
-    workflow_id = Column(Text, nullable=True)             # run this task via a Workflow
-    created_by = Column(Text, nullable=False)              # "human:..." or "openagents:..."
-    channel_name = Column(Text, nullable=True)            # the hidden `task:<id>` thread, once assigned
-    priority = Column(Text, nullable=False, default="normal", server_default="normal")  # low | normal | high
-    position = Column(Integer, nullable=False, default=0, server_default="0")  # ordering within a column
-    # Knowledge-base entries attached as context (list of KnowledgeEntry ids).
-    # Referenced in the kickoff as @knowledge:<slug> so agents fetch them.
-    knowledge_ids = Column(JSONB, nullable=True)
-    # Files attached to the task (list of FileRecord ids). Delivered as
-    # attachments on the kickoff message so the agent can open them.
-    file_ids = Column(JSONB, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_kanban_workspace_status", "workspace_id", "status"),
-        Index("idx_kanban_workspace_channel", "workspace_id", "channel_name"),
-    )
-
-
-class Workflow(Base):
-    """A reusable multi-agent collaboration template.
-
-    A workflow is an ordered list of steps (stored as JSON). Each step has an
-    instruction and an assignee (an agent or a named human), and an optional
-    natural-language **gate** — "go to step X if <condition>" — that the fast
-    model judges, enabling forward skips and backward loops.
-
-    step := {
-      "id": str, "name": str, "instruction": str,
-      "assignee": {"kind": "agent"|"human", "agent"?: str, "human"?: str},
-      "gate"?: {"condition": str, "target": <step id>}   # else falls through
-    }
-
-    Running a task/thread copies this template into a ``WorkflowRun`` snapshot,
-    so later edits never disturb work already in flight.
-    """
-    __tablename__ = "workflows"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    name = Column(Text, nullable=False)
-    description = Column(Text, nullable=False, default="", server_default="")
-    steps = Column(JSONB, nullable=False)                  # ordered list of step dicts
-    # Loop budget: how many times the run may cycle before it stalls. The engine
-    # also enforces a hard backstop of max_iterations * len(steps) activations.
-    max_iterations = Column(Integer, nullable=False, default=5, server_default="5")
-    created_by = Column(Text, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_workflows_workspace", "workspace_id"),
-    )
-
-
-class WorkflowRun(Base):
-    """Live execution state for a workflow driving one thread (channel).
-
-    Serves both a Kanban task and a group-chat thread — whichever owns the
-    ``channel_name``. Holds the frozen template ``snapshot`` and the cursor
-    (``current_step`` + ``iterations``).
-    """
-    __tablename__ = "workflow_runs"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    workflow_id = Column(Text, nullable=True)              # origin template (reference only)
-    channel_name = Column(Text, nullable=False)            # the thread this run drives
-    snapshot = Column(JSONB, nullable=False)               # {name, steps, max_iterations}
-    current_step = Column(Text, nullable=True)             # step id, or null before start / after end
-    iterations = Column(Integer, nullable=False, default=0, server_default="0")
-    status = Column(Text, nullable=False, default="running", server_default="running")  # running | done | stalled | cancelled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_workflow_runs_ws_channel", "workspace_id", "channel_name"),
-    )
-
-
 class TimerRecord(Base):
     """A scheduled timer that posts a message when it fires."""
     __tablename__ = "timers"
@@ -911,77 +805,9 @@ class TimerRecord(Base):
 # Agent watches (bounded subscriptions to other threads / agents)
 # ---------------------------------------------------------------------------
 
-class AgentWatch(Base):
-    """A bounded subscription: wake ``watcher_agent`` in ``origin_channel``
-    when something happens in another thread or to another agent.
-
-    Set by an agent (the built-in assistant, typically) right after it hands
-    work off elsewhere, so the outcome comes back to the thread where the
-    human asked — without the human having to poll. Fires on the subject's
-    final ``chat`` replies / errors (and on task-column changes when the
-    subject is a Kanban task thread); never on status/thinking chatter. Every
-    watch has an expiry and a fire cap, so nothing is monitored forever.
-    See ``services/watches``.
-    """
-    __tablename__ = "agent_watches"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    watcher_agent = Column(Text, nullable=False)
-    origin_channel = Column(Text, nullable=False)          # thread the watcher is woken in
-    subject_kind = Column(Text, nullable=False)            # "thread" | "agent"
-    subject = Column(Text, nullable=False)                 # channel name or bare agent name
-    note = Column(Text, nullable=True)                     # watcher's reminder, echoed on every wake
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    max_fires = Column(Integer, nullable=False, default=10, server_default="10")
-    fires = Column(Integer, nullable=False, default=0, server_default="0")
-    status = Column(Text, nullable=False, default="active", server_default="active")  # active | stopped | expired | exhausted
-    last_fired_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_agent_watches_ws_status", "workspace_id", "status"),
-        Index("idx_agent_watches_status_expiry", "status", "expires_at"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Routines (recurring scheduled tasks)
 # ---------------------------------------------------------------------------
-
-class RoutineRecord(Base):
-    """A recurring scheduled task that fires on a repeating schedule."""
-    __tablename__ = "routines"
-
-    id = Column(Text, primary_key=True, default=_uuid)
-    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
-    channel_name = Column(Text, nullable=False)
-    # The conversation that owns the routine; execution stays in channel_name.
-    source_channel_name = Column(Text, nullable=True)
-    thread_id = Column(Text, nullable=True)
-    created_by = Column(Text, nullable=False)              # "openagents:agent-name"
-    name = Column(Text, nullable=False)                     # human-readable label
-    message = Column(Text, nullable=False)                  # message posted when routine fires
-    context = Column(Text, nullable=True)                    # comprehensive background for the routine
-    # Daily schedule mode: hour + minute (+ optional days). One of the two
-    # modes must be set when the row is created (enforced in the router).
-    schedule_hour = Column(Integer, nullable=True)          # 0-23 UTC
-    schedule_minute = Column(Integer, nullable=True)        # 0-59
-    schedule_days = Column(JSONB, nullable=True)            # null=every day, or [0..6] (0=Mon)
-    # Interval mode: fire every N minutes. Mutually exclusive with hour/minute.
-    schedule_interval_minutes = Column(Integer, nullable=True)
-    timezone = Column(Text, default="UTC")
-    next_fires_at = Column(DateTime(timezone=True), nullable=False)
-    last_fired_at = Column(DateTime(timezone=True), nullable=True)
-    status = Column(Text, nullable=False, default="active")  # active | paused | cancelled
-    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
-
-    __table_args__ = (
-        Index("idx_routines_source_channel", "workspace_id", "source_channel_name"),
-        Index("idx_routines_workspace_channel", "workspace_id", "channel_name"),
-        Index("idx_routines_next_fires_status", "next_fires_at", "status"),
-    )
-
 
 # ---------------------------------------------------------------------------
 # Inbox / Notifications
@@ -1116,8 +942,7 @@ class ApprovalRequest(Base):
 
     The request is posted into the thread as a `workspace.message.posted`
     event with ``message_type="approval"`` (so it reads inline, where the work
-    is), filed in the inbox, and — if the thread is a Kanban task thread — the
-    card is parked in Need Input. Policy (see ``ApprovalPolicy``) decides at
+    is) and filed in the inbox. Policy (see ``ApprovalPolicy``) decides at
     creation time whether the request auto-resolves (``allow`` / ``block``) or
     pauses for a person, and which role that person must hold.
 

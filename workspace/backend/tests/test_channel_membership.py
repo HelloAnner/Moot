@@ -59,19 +59,6 @@ class TestChannelJoinAuth:
         )
         assert resp.status_code == 200, resp.text
 
-    def test_join_routine_channel_rejected(self, client, workspace):
-        """routines:* channels are locked — even humans can't add agents."""
-        resp = _post_event(
-            client, workspace,
-            etype="network.channel.join",
-            source="human:user",
-            channel="routines:agent-alpha",
-            agent_name="some-other-agent",
-        )
-        assert resp.status_code == 403, resp.text
-        assert "routine_channel_locked" in resp.json()["message"]
-
-
 class TestChannelLeaveAuth:
     def test_human_can_remove(self, client, workspace):
         channel = workspace["channel"]["name"]
@@ -105,14 +92,3 @@ class TestChannelLeaveAuth:
             agent_name="agent-alpha",
         )
         assert resp.status_code == 200, resp.text
-
-    def test_leave_routine_channel_rejected(self, client, workspace):
-        resp = _post_event(
-            client, workspace,
-            etype="network.channel.leave",
-            source="human:user",
-            channel="routines:agent-alpha",
-            agent_name="agent-alpha",
-        )
-        assert resp.status_code == 403, resp.text
-        assert "routine_channel_locked" in resp.json()["message"]

@@ -16,7 +16,6 @@ from tests.test_people_messaging import (  # noqa: F401  (fixtures)
     _thread,
     _tok,
     people,
-    quiet_side_effects,
 )
 
 NOW = UNREAD_WINDOW_MS + 100_000  # server clock (ms); unread cutoff is 100_000

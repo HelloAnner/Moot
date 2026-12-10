@@ -88,7 +88,7 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
 
       {channel && <AddThreadParticipants key={`add-participants:${sessionId}`} channelName={sessionId} />}
 
-      {channel && !sessionId.startsWith('routines:') && (
+      {channel && (
         <ResponseModeControl key={`response-mode:${sessionId}`} session={channel} onChange={(updates) => setSessionOrchestration(sessionId, updates)} />
       )}
 
@@ -104,7 +104,7 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
             <Share2 />
           </Button>
         </WithTooltip>
-      {channel && !sessionId.startsWith('routines:') && (
+      {channel && (
         <ThreadSettings key={`thread-settings:${sessionId}`} session={channel} />
       )}
 

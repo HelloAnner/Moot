@@ -31,7 +31,6 @@ export function isActionableNotification(n: Pick<NotificationItem, 'kind' | 'act
 /** Where clicking a row takes the reader. */
 export type InboxDestination =
   | { kind: 'issue'; path: string }
-  | { kind: 'task'; channel: string }
   | { kind: 'dm'; channel: string }
   | { kind: 'thread'; channel: string };
 
@@ -44,7 +43,6 @@ export function inboxDestination(
   }
   const channel = n.channelName;
   if (!channel) return null;
-  if (channel.startsWith('task:')) return { kind: 'task', channel };
   if (channel.startsWith('dm:')) return { kind: 'dm', channel };
   return { kind: 'thread', channel };
 }

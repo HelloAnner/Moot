@@ -281,12 +281,9 @@ export interface WorkspaceSession {
   participants: string[];
   master: string | null;
   // Multi-agent collaboration mode: 'dynamic' | 'master' | 'workflow'
-  orchestrationMode: string;
   responseMode?: 'proactive' | 'passive';
   // Legacy free-text collaboration plan (superseded by structured workflows)
   orchestrationInstruction: string | null;
-  // Structured workflow driving this thread (when orchestrationMode === 'workflow')
-  workflowId: string | null;
   createdAt: string | null;
   lastEventAt: number | null; // unix ms timestamp of last message
 }
@@ -455,139 +452,6 @@ export interface TimerItem {
   channelName: string;
   createdAt: string | null;
 }
-
-/**
- * The fields a routine is created or edited with. Shared by the dialog, the
- * workspace context and the API client so the three can't drift apart.
- * Schedule is either/or: `interval_minutes`, or `hour`/`minute`/`days`.
- */
-export interface RoutineDraft {
-  source_channel?: string;
-  name: string;
-  message: string;
-  source: string;
-  hour?: number;
-  minute?: number;
-  days?: number[];
-  interval_minutes?: number;
-  conversation_history?: string;
-}
-
-export interface RoutineRun {
-  id: string;
-  started_at: number;
-  status: 'waiting' | 'responded' | 'failed' | 'unanswered';
-  summary: string | null;
-  channel_name: string;
-}
-
-export interface RoutineItem {
-  sourceChannelName?: string | null;
-  latestRun?: RoutineRun | null;
-  id: string;
-  name: string;
-  message: string;
-  context: string | null;
-  scheduleHour: number;
-  scheduleMinute: number;
-  scheduleDays: number[] | null;
-  scheduleIntervalMinutes: number | null;
-  timezone: string;
-  nextFiresAt: string;
-  lastFiredAt: string | null;
-  /** `paused` routines stay listed but never fire; `cancelled` is terminal. */
-  status: 'active' | 'paused' | 'cancelled';
-  createdBy: string;
-  channelName: string;
-  createdAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Kanban board tasks (workspace-wide, GitHub-issue-like)
-// ---------------------------------------------------------------------------
-
-export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'need_input' | 'done';
-
-/** Live summary of a task's workflow run (which step, who's on it). */
-export interface TaskRunInfo {
-  status: 'running' | 'paused' | 'done' | 'stalled' | 'cancelled';
-  stepIndex: number;            // -1 when done/cancelled
-  stepCount: number;
-  stepName: string | null;
-  stepAssignee: string | null;
-  stepAssigneeKind: 'agent' | 'human' | null;
-  iterations: number;
-  maxIterations: number;
-}
-
-export interface KanbanTask {
-  issueId?: string | null;
-  id: string;
-  title: string;
-  description: string;
-  status: TaskStatus;
-  assignee: string | null;      // bare agent name; null = unassigned
-  workflowId: string | null;    // run via a workflow instead of a single agent
-  /** Knowledge-base entries attached as context; kickoff cites them as @knowledge:<slug>. */
-  knowledgeIds: string[];
-  /** Workspace files attached; delivered as attachments on the kickoff. */
-  fileIds: string[];
-  createdBy: string;
-  channelName: string | null;   // the hidden `task:<id>` working thread, once assigned
-  position: number;
-  /** Present on workflow tasks with a run — drives the card's progress line. */
-  run: TaskRunInfo | null;
-  /** Latest chat message in the thread; populated for need_input cards. */
-  lastMessage: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Workflows — reusable multi-agent collaboration templates
-// ---------------------------------------------------------------------------
-
-export interface WorkflowStepAssignee {
-  kind: 'agent' | 'human';
-  agent?: string | null;
-  human?: string | null;
-}
-
-/** "go to `target` step if `condition`" — target can point back (loop) or forward (skip). */
-export interface WorkflowStepGate {
-  condition: string;
-  target: string;   // a step id
-}
-
-export interface WorkflowStep {
-  id: string;
-  name: string;
-  instruction: string;
-  assignee: WorkflowStepAssignee;
-  gate?: WorkflowStepGate;
-  /** One shared-knowledge entry attached as this step's context (wire-format
-   * key — steps are stored verbatim; delivered as @knowledge:<slug>). */
-  knowledge_id?: string;
-}
-
-export interface Workflow {
-  id: string;
-  name: string;
-  description: string;
-  steps: WorkflowStep[];
-  maxIterations: number;
-  createdBy: string;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Inbox / Notifications
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Approvals — agents act, humans approve where it matters
-// ---------------------------------------------------------------------------
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type ApprovalKind =
@@ -783,10 +647,8 @@ export interface NetworkChannel {
   address: string;
   title: string | null;
   master: string | null;
-  orchestration_mode?: string;
   response_mode?: 'proactive' | 'passive';
   orchestration_instruction?: string | null;
-  workflow_id?: string | null;
   participants: string[];
   created_at: number | null;
   last_event_at: number | null;
@@ -931,10 +793,8 @@ export function networkChannelToSession(ch: NetworkChannel, workspaceId: string)
     isChannel: ch.is_channel || false,
     participants: ch.participants,
     master: ch.master,
-    orchestrationMode: ch.orchestration_mode || 'dynamic',
     responseMode: ch.response_mode || 'proactive',
     orchestrationInstruction: ch.orchestration_instruction ?? null,
-    workflowId: ch.workflow_id ?? null,
     createdAt: ch.created_at ? new Date(ch.created_at).toISOString() : null,
     lastEventAt: ch.last_event_at,
     unreadCount: ch.unread_count,
@@ -1130,7 +990,7 @@ export interface AgentProfileUpdate {
   cost_owner?: CostOwner;
 }
 
-export type InviteTargetKind = 'agent' | 'channel' | 'task';
+export type InviteTargetKind = 'agent' | 'channel';
 
 // ── v1.1 permission model — security groups, grants, thread access ───────────
 // Spec: workspace/docs/permission-model-v1.md §4/§5. Wire shapes are snake_case

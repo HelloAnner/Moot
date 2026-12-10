@@ -1349,13 +1349,6 @@ def grant_preview(db: Session, workspace_id: str, resource: Resource) -> List[di
             ).order_by(FileRecord.created_at.asc())
         ).all()
         items.extend({"kind": "file", "id": fid, "title": fname} for fid, fname in files)
-        from app.models import KanbanTask
-        tasks = db.execute(
-            select(KanbanTask.id, KanbanTask.title).where(
-                KanbanTask.workspace_id == wid, KanbanTask.channel_name == ch.name,
-            )
-        ).all()
-        items.extend({"kind": "task", "id": tid, "title": title} for tid, title in tasks)
     elif resource.kind == "agent":
         m: WorkspaceMember = resource.obj
         items.append({"kind": "agent", "id": m.agent_name, "title": m.display_name or f"@{m.agent_name}"})

@@ -15,15 +15,6 @@ from sqlalchemy import select
 ADAM, MIA, VIC = "adam@acme.test", "mia@acme.test", "vic@acme.test"
 
 
-@pytest.fixture(autouse=True)
-def quiet_side_effects(monkeypatch):
-
-
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
-
-
 @pytest.fixture
 def people(db, workspace, monkeypatch):
     mapping = {}

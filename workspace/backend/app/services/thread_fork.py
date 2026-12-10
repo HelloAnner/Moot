@@ -60,8 +60,6 @@ def fork_channel(db: Session, source: Channel, owner_email: str, *, title: Optio
         title_manually_set=True,
         created_by=f"human:{owner_email}",
         master_agent=source.master_agent,
-        # A workflow run belongs to the thread it ran in; the fork starts idle.
-        orchestration_mode="dynamic",
         response_mode=source.response_mode or "proactive",
         orchestration_instruction=source.orchestration_instruction,
         status="active",

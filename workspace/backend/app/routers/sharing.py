@@ -894,8 +894,6 @@ def _after_message_hooks(background_tasks: BackgroundTasks, workspace_id: str, r
         )
     except Exception:
         pass
-    from app.services.watches import notify_watchers
-    background_tasks.add_task(notify_watchers, workspace_id, snapshot)
 
 
 @router.post("/agents/{agent}/requests")

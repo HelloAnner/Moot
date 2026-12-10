@@ -2,7 +2,7 @@
 from tests.conftest import seed_workspace
 from sqlalchemy import select
 from app.models import Workspace
-from tests.test_visibility import _bearer, no_push, people  # noqa: F401
+from tests.test_visibility import _bearer, people  # noqa: F401
 
 SECRET = "SYNTHETIC_BROWSERFABRIC_KEY_NOT_A_REAL_SECRET"
 

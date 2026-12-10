@@ -27,7 +27,7 @@ export function MonitorGrid() {
 
   const activeSessions = useMemo(() => {
     return [...sessions]
-      .filter((s) => s.status === 'active' && !s.sessionId.startsWith('routine:'))
+      .filter((s) => s.status === 'active')
       .sort((a, b) => sessionActivityTime(b) - sessionActivityTime(a));
   }, [sessions]);
 

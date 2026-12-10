@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '@/lib/i18n/messages/en-US';
 import { translate } from '@/lib/i18n/translate';
-import type { IssueDetail, KanbanTask } from '@/lib/types';
+import type { IssueDetail } from '@/lib/types';
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
     sessions: [] as { sessionId: string; title: string; status: string }[],
     activeSessionIds: new Set<string>(),
     completedSessionIds: new Set<string>(),
-    tasks: [] as KanbanTask[],
     workflows: [], knowledge: [] as {id: string; title: string; description: string}[], files: [],
     createTask: vi.fn(), runTask: vi.fn(), updateTask: vi.fn(), stopTask: vi.fn(), deleteTask: vi.fn(),
     refreshTasks: vi.fn(), refreshAgents: vi.fn(), setCurrentSessionId: vi.fn(),
@@ -153,7 +152,6 @@ beforeEach(() => {
     setItem: (key: string, value: string) => stored.set(key, value),
   } });
   mocks.layout.pendingIssueId = null;
-  mocks.ws.tasks = [];
   mocks.ws.sessions = [];
   mocks.ws.activeSessionIds = new Set();
   mocks.ws.completedSessionIds = new Set();

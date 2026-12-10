@@ -15,19 +15,6 @@ from app.services.notify import notify
 from sqlalchemy import select
 
 
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-    # The post-commit push fan-out opens its own engine (real Postgres); keep
-    # the unit tests on SQLite.
-    # Post-message background hooks that open their own SessionLocal (real
-    # Postgres): cloud-agent invocation, Slack relay, watches. Not under test.
-
-
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    monkeypatch.setattr(watches_mod, "notify_watchers", noop)
-
-
 def _claims(email, name=None):
     return {"provider": "firebase", "email": email, "firebase_uid": email,
             "apple_sub": None, "display_name": name or email.split("@")[0]}

@@ -107,9 +107,7 @@ class ChannelUpdateRequest(BaseModel):
     director_email: Optional[str] = None
     master_agent: Optional[str] = None  # Reassign channel master
     response_mode: Optional[str] = None
-    orchestration_mode: Optional[str] = None  # "dynamic" | "workflow"
     orchestration_instruction: Optional[str] = None  # legacy free-text plan
-    workflow_id: Optional[str] = None  # structured workflow to drive this thread ("" clears)
     auto_title: bool = False  # When True, title update is from auto-titling (don't mark as manually set)
 
 class WorkspaceUpdateRequest(BaseModel):
@@ -197,10 +195,8 @@ def _format_channel(ch: Channel) -> dict:
         "titleManuallySet": bool(ch.title_manually_set),
         "createdBy": ch.created_by,
         "masterAgent": ch.master_agent,
-        "orchestrationMode": "workflow" if ch.orchestration_mode == "workflow" else "dynamic",
         "responseMode": ch.response_mode or "proactive",
         "orchestrationInstruction": ch.orchestration_instruction,
-        "workflowId": ch.workflow_id,
         "resumeFrom": ch.resume_from,
         "forkedFrom": ch.forked_from,
         "status": ch.status,
@@ -1809,12 +1805,10 @@ def update_channel(
         return json_response(ResponseCode.FORBIDDEN, "Sign in to pin a thread")
     protected = any(value is not None for value in (
         body.title, body.status, body.master_agent, body.visibility, body.director_email, body.is_channel,
-        body.response_mode, body.orchestration_mode, body.orchestration_instruction, body.workflow_id,
+        body.response_mode, body.orchestration_instruction,
     ))
     if protected and not can_manage_thread_settings(db, viewer, channel):
         return json_response(ResponseCode.FORBIDDEN, "Only the thread owner or an admin in this thread can change its settings")
-    if body.orchestration_mode is not None and body.orchestration_mode.strip().lower() not in ("dynamic", "workflow"):
-        return json_response(ResponseCode.BAD_REQUEST, "Choose proactive, passive, or a workflow; master mode is no longer supported")
     if body.master_agent is not None:
         return json_response(ResponseCode.BAD_REQUEST, "Master mode is no longer supported")
     if body.visibility is not None:
@@ -1844,48 +1838,9 @@ def update_channel(
         if response_mode not in ("proactive", "passive"):
             return json_response(ResponseCode.BAD_REQUEST, "Invalid response_mode")
         channel.response_mode = response_mode
-        if body.orchestration_mode != "workflow" and not (body.workflow_id or "").strip():
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-            channel.orchestration_mode = "dynamic"
-            channel.workflow_id = None
-    if body.orchestration_mode is not None:
-        mode = body.orchestration_mode.strip().lower()
-        if mode not in ("dynamic", "workflow"):
-            return json_response(ResponseCode.BAD_REQUEST, "Invalid orchestration_mode")
-        if mode == "dynamic":
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-            channel.workflow_id = None
-        channel.orchestration_mode = mode
     if body.orchestration_instruction is not None:
         # Empty string clears the plan; otherwise store the trimmed text.
         channel.orchestration_instruction = body.orchestration_instruction.strip() or None
-    if body.workflow_id is not None:
-        wid = body.workflow_id.strip()
-        if wid != (channel.workflow_id or "") or not wid:
-            from app.services.workflow import cancel_run
-            cancel_run(db, str(workspace.id), channel.name)
-        channel.workflow_id = wid or None
-        if not wid:
-            channel.orchestration_mode = "dynamic"
-        if wid:
-            # Picking a workflow puts the thread in workflow mode and starts a
-            # run (idempotent — an already-running run is left alone).
-            channel.orchestration_mode = "workflow"
-            from app.models import Workflow
-            from app.services.workflow import get_active_run, start_run
-            workflow = db.execute(
-                select(Workflow).where(
-                    Workflow.id == wid,
-                    Workflow.workspace_id == workspace.id,
-                )
-            ).scalar_one_or_none()
-            if workflow and (workflow.steps or []):
-                db.flush()
-                if get_active_run(db, str(workspace.id), channel.name) is None:
-                    start_run(db, workspace, channel.name, workflow, prev_output="")
-
     if body.pinned is not None:
         from app.models import ThreadPin
         pin = db.get(ThreadPin, (channel.id, viewer.email))
@@ -2459,7 +2414,7 @@ class InviteCreateRequest(BaseModel):
     # v1.1: where the invitee lands after accepting — the agent, thread or
     # task that motivated the invite. Accepting also grants access to it
     # (thread ACL row / agent grant), see app/routers/invites.py.
-    target_kind: Optional[str] = Field(default=None, pattern=r"^(agent|channel|task)$")
+    target_kind: Optional[str] = Field(default=None, pattern=r"^(agent|channel)$")
     target_id: Optional[str] = None
     note: Optional[str] = None
 
@@ -2489,15 +2444,6 @@ def _validate_invite_target(db: Session, workspace: Workspace, kind: Optional[st
             )
         ).first()
         label = "Agent"
-    else:  # task
-        from app.models import KanbanTask
-        row = db.execute(
-            select(KanbanTask.id).where(
-                KanbanTask.workspace_id == workspace.id,
-                KanbanTask.id == target_id,
-            )
-        ).first()
-        label = "Task"
     if row is None:
         return json_response(ResponseCode.NOT_FOUND, f"{label} not found")
     return None

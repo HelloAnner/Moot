@@ -477,7 +477,7 @@ def send_event(
         result = asyncio.run(pipeline.process(event, context))
     except EventRejected as exc:
         # Surface the reason so clients can roll back optimistic UI on
-        # specific failures (e.g. routine_channel_locked,
+        # specific failures (e.g.
         # channel_join_forbidden). 403 distinguishes "you can't do this"
         # from generic auth failures.
         reason = exc.reason or "rejected"
@@ -544,14 +544,6 @@ def send_event(
         )
     except Exception:
         pass
-
-    if result.type == "workspace.message.posted":
-        # Drive any workflow run bound to this channel (advance to the next step).
-        from app.services.workflow import advance_workflow
-        background_tasks.add_task(advance_workflow, str(workspace.id), event_snapshot)
-        # Wake agents watching this thread / this sender (bounded subscriptions).
-        from app.services.watches import notify_watchers
-        background_tasks.add_task(notify_watchers, str(workspace.id), event_snapshot)
 
     return success_response({
         "id": result.id,
@@ -668,7 +660,6 @@ def resolve_routing_choice(
     from app.models import WorkspaceMember
     from app.services.visibility import resolve_viewer, can_view_channel
     from app.services.thread_agent_requests import request_access
-    from app.services.workflow import get_active_run
     workspace = db.execute(select(Workspace).where(_workspace_filter(network))).scalar_one_or_none()
     if not workspace or not _verify_workspace_access(workspace, x_workspace_token, authorization):
         raise HTTPException(403, "No access to this workspace")
@@ -715,8 +706,6 @@ def resolve_routing_choice(
             or not db.get(ChannelMember, (channel.id, body.agent))
             or request_access(db, str(workspace.id), channel, member, viewer.email.lower()) == "no"):
         raise HTTPException(403, "This agent is no longer available to you in this thread")
-    if get_active_run(db, str(workspace.id), channel.name):
-        raise HTTPException(409, "A workflow is now running in this thread")
     payload = deepcopy(original.payload or {})
     if choice.get("continuation"):
         from app.services.completion_routing import latest_human, bounded

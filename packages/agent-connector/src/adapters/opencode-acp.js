@@ -238,11 +238,6 @@ class OpenCodeAcpRunner {
       this._versionNoted = true;
       a._log(`OpenCode ${cli.version} (ACP verified against ${OPENCODE_V2_VERIFIED_VERSION})`);
     }
-    // Every routine fire carries its full instructions: a new session each
-    // time, still saved so a reply in the routine thread continues that run.
-    const fresh = sender === 'system:routine' || a._freshChannels.has(channel);
-    a._freshChannels.delete(channel);
-
     await a._autoTitleAndSendStatus(channel, content);
 
     const cwd = a._resolveCwd();
@@ -277,7 +272,7 @@ class OpenCodeAcpRunner {
     // One retry: a remembered session OpenCode no longer has is replaced by a
     // new one, seeded from the channel recap, rather than failing the message.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const resumable = attempt === 0 && !fresh ? this._resumable(channel, cwd) : null;
+      const resumable = attempt === 0 ? this._resumable(channel, cwd) : null;
       const blocks = [];
       if (!resumable || resumable.briefing !== briefingHash) {
         blocks.push({ type: 'text', text: `<openagents_workspace_briefing>\n${briefing}\n</openagents_workspace_briefing>` });

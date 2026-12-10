@@ -58,7 +58,7 @@ def test_run_maintenance_empty_db_ok(session_factory):
 
 
 def test_fire_due_empty_db_ok(session_factory):
-    # No due timers/routines: runs the SELECTs, commits, closes — no pipeline.
+    # No due timers: runs the SELECTs, commits, closes — no pipeline.
     asyncio.run(main._fire_due())
 
 

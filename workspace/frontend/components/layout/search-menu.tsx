@@ -1,5 +1,4 @@
 'use client';
-import { isRoutineSession } from '@/lib/conversation-list';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -62,7 +61,7 @@ export function SearchMenu({ iconOnly = false }: { iconOnly?: boolean } = {}) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const threads = sessions.filter((s) => !isRoutineSession(s));
+  const threads = sessions;
   const recentAgents = agents.filter(isRecentAgent);
 
   // The rail's views, in its order, plus Manage Agents.

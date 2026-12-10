@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.models import Node, Workspace, WorkspaceMember, WorkspaceMembership, User
 from app.services.access_model import resolve_principal
 from app.services.legacy_ownership import workspace_owner_email, inherit_unowned_resources
-from tests.test_visibility import people, no_push, _bearer, _tok
+from tests.test_visibility import people, _bearer, _tok
 from tests.test_private_connections import pair
 
 

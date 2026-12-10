@@ -2,7 +2,7 @@
 from unittest.mock import patch
 from sqlalchemy import select
 from app.models import EventRecord, Channel, ChannelHumanMember
-from tests.test_routing_choice import thread, two_members, no_push, post, resolve  # noqa: F401
+from tests.test_routing_choice import thread, two_members, post, resolve  # noqa: F401
 from tests.test_issues import _bearer
 
 

@@ -89,29 +89,3 @@ it('opens DM profiles only after clicking the name in the header', async () => {
     expect(document.querySelector('[data-human-profile]')?.getAttribute('data-human-profile')).toBe('sam@example.com');
   } finally { await act(async () => root.unmount()); }
 });
-
-it('edits the open routine from its conversation header', async () => {
-  document.body.innerHTML = '<div id="root"></div><div id="app-header-actions"></div>';
-  const root = createRoot(document.getElementById('root')!);
-  const previous = { sessions: state.sessions, routines: state.routines };
-  try {
-    state.currentSessionId = 'routine:r1';
-    state.sessions = [{ sessionId: 'routine:r1', title: 'Daily digest', participants: [], responseMode: 'proactive' }];
-    (state as { routines: unknown[] }).routines = [{ id: 'r1', name: 'Daily digest', channelName: 'routine:r1' }];
-    await act(async () => { root.render(createElement(DialogsProvider, null, createElement(ChatView))); });
-    expect(document.querySelector('[data-editing-routine]')).toBeNull();
-    const edit = document.querySelector<HTMLButtonElement>('#app-header-actions button[aria-label="routines.edit"]');
-    expect(edit).not.toBeNull();
-    await act(async () => edit!.click());
-    expect(document.querySelector('[data-editing-routine]')?.getAttribute('data-editing-routine')).toBe('Daily digest');
-
-    state.currentSessionId = 'alpha';
-    state.sessions = previous.sessions;
-    await act(async () => { root.render(createElement(DialogsProvider, null, createElement(ChatView))); });
-    expect(document.querySelector('#app-header-actions button[aria-label="routines.edit"]')).toBeNull();
-  } finally {
-    state.sessions = previous.sessions;
-    state.routines = previous.routines;
-    await act(async () => root.unmount());
-  }
-});

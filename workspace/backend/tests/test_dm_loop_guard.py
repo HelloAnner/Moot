@@ -6,7 +6,7 @@ import pytest
 
 from app.models import EventRecord
 from app.services.dm_loop_guard import should_quiet
-from tests.test_people_messaging import people, quiet_side_effects  # noqa: F401
+from tests.test_people_messaging import people  # noqa: F401
 
 A, B = 'openagents:alpha', 'openagents:beta'
 

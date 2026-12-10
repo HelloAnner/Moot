@@ -36,13 +36,13 @@ interface IssueRowProps {
 }
 
 export function IssueRow({ issue, asCard = false, isSelected, unread, copied, deleting, onSelect, onCopyLink, onDelete }: IssueRowProps) {
-  const { tasks = [], agents = [], activeSessionIds, completedSessionIds } = useWorkspace();
+  const { pendingApprovals = [], agents = [], activeSessionIds, completedSessionIds } = useWorkspace();
   const t = useT();
   const issueTime = useIssueTime();
   const workingAgents = agents.filter(agent => agent.status === 'online' && agent.busyChannels?.some(id => issue.linked_channels?.includes(id)));
   const working = workingAgents.length > 0 || issue.linked_channels?.some(id => activeSessionIds?.has(id));
   const finished = !working && issue.linked_channels?.some(id => completedSessionIds?.has(id));
-  const needsInput = tasks.some(task => task.issueId === issue.id && task.status === 'need_input');
+  const needsInput = pendingApprovals.some(approval => issue.linked_channels?.includes(approval.channelName));
   const author = issue.created_by_name || authorName(issue.created_by);
   const time = (
     <time
@@ -84,7 +84,7 @@ export function IssueRow({ issue, asCard = false, isSelected, unread, copied, de
           </div>
           {!asCard && <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">{time}</span>}
         </div>
-        {needsInput && <Badge variant="destructive" className="mt-1">{t('tasks.needsInput')}</Badge>}
+        {needsInput && <Badge variant="destructive" className="mt-1">{t('issues.needsInput')}</Badge>}
         {(working || finished) && <span role="status" className="mt-1 flex w-fit items-center gap-1.5 text-xs text-muted-foreground">
           {working
             ? <span aria-hidden="true" className="inline-flex gap-0.5">{[0, 1, 2].map(i => <span key={i} className="typing-dot size-1 rounded-full bg-current" style={{ animationDelay: `${i * 0.15}s` }} />)}</span>

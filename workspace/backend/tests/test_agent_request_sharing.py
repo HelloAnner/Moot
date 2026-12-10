@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 from app.models import WorkspaceMember, ApprovalRequest, EventRecord
-from tests.test_visibility import _bearer, people, no_push, _revoke_everyone  # noqa: F401
+from tests.test_visibility import _bearer, people, _revoke_everyone  # noqa: F401
 from tests.test_thread_agent_settings import setup_thread
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 from app.models import Channel, FileRecord, KnowledgeEntry, Workspace
-from tests.test_visibility import _bearer, _create_thread, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, _create_thread, people  # noqa: F401
 from tests.test_thread_agent_settings import setup_thread
 
 

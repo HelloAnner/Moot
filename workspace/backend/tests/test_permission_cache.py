@@ -9,7 +9,7 @@ from app import cache
 from app.models import Channel, ChannelHumanMember, EventRecord, User, WorkspaceMember, WorkspaceMembership
 import app.services.access_model as access_model
 from app.services.access_model import Principal, hidden_channel_names
-from tests.test_people_messaging import people, quiet_side_effects, _as  # noqa: F401
+from tests.test_people_messaging import people, _as  # noqa: F401
 
 
 @pytest.fixture

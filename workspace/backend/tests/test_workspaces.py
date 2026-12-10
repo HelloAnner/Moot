@@ -171,8 +171,8 @@ class TestDeleteWorkspace:
         assert resp.status_code == 401
 
 
-class TestChannelOrchestrationMode:
-    """PATCH /v1/workspaces/{id}/channels/{name} — orchestration mode."""
+class TestThreadPlan:
+    """PATCH /v1/workspaces/{id}/channels/{name} — thread plan."""
 
     def _patch(self, client, workspace, body):
         return client.patch(
@@ -181,37 +181,19 @@ class TestChannelOrchestrationMode:
             headers={"X-Workspace-Token": workspace["token"]},
         )
 
-    def test_default_mode_is_dynamic(self, client, workspace):
-        assert workspace["channel"].get("orchestrationMode") == "dynamic"
-
-    def test_removed_master_mode_is_rejected(self, client, workspace):
-        resp = self._patch(client, workspace, {"orchestration_mode": "master"})
-        assert resp.status_code == 400
-
-    def test_set_workflow_mode_with_instruction_round_trips(self, client, workspace):
+    def test_thread_plan_round_trips(self, client, workspace):
         plan = "First @agent-alpha writes tests, then reviews."
-        resp = self._patch(client, workspace, {
-            "orchestration_mode": "workflow",
-            "orchestration_instruction": plan,
-        })
+        resp = self._patch(client, workspace, {"orchestration_instruction": plan})
         assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["orchestrationMode"] == "workflow"
-        assert data["orchestrationInstruction"] == plan
-        # Round-trip via GET
+        assert resp.json()["data"]["orchestrationInstruction"] == plan
         got = client.get(
             f"/v1/workspaces/{workspace['id']}/channels/{workspace['channel']['name']}",
             headers={"X-Workspace-Token": workspace["token"]},
         )
         assert got.json()["data"]["orchestrationInstruction"] == plan
 
-    def test_invalid_mode_rejected(self, client, workspace):
-        resp = self._patch(client, workspace, {"orchestration_mode": "bogus"})
-        assert resp.status_code == 400
-
     def test_empty_instruction_clears_plan(self, client, workspace):
         self._patch(client, workspace, {
-            "orchestration_mode": "workflow",
             "orchestration_instruction": "some plan",
         })
         resp = self._patch(client, workspace, {"orchestration_instruction": "   "})

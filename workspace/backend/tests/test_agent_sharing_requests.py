@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 from app.models import ApprovalRequest, ResourceGrant, EventRecord, Channel, ChannelHumanMember
-from tests.test_visibility import people, no_push, _bearer  # noqa: F401
+from tests.test_visibility import people, _bearer  # noqa: F401
 from tests.test_agent_request_sharing import private_agent, decide, setting  # noqa: F401
 
 

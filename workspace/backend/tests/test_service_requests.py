@@ -3,7 +3,6 @@ import pytest
 from sqlalchemy import select
 from app.models import ApprovalRequest, EventRecord, WorkspaceMember
 from tests.test_approvals import people as approval_people, _bearer, _chan, _tok
-from tests.test_escalation import no_background
 
 @pytest.fixture
 def people(approval_people, workspace, db):

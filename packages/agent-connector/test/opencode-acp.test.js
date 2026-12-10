@@ -434,14 +434,6 @@ describe('OpenCodeAdapter on OpenCode 2.x', () => {
     assert.equal(a._acpRunner()._sessions.thread.sessionId, 'ses_fake0001');
   });
 
-  it('starts a routine fire in a new session', async () => {
-    const a = makeAdapter();
-    await send(a);
-    await send(a, 'routine says hi', 'system:routine');
-    assert.equal(requests('session/new').length, 2);
-    assert.equal(requests('session/resume').length, 0);
-  });
-
   it('starts a channel from the conversation the agent was joined from', async () => {
     const file = path.join(tmpRoot, 'seed.txt');
     fs.writeFileSync(file, 'User: remember the word PAPAYA\nYou: noted');

@@ -22,6 +22,8 @@ from app.database import get_db
 from app.models import (
     Channel,
     EventRecord,
+    FileRecord,
+    KnowledgeEntry,
     Issue,
     IssueBoard,
     IssueComment,
@@ -936,11 +938,9 @@ def delete_issue(
 ):
     """Delete an issue together with the agent threads it started.
 
-    Ordinary threads that were only linked to the issue stay. Kanban tasks
-    keep their cards and just lose the link.
+    Ordinary threads that were only linked to the issue stay.
     """
     from app.services.approvals import STATUS_EXPIRED, STATUS_PENDING
-    from app.services.workflow import cancel_run
 
     workspace = _access(network, db, x_workspace_token, authorization, write=True)
     issue = _issue(db, workspace, issue_id, lock=True)
@@ -957,7 +957,6 @@ def delete_issue(
                 IssueThread.channel_id == channel.id, IssueThread.issue_id != issue.id).limit(1)):
             continue
         channel.status = "deleted"
-        cancel_run(db, str(workspace.id), channel.name)
         retired.append(channel.name)
     if retired:
         for approval in db.scalars(select(ApprovalRequest).where(
@@ -973,8 +972,7 @@ def delete_issue(
                 and_(NotificationRecord.kind == "issue_completed",
                      NotificationRecord.action_ref.endswith(f":{issue.id}"))))):
         notification.status = "dismissed"
-    # Comments, thread links and sharing settings cascade in the database;
-    # linked Kanban tasks are set to no issue.
+    # Comments, thread links and sharing settings cascade in the database.
     logging.getLogger(__name__).info(
         "issue deleted ws=%s id=%s title=%r by=%s retired=%s",
         workspace.id, issue.id, issue.title, viewer.email, retired)
@@ -1073,13 +1071,11 @@ def add_comment(
     if body.knowledge_ids:
         if kind != "comment" or not actor.startswith("human:"):
             raise HTTPException(422, "Only human requests can attach knowledge context")
-        from types import SimpleNamespace
-        from app.routers.tasks import _context_block
         knowledge_ids, _ = _validate_context(db, workspace,
             _viewer(db, workspace, x_workspace_token, authorization), body.knowledge_ids, [])
         # Preserve request-specific context in the discussion and kickoff without
         # changing the issue's default context or treating document titles as mentions.
-        content += _context_block(db, str(workspace.id), SimpleNamespace(issue_id=None, knowledge_ids=knowledge_ids))
+        content += _knowledge_context(db, str(workspace.id), knowledge_ids)
     comment = _add_comment(
         db, issue, actor, content, kind, body.source_event_id, author_name=actor_name
     )
@@ -1149,10 +1145,35 @@ def link_thread(
     return success_response({"linked": True})
 
 
+def _knowledge_context(db, workspace_id, knowledge_ids):
+    if not knowledge_ids:
+        return ""
+    entries = db.scalars(select(KnowledgeEntry).where(
+        KnowledgeEntry.workspace_id == workspace_id,
+        KnowledgeEntry.id.in_(knowledge_ids),
+        KnowledgeEntry.status == "active",
+    )).all()
+    by_id = {entry.id: entry for entry in entries}
+    if not by_id:
+        return ""
+    items = [by_id[item] for item in knowledge_ids if item in by_id]
+    links = "\n".join(f"- “{entry.title}” → @knowledge:{entry.slug}" for entry in items)
+    return f"\n\nContext documents — read each with your knowledge tool before starting:\n{links}"
+
+
 def _comment_attachments(db, workspace, file_ids):
-    from types import SimpleNamespace
-    from app.routers.tasks import _task_attachments
-    return _task_attachments(db, str(workspace.id), SimpleNamespace(issue_id=None, file_ids=file_ids)) if file_ids else []
+    if not file_ids:
+        return []
+    files = db.scalars(select(FileRecord).where(
+        FileRecord.workspace_id == workspace.id,
+        FileRecord.id.in_(file_ids),
+        FileRecord.status == "active",
+    )).all()
+    by_id = {file.id: file for file in files}
+    return [
+        {"file_id": file.id, "filename": file.filename, "content_type": file.content_type, "size": file.size}
+        for file in (by_id[item] for item in dict.fromkeys(file_ids) if item in by_id)
+    ]
 
 
 def _continue_issue_work(db, workspace, issue, channel, actor, actor_name, agents, content, file_ids=()):
@@ -1211,10 +1232,7 @@ def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instructi
     channel = _channel(db, workspace, name)
     _link_thread(db, issue, channel)
     db.commit()
-    from types import SimpleNamespace
-    from app.routers.tasks import _context_block, _task_attachments
-    context = SimpleNamespace(issue_id=issue.id, knowledge_ids=[], file_ids=list(file_ids))
-    attachments = _task_attachments(db, str(workspace.id), context)
+    attachments = _comment_attachments(db, workspace, [*(issue.file_ids or []), *file_ids])
     kickoff = Event(
         type="workspace.message.posted",
         source=actor,
@@ -1223,7 +1241,7 @@ def _start_issue_work(db, workspace, issue, actor, actor_name, agents, instructi
             "content": (
                 f"{' '.join('@' + a for a in agents)}\n\nRequested work: {instruction.strip()}\n\n"
                 f"Issue: {issue.title}\n{issue.description[:20000]}\n\nRecent discussion:\n{discussion}\n\n"
-                f"{_context_block(db, str(workspace.id), SimpleNamespace(issue_id=None, knowledge_ids=issue.knowledge_ids))}\n\n"
+                f"{_knowledge_context(db, str(workspace.id), issue.knowledge_ids)}\n\n"
                 "Post your findings or deliverable here for the team to review. "
                 "The issue stays open until the team decides it is resolved."
             ),
