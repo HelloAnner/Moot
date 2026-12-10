@@ -26,8 +26,8 @@ import { useConfirm } from '@/components/ui/dialogs-provider';
 import { useMe } from '@/hooks/use-me';
 import { canAdminister } from '@/components/settings/admin-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { goToCentralLogin, goToCentralLogout } from '@/lib/auth-redirects';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
+import { redirectToLogin, signOutAndRedirect } from '@/lib/auth-redirects';
 import { useI18n, useT } from '@/lib/i18n';
 import { docsUrl } from '@/lib/docs-links';
 import { currentRouteSearch } from '@/lib/route-search';
@@ -54,7 +54,7 @@ const THEME_OPTIONS = [
 export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProps = {}) {
   const { locale } = useI18n();
   const { workspace, token, currentUser } = useWorkspace();
-  const { user, isOpenAgentsDomain, signIn, signOut } = useOpenAgentsAuth();
+  const { user, signOut } = useWorkspaceAuth();
   const me = useMe(workspace?.slug || workspace?.workspaceId);
   const isAdmin = canAdminister(me);
   const { theme, setTheme } = useTheme();
@@ -118,7 +118,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
       confirmText: t('userMenu.signOut'),
       destructive: true,
     });
-    if (ok) goToCentralLogout(signOut);
+    if (ok) signOutAndRedirect(signOut);
   };
 
   // The row names the person: their display name over their email, or just
@@ -180,7 +180,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
             </>
           )}
 
-          {isOpenAgentsDomain && user && (
+          {user && (
             <>
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={() => router.push('/')}>
@@ -261,8 +261,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           </DropdownMenuItem>
           </DropdownMenuGroup>
 
-          {isOpenAgentsDomain && (
-            <>
+          <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
               {user ? (
@@ -271,14 +270,13 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
                   {t('userMenu.signOut')}
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem onClick={() => goToCentralLogin(signIn)}>
+                <DropdownMenuItem onClick={redirectToLogin}>
                   <LogIn />
                   {t('userMenu.signIn')}
                 </DropdownMenuItem>
               )}
               </DropdownMenuGroup>
-            </>
-          )}
+          </>
         </DropdownMenuContent>
       </DropdownMenu>
   );

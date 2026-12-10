@@ -12,7 +12,7 @@ from threading import BoundedSemaphore, Lock
 
 from app import cache
 from app.config import config
-from app.firebase_auth import mint_workspace_session
+from app.session_auth import mint_workspace_session
 
 MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 1024

@@ -1,18 +1,13 @@
 'use client';
 
-import { clearWorkspaceCookie, readWorkspaceCookie, setWorkspaceCookie } from '@/lib/workspace-cookie';
-import { WorkspaceAccessGate } from '@/components/workspace-access-gate';
-import { RejectedTokenWatcher } from '@/components/rejected-token-watcher';
 import { getApiBaseUrl } from '@/lib/api-base';
 
 import { use, Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { WorkspaceProvider, useWorkspace } from '@/lib/workspace-context';
 import { LayoutProvider } from '@/components/layout/layout-context';
 import { Wrapper } from '@/components/layout/wrapper';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { LOCAL_AUTH } from '@/lib/auth-mode';
-import { goToCentralLogin, redirectToLogin } from '@/lib/auth-redirects';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
+import { redirectToLogin } from '@/lib/auth-redirects';
 import { LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
@@ -104,7 +99,6 @@ function BearerWorkspace({ workspaceId, idToken }: { workspaceId: string; idToke
           // The account lookup refreshes verified profile defaults. A shell
           // restored from a cached token may already have read an older roster.
           window.dispatchEvent(new Event('workspace-profile-updated'));
-          if (!LOCAL_AUTH) setWorkspaceCookie(match.slug || workspaceId, match.token || '');
           rememberWorkspaceToken(workspaceId, idToken, match.token || '');
           const token = match.token || '';
           setState((previous) => previous.kind === 'ok' && previous.token === token
@@ -173,107 +167,14 @@ function BearerWorkspace({ workspaceId, idToken }: { workspaceId: string; idToke
 }
 
 function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
-  const t = useT();
-  const searchParams = useSearchParams();
-  const urlToken = LOCAL_AUTH ? null : searchParams.get('token');
-  const [saved, setSaved] = useState<{ slug: string; token: string } | null>(null);
-  const [cookieResolved, setCookieResolved] = useState(false);
-  const [rejected, setRejected] = useState(false);
-  const { user, idToken, loading: authLoading, isOpenAgentsDomain, signIn } = useOpenAgentsAuth();
-
-  // Saved tokens are scoped to this workspace and never replace hosted identity.
-  const token = urlToken || (!isOpenAgentsDomain && saved?.slug === workspaceId ? saved.token : null);
-  useEffect(() => {
-    if (LOCAL_AUTH) return;
-    if (urlToken?.trim()) setWorkspaceCookie(workspaceId, urlToken);
-    setSaved(readWorkspaceCookie(workspaceId));
-    setCookieResolved(true);
-    setRejected(false);
-  }, [workspaceId, urlToken]);
-
-  // Self-hosted: a revoked or expired token must not keep `/` redirecting
-  // here, so forget it and ask for a new one.
-  const handleRejected = useCallback(() => {
-    if (readWorkspaceCookie(workspaceId)?.token === token) clearWorkspaceCookie();
-    setSaved(null);
-    setRejected(true);
-  }, [workspaceId, token]);
-
-  // The gate navigates to /{slug}; for this same workspace the route doesn't
-  // change, so pick up the newly saved token here.
-  const handleOpened = useCallback((slug: string) => {
-    if (slug !== workspaceId) return;
-    setSaved(readWorkspaceCookie(workspaceId));
-    setRejected(false);
-  }, [workspaceId]);
-
-  // "Add this workspace to my account": a signed-in user who opened a shared
-  // ?token= link is persisted as a member so it shows on their Membership Home.
-  useEffect(() => {
-    if (token && idToken) {
-      import('@/lib/account-api').then(({ joinWorkspaceSelf }) =>
-        joinWorkspaceSelf(workspaceId, idToken, token),
-      );
-    }
-  }, [workspaceId, token, idToken]);
+  const { idToken, loading } = useWorkspaceAuth();
 
   useEffect(() => {
-    if (!authLoading && isOpenAgentsDomain && (!user || !idToken)) redirectToLogin();
-  }, [authLoading, isOpenAgentsDomain, user, idToken]);
+    if (!loading && !idToken) redirectToLogin();
+  }, [idToken, loading]);
 
-  // Wait for the person's identity before ever configuring a token-only client.
-  if (authLoading || (!isOpenAgentsDomain && !cookieResolved) || (isOpenAgentsDomain && (!user || !idToken))) return <WorkspaceLoadingSplash />;
-
-  if (rejected && !isOpenAgentsDomain) return <WorkspaceAccessGate error="expired" onOpened={handleOpened} />;
-
-  // Has workspace token in URL — use it directly
-  if (token) {
-    return (
-      <WorkspaceProvider workspaceId={workspaceId} token={token} bearerToken={idToken || undefined}>
-        {!isOpenAgentsDomain && <RejectedTokenWatcher onRejected={handleRejected} />}
-        <IdentityGate>
-          <LayoutProvider>
-            <Wrapper />
-          </LayoutProvider>
-        </IdentityGate>
-      </WorkspaceProvider>
-    );
-  }
-
-  // No token — check if user is logged in via OpenAgents
-  if (isOpenAgentsDomain) {
-    if (authLoading) {
-      return <WorkspaceLoadingSplash />;
-    }
-
-    if (user && idToken) {
-      // Logged in, no ?token in the URL — resolve the workspace token from the
-      // account service using the user's identity, so the URL stays clean
-      // (/{slug}) while realtime (SSE, which needs a token) still works.
-      return <BearerWorkspace workspaceId={workspaceId} idToken={idToken} />;
-    }
-
-    // Not logged in — show login prompt
-    return (
-      <Empty className="min-h-screen rounded-none bg-background">
-        <EmptyHeader>
-          <EmptyTitle className="text-xl font-semibold">{t('workspaceGate.signInTitle')}</EmptyTitle>
-          <EmptyDescription>{t('workspaceGate.signInBody')}</EmptyDescription>
-        </EmptyHeader>
-        {/* Redirects to the central login page (openagents.org/login), which
-            offers all supported methods — not just Google — so the label/icon
-            stay method-neutral. */}
-        <EmptyContent>
-          <Button size="lg" onClick={() => goToCentralLogin(signIn)}>
-            <LogIn data-icon="inline-start" />
-            {t('workspaceGate.logIn')}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
-
-  return <WorkspaceAccessGate onOpened={handleOpened} />;
+  if (loading || !idToken) return <WorkspaceLoadingSplash />;
+  return <BearerWorkspace workspaceId={workspaceId} idToken={idToken} />;
 }
 
 export default function WorkspacePage({

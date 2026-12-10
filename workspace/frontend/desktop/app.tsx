@@ -3,7 +3,7 @@ import { ThemeProvider, useTheme } from 'next-themes';
 
 import { Toaster } from '@/components/ui/sonner';
 import { DialogsProvider } from '@/components/ui/dialogs-provider';
-import { OpenAgentsAuthProvider } from '@/lib/openagents-auth-context';
+import { WorkspaceAuthProvider } from '@/lib/workspace-auth-context';
 import { I18nProvider, isLocale, useI18n, detectBrowserLocale } from '@/lib/i18n';
 
 import Home from '@/app/page';
@@ -239,11 +239,11 @@ export default function App(): React.JSX.Element {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <I18nProvider initialLocale={initialLocale} hasStoredLocale={!!host}>
         <AppearanceSync />
-        <OpenAgentsAuthProvider>
+        <WorkspaceAuthProvider>
           <DialogsProvider>
             <DesktopRouter routes={ROUTES} notFound={<NotFound />} />
           </DialogsProvider>
-        </OpenAgentsAuthProvider>
+        </WorkspaceAuthProvider>
         {/* Top-placed toasts (the bundle update offer) start below the app
             header (card margin + border + 48px header, then a small gap), so
             they never cover its toolbar. Bottom toasts keep sonner's default

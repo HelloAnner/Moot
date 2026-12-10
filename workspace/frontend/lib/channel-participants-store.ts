@@ -11,7 +11,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { workspaceApi } from './api';
-import { useOpenAgentsAuth } from './openagents-auth-context';
+import { useWorkspaceAuth } from './workspace-auth-context';
 import { THREAD_PARTICIPANTS_CHANGED } from './thread-participants';
 import type { ChannelParticipants } from './types';
 
@@ -107,7 +107,7 @@ function subscribe(listener: () => void) {
  * (sign-in, renewed token) re-reads it while the old answer stays on screen.
  */
 export function useChannelParticipants(channel: string | null | undefined, enabled = true): ChannelParticipants | null {
-  const { idToken } = useOpenAgentsAuth();
+  const { idToken } = useWorkspaceAuth();
   const key = channel && enabled && workspaceApi.isConfigured() ? keyFor(channel) : null;
   const data = useSyncExternalStore(
     subscribe,

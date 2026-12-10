@@ -118,8 +118,8 @@ def main(argv=None):
     reset.add_argument("--workspace", metavar="SLUG")
     args = parser.parse_args(argv)
 
-    if not config.LOCAL_AUTH or not local_sessions_enabled():
-        parser.error("Set LOCAL_AUTH=1 and configure WORKSPACE_SESSION_SECRET")
+    if not local_sessions_enabled():
+        parser.error("Configure WORKSPACE_SESSION_SECRET")
     front = urlsplit(config.FRONTEND_BASE_URL)
     if (
         not front.netloc

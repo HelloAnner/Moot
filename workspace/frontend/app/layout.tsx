@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { ThemeProvider } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
-import { OpenAgentsAuthProvider } from '@/lib/openagents-auth-context';
+import { WorkspaceAuthProvider } from '@/lib/workspace-auth-context';
 import { DialogsProvider } from '@/components/ui/dialogs-provider';
 import { I18nProvider } from '@/lib/i18n';
 import { MaintenanceBanner } from '@/components/maintenance/maintenance-banner';
@@ -62,11 +62,11 @@ export default async function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <I18nProvider initialLocale={locale} hasStoredLocale={hasStoredLocale}>
             <MaintenanceBanner />
-            <OpenAgentsAuthProvider>
+            <WorkspaceAuthProvider>
               <DialogsProvider>
                 {children}
               </DialogsProvider>
-            </OpenAgentsAuthProvider>
+            </WorkspaceAuthProvider>
             <Toaster />
           </I18nProvider>
         </ThemeProvider>

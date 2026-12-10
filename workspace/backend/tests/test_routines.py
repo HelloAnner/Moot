@@ -3,6 +3,7 @@
 Tests for routine schedule modes (daily + interval).
 """
 
+from tests.conftest import seed_workspace
 from datetime import datetime, timezone
 
 from app.routers.routines import _compute_next_fires_at
@@ -26,7 +27,7 @@ def _create_payload(workspace, **overrides):
 
 def _other_workspace(client):
     """A second, unrelated workspace with its own token."""
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "Other Workspace",
         "agent_name": "agent-omega",
         "creator_email": "other@example.com",

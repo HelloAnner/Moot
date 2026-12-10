@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ fetchFile: vi.fn(), token: 'sam-session', user: null as null | { email: string } }));
 vi.mock('@/lib/api', () => ({ workspaceApi: {fetchFile:mocks.fetchFile} }));
-vi.mock('@/lib/openagents-auth-context', () => ({ useOpenAgentsAuth: () => ({idToken:mocks.token,user:mocks.user}) }));
+vi.mock('@/lib/workspace-auth-context', () => ({ useWorkspaceAuth: () => ({idToken:mocks.token,user:mocks.user}) }));
 import { resetFileObjectUrlCache, useFileObjectUrl } from './use-file-object-url';
 vi.mock('./file-thumbnail', () => ({ createFileThumbnail: vi.fn(async () => new Blob(['thumbnail'])) }));
 import { createFileThumbnail } from './file-thumbnail';

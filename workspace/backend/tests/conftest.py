@@ -100,10 +100,22 @@ def db():
         session.close()
 
 
+def seed_workspace(client, *, json):
+    """Create test data through the workspace endpoint with a known owner."""
+    from unittest.mock import patch
+    from app.access import get_or_create_user_by_email
+
+    body = dict(json)
+    email = body.pop("creator_email", "test@example.com") or "test@example.com"
+    with patch("app.access.resolve_current_user",
+               side_effect=lambda db, _: get_or_create_user_by_email(db, email)):
+        return client.post("/v1/workspaces", json=body)
+
+
 @pytest.fixture
 def workspace(client, db):
     """Create a workspace and return its details (id, slug, token)."""
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "Test Workspace",
         "agent_name": "agent-alpha",
         "creator_email": "test@example.com",
@@ -127,7 +139,7 @@ def workspace(client, db):
 
 @pytest.fixture(autouse=True)
 def _restore_session_secret():
-    from app.firebase_auth import config
+    from app.config import config
     saved = config.WORKSPACE_SESSION_SECRET
     yield
     config.WORKSPACE_SESSION_SECRET = saved

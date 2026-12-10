@@ -10,7 +10,7 @@
 - In `workspace/backend`, install `requirements.txt`, `pytest`, `pytest-asyncio`, `pytest-aiohttp` and `pytest-mock`, then run `python -m pytest -q`.
 - In `workspace/frontend`, run `npm ci`, `npx next typegen`, `npx tsc --noEmit` and `npm test`.
 - In `packages/agent-connector`, run `npm ci` and `npm test`.
-- Enable local accounts with `LOCAL_AUTH=1` on the backend and `NEXT_PUBLIC_AUTH_MODE=local` at frontend build time. Set `WORKSPACE_SESSION_SECRET` and `FRONTEND_BASE_URL`. After building the database, run `python -m app.scripts.local_auth bootstrap --email owner@example.com --create-workspace Moot` on the server.
+- Moot uses local accounts. Set `WORKSPACE_SESSION_SECRET` and `FRONTEND_BASE_URL`. After building the database, run `python -m app.scripts.local_auth bootstrap --email owner@example.com --create-workspace Moot` on the server.
 
 ## Commits and pull requests
 

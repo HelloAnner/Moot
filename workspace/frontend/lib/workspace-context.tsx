@@ -6,7 +6,7 @@ import React, { createContext, useContext, useCallback, useEffect, useMemo, useR
 import { useMe } from '@/hooks/use-me';
 import { ApiError, workspaceApi } from './api';
 import { StopRequestTracker, confirmsStop } from './stop-requests';
-import { useOpenAgentsAuth } from './openagents-auth-context';
+import { useWorkspaceAuth } from './workspace-auth-context';
 import { generateUserId, getStoredIdentity, storeIdentity } from './identity';
 import { networkAgentToWorkspaceAgent, networkChannelToSession } from './types';
 import { desktopHost, requestedDesktopThread } from './desktop-host';
@@ -47,7 +47,7 @@ import type { ChannelVisibility } from './types'; // v1.1 M1
 import type { ArtifactVisibility } from './types'; // permission model v1.1
 
 function useWorkspaceIdentity() {
-  const { user } = useOpenAgentsAuth();
+  const { user } = useWorkspaceAuth();
   const [localIdentity, setLocalIdentity] = useState<WorkspaceIdentity>(() => {
     const stored = typeof window !== 'undefined' ? getStoredIdentity() : null;
     const id = stored?.id || (typeof window !== 'undefined' ? generateUserId() : '');

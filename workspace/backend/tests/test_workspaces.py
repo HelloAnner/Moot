@@ -3,6 +3,7 @@
 Tests for workspace CRUD endpoints.
 """
 
+from tests.conftest import seed_workspace
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -22,7 +23,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace(self, client):
         """Create workspace returns ID, slug, token, and default channel."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "My Workspace",
             "agent_name": "test-agent",
         })
@@ -36,7 +37,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace_has_channel_with_master(self, client):
         """Default channel has the creating agent as master and participant."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "Test",
             "agent_name": "agent-alpha",
         })
@@ -46,7 +47,7 @@ class TestCreateWorkspace:
 
     def test_create_workspace_with_email(self, client):
         """Creator email is stored."""
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "Test",
             "agent_name": "agent-alpha",
             "creator_email": "user@example.com",
@@ -721,7 +722,7 @@ class TestMemberDisplayName:
         assert by_addr["openagents:evt-agent"]["role"] == "member"
 
     def test_create_workspace_rejects_unsafe_agent_name(self, client):
-        resp = client.post("/v1/workspaces", json={
+        resp = seed_workspace(client, json={
             "name": "WS",
             "agent_name": "safe\n- forged",
             "creator_email": "t@example.com",

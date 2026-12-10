@@ -7,8 +7,8 @@ const state = vi.hoisted(() => ({
   login: vi.fn(), replace: vi.fn(), accept: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: state.replace }) }));
-vi.mock('@/lib/openagents-auth-context', () => ({ useOpenAgentsAuth: () => state.auth }));
-vi.mock('@/lib/auth-redirects', () => ({ goToCentralLogin: state.login, goToCentralLogout: vi.fn() }));
+vi.mock('@/lib/workspace-auth-context', () => ({ useWorkspaceAuth: () => state.auth }));
+vi.mock('@/lib/auth-redirects', () => ({ redirectToLogin: state.login, signOutAndRedirect: vi.fn() }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/invite-api', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/invite-api')>(),
@@ -30,7 +30,7 @@ it('uses full login, resumes the same invite, and lands in its workspace', async
   const button = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'invitePage.signInToAccept');
   expect(button).toBeDefined();
   await act(async () => button!.click());
-  expect(state.login).toHaveBeenCalledWith(undefined, { forceCentral: true });
+  expect(state.login).toHaveBeenCalledOnce();
   expect(sessionStorage.getItem('oa-accept-invite')).toBe('invite-123');
   await act(async () => root.unmount());
   state.auth.user = { email: 'person@example.com' }; state.auth.idToken = 'login-token';

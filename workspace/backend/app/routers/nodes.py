@@ -100,7 +100,7 @@ def _machine_token_ok(db: Session, token, workspace, node) -> bool:
     if not (node.owner_email or workspace.legacy_machine_access):
         return False
     if node.token and token == node.token:
-        return not config.LOCAL_AUTH or db.scalar(select(Node.id).where(
+        return db.scalar(select(Node.id).where(
             Node.id == node.id, Node.token == token, node_owner_allows_token(),
         )) is not None
     return bool(node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)

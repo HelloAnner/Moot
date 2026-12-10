@@ -5,6 +5,7 @@ Tests for the server-side fetch chain (POST /v1/fetch).
 HTTP is mocked; text extraction and access-wall detection are real.
 """
 
+from tests.conftest import seed_workspace
 import logging
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -22,7 +23,7 @@ from app.routers.fetch import (
 
 
 def _create_workspace(client):
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "Fetch Test Workspace",
         "agent_name": "agent-fetch",
         "creator_email": "test@example.com",

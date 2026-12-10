@@ -1,11 +1,4 @@
-import { LOCAL_AUTH } from './auth-mode';
-
-const HOSTED_API = 'https://workspace-endpoint.openagents.org';
-
-/** Preview CSP permits assets on the backend origin and ticket path. The web
- * API proxy changes both, so ticket-scoped frames must use the direct endpoint.
- * Creating the preview ticket still uses the normal authenticated transport.
- */
+/** Leave the base empty to use the same-origin workspace API proxy. */
 export function getApiBaseUrl(configured = process.env.NEXT_PUBLIC_API_URL): string {
-  return (configured || (LOCAL_AUTH ? '/' : HOSTED_API)).replace(/\/+$/, '');
+  return (configured || '').replace(/\/+$/, '');
 }

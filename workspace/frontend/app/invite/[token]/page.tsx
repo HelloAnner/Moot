@@ -6,10 +6,9 @@ import { LogIn, Mail, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
 import { getInvitePeek, acceptInvite, inviteLandingPath, registerInvite, type InvitePeek } from '@/lib/invite-api';
 import { Input } from '@/components/ui/input';
-import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { LocalAuthError, saveWorkspaceSession, workspaceSessionFromResponse } from '@/lib/workspace-session';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { goToCentralLogin, goToCentralLogout } from '@/lib/auth-redirects';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
+import { redirectToLogin, signOutAndRedirect } from '@/lib/auth-redirects';
 import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -23,7 +22,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   const { token } = use(params);
   const router = useRouter();
   const t = useT();
-  const { user, idToken, loading: authLoading, signOut, adoptWorkspaceSession } = useOpenAgentsAuth();
+  const { user, idToken, loading: authLoading, signOut, adoptWorkspaceSession } = useWorkspaceAuth();
 
   const [peek, setPeek] = useState<InvitePeek | null>(null);
   const [peekError, setPeekError] = useState(false);
@@ -33,7 +32,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const needsPassword = LOCAL_AUTH && peek?.accountState === 'needs_password';
+  const needsPassword = peek?.accountState === 'needs_password';
 
   const register = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -193,7 +192,7 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
               type="button"
               mode="link"
               className="text-xs whitespace-normal text-inherit underline hover:text-foreground"
-              onClick={() => goToCentralLogout(signOut)}
+              onClick={() => signOutAndRedirect(signOut)}
             >
               {t('invitePage.switchAccount')}
             </Button>
@@ -201,15 +200,14 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         </div>
       ) : (
         <div className="space-y-3">
-          {/* goToCentralLogin round-trips back to this invite URL. */}
+          {/* Sign-in returns back to this invite URL. */}
           <Button className="w-full" onClick={() => {
             try { sessionStorage.setItem('oa-accept-invite', token); } catch { /* Join button remains available after login. */ }
-            goToCentralLogin(undefined, { forceCentral: true });
+            redirectToLogin();
           }}>
             <LogIn className="size-4" />
             {t('invitePage.signInToAccept')}
           </Button>
-          {!LOCAL_AUTH && <p className="text-xs text-muted-foreground">{t('invitePage.signInHint')}</p>}
         </div>
       )}
       {acceptError && <p role="alert" className="text-xs text-destructive">{acceptError}</p>}

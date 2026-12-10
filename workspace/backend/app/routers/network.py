@@ -133,25 +133,10 @@ def _check_lifecycle_auth(
     token: Optional[str],
     authorization: Optional[str],
 ):
-    """Credential check for /v1/leave and /v1/heartbeat.
-
-    Both endpoints historically self-supplied the workspace token to the
-    pipeline, so any caller who knew the slug could drive them. Our clients
-    have always sent X-Workspace-Token; this starts holding them to it.
-    Returns an error response to hand back, or None to proceed. Local auth
-    always enforces credentials. Other deployments can enable enforcement
-    with ENFORCE_AGENT_LIFECYCLE_AUTH.
-    """
+    """Check the credentials used by an agent lifecycle request."""
     if _verify_workspace_access(workspace, token, authorization):
         return None
-    if config.LOCAL_AUTH or config.ENFORCE_AGENT_LIFECYCLE_AUTH:
-        return json_response(ResponseCode.UNAUTHORIZED, "Invalid credentials")
-    logger.warning(
-        "%s without valid credentials (workspace=%s agent=%s token_present=%s) — "
-        "will be rejected once ENFORCE_AGENT_LIFECYCLE_AUTH is enabled",
-        endpoint, workspace.id, agent_name, bool(token),
-    )
-    return None
+    return json_response(ResponseCode.UNAUTHORIZED, "Invalid credentials")
 
 
 async def _emit_event(event: Event, workspace, db: Session, token: str = None):

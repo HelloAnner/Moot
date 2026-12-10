@@ -18,25 +18,6 @@ def create(client, headers=None):
     return client.post("/v1/workspaces", json={"name": "w"}, headers=headers or {})
 
 
-def test_anonymous_creation_is_limited_per_ip(client, limits):
-    ip_a = {"X-Forwarded-For": "203.0.113.5, 10.0.0.1"}
-    for _ in range(3):
-        assert create(client, ip_a).status_code == 200
-    blocked = create(client, ip_a)
-    assert blocked.status_code == 429
-    assert blocked.json()["data"]["error_code"] == "workspace_rate_limited"
-    # Another address is unaffected.
-    assert create(client, {"X-Forwarded-For": "198.51.100.7"}).status_code == 200
-
-
-def test_configured_client_ip_header_wins(client, limits, monkeypatch):
-    monkeypatch.setattr(workspace_limits, "CLIENT_IP_HEADER", "cf-connecting-ip")
-    for i in range(3):
-        # A rotating X-Forwarded-For can't dodge the limit when the edge header is trusted.
-        assert create(client, {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": f"1.1.1.{i}"}).status_code == 200
-    assert create(client, {"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "1.1.1.99"}).status_code == 429
-
-
 def test_signed_in_user_cap(client, db, workspace, people, limits):
     headers = {"Authorization": "Bearer mia"}
     owned_before = db.query(Workspace).filter(Workspace.creator_email == "mia@acme.test").count()
@@ -56,9 +37,3 @@ def test_archived_workspaces_do_not_count(client, db, workspace, people, limits)
     db.query(Workspace).filter(Workspace.creator_email == "vic@acme.test").update({"status": "archived"})
     db.commit()
     assert create(client, headers).status_code == 200
-
-
-def test_zero_turns_limits_off(client, monkeypatch):
-    monkeypatch.setattr(workspace_limits, "ANON_WORKSPACES_PER_HOUR", 0)
-    for _ in range(5):
-        assert create(client, {"X-Forwarded-For": "203.0.113.5"}).status_code == 200

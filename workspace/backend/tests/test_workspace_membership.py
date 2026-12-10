@@ -10,10 +10,9 @@ import asyncio
 from types import SimpleNamespace
 
 import app.access as access
+from tests.conftest import seed_workspace
 from app.access import (
     get_or_create_user,
-    provision_workspace,
-    reconcile_memberships,
     verify_workspace_access,
 )
 from app.mods.auth import AuthMod
@@ -45,11 +44,6 @@ class TestAccessRules:
         db.add(ws); db.commit()
         assert verify_workspace_access(ws, "nope", None) is False
 
-    def test_open_workspace_grandfathered(self, db):
-        ws = Workspace(name="W", slug="s3", password_hash=None, require_login=False)
-        db.add(ws); db.commit()
-        assert verify_workspace_access(ws, None, None) is True
-
     def test_open_workspace_require_login_denies_anonymous(self, db):
         ws = Workspace(name="W", slug="s4", password_hash=None, require_login=True)
         db.add(ws); db.commit()
@@ -63,13 +57,6 @@ class TestAccessRules:
         db.add(WorkspaceMembership(workspace_id=ws.id, user_id=u.id, role="member"))
         db.commit()
         assert verify_workspace_access(ws, None, "Bearer bob") is True
-
-    def test_legacy_creator_email_fallback_allows(self, db, monkeypatch):
-        _stub_identity(monkeypatch, {"al": _claims("alice@x.com")})
-        ws = Workspace(name="W", slug="s6", password_hash="tok", creator_email="alice@x.com")
-        db.add(ws); db.commit()
-        # No membership row yet — legacy owner email still grants access.
-        assert verify_workspace_access(ws, None, "Bearer al") is True
 
     def test_min_role_enforced(self, db, monkeypatch):
         _stub_identity(monkeypatch, {"m": _claims("m@x.com")})
@@ -91,144 +78,17 @@ class TestAccessRules:
 # Reconciliation & provisioning
 # ---------------------------------------------------------------------------
 
-class TestReconciliation:
-    def test_creator_email_becomes_owner(self, db):
-        ws = Workspace(name="W", slug="r1", password_hash="tok", creator_email="alice@x.com")
-        db.add(ws); db.commit()
-        u = get_or_create_user(db, _claims("alice@x.com"))
-        reconcile_memberships(db, u); db.commit()
-        m = db.query(WorkspaceMembership).filter_by(workspace_id=ws.id, user_id=u.id).one()
-        assert m.role == "owner"
+def test_get_or_create_user_idempotent(db):
+    first = get_or_create_user(db, _claims("test@x.com"))
+    db.commit()
+    assert get_or_create_user(db, _claims("test@x.com")).id == first.id
 
-    def test_collaborator_roles_map(self, db):
-        ws1 = Workspace(name="W1", slug="r2", password_hash="t1")
-        ws2 = Workspace(name="W2", slug="r3", password_hash="t2")
-        db.add_all([ws1, ws2]); db.flush()
-        db.add(WorkspaceCollaborator(workspace_id=ws1.id, email="c@x.com", role="editor"))
-        db.add(WorkspaceCollaborator(workspace_id=ws2.id, email="c@x.com", role="viewer"))
-        db.commit()
-        u = get_or_create_user(db, _claims("c@x.com"))
-        reconcile_memberships(db, u); db.commit()
-        roles = {m.workspace_id: m.role for m in
-                 db.query(WorkspaceMembership).filter_by(user_id=u.id).all()}
-        assert roles[ws1.id] == "member"
-        assert roles[ws2.id] == "viewer"
-
-    def test_reconcile_does_not_downgrade_existing(self, db):
-        ws = Workspace(name="W", slug="r4", password_hash="tok", creator_email="a@x.com")
-        db.add(ws); db.flush()
-        u = get_or_create_user(db, _claims("a@x.com"))
-        # Pre-existing admin membership must survive an owner reconcile pass...
-        db.add(WorkspaceMembership(workspace_id=ws.id, user_id=u.id, role="admin"))
-        db.commit()
-        reconcile_memberships(db, u); db.commit()
-        m = db.query(WorkspaceMembership).filter_by(workspace_id=ws.id, user_id=u.id).one()
-        assert m.role == "admin"
-
-    def test_get_or_create_user_idempotent(self, db):
-        u1 = get_or_create_user(db, _claims("dup@x.com", uid="a")); db.commit()
-        u2 = get_or_create_user(db, _claims("dup@x.com", uid="a")); db.commit()
-        assert u1.id == u2.id
-        assert db.query(User).filter_by(email="dup@x.com").count() == 1
-
-    def test_provision_workspace_owner(self, db):
-        u = get_or_create_user(db, _claims("new@x.com")); db.commit()
-        ws = provision_workspace(db, u); db.commit()
-        assert ws.creator_email == "new@x.com"
-        assert ws.password_hash  # token present for agent/legacy access
-        m = db.query(WorkspaceMembership).filter_by(workspace_id=ws.id, user_id=u.id).one()
-        assert m.role == "owner"
-
-
-# ---------------------------------------------------------------------------
-# GET /v1/account/workspaces — Membership Home endpoint
-# ---------------------------------------------------------------------------
 
 class TestAccountWorkspacesEndpoint:
-    def test_new_user_auto_provisioned(self, client, monkeypatch):
-        _stub_identity(monkeypatch, {"carol": _claims("carol@x.com", name="Carol Smith")})
-        r = client.get("/v1/account/workspaces", headers={"Authorization": "Bearer carol"})
-        assert r.status_code == 200
-        data = r.json()["data"]
-        assert len(data) == 1
-        assert data[0]["role"] == "owner"
-        assert data[0]["name"] == "Carol's workspace"
-        assert data[0]["autoProvisioned"] is True and data[0]["justCreated"] is True
-        again = client.get("/v1/account/workspaces", headers={"Authorization": "Bearer carol"}).json()["data"]
-        assert again[0]["justCreated"] is False
-
-    def test_first_workspace_name_follows_the_browser_language(self, client, monkeypatch):
-        _stub_identity(monkeypatch, {"li": _claims("li@x.com", name="李雷")})
-        data = client.get("/v1/account/workspaces",
-                          headers={"Authorization": "Bearer li", "Accept-Language": "zh-CN,zh;q=0.9"}).json()["data"]
-        assert data[0]["name"] == "李雷 的工作区"
-
-    def test_untouched_first_workspace_is_flagged_next_to_an_invited_one(self, client, db, monkeypatch):
-        from app.models import EventRecord
-        _stub_identity(monkeypatch, {"hal": _claims("hal@x.com")})
-        own = client.get("/v1/account/workspaces", headers=_auth("hal")).json()["data"][0]
-        assert own["untouched"] is None  # nothing to compare with yet, so not asked
-        team = Workspace(name="Team", slug="acc5", password_hash="t", creator_email="boss@x.com")
-        db.add(team); db.flush()
-        db.add(WorkspaceCollaborator(workspace_id=team.id, email="hal@x.com", role="editor"))
-        db.commit()
-        rows = {w["slug"]: w for w in client.get("/v1/account/workspaces", headers=_auth("hal")).json()["data"]}
-        assert rows[own["slug"]]["untouched"] is True
-        assert rows["acc5"]["role"] == "member" and rows["acc5"]["autoProvisioned"] is False
-        db.add(EventRecord(id="e1", network_id=own["workspaceId"], type="workspace.message.posted",
-                           source="human:hal@x.com", target="channel/general", payload={}, timestamp=1))
-        db.commit()
-        rows = {w["slug"]: w for w in client.get("/v1/account/workspaces", headers=_auth("hal")).json()["data"]}
-        assert rows[own["slug"]]["untouched"] is False
-
-    def test_existing_creator_reconciled_not_provisioned(self, client, db, monkeypatch):
-        _stub_identity(monkeypatch, {"dave": _claims("dave@x.com")})
-        ws = Workspace(name="Dave WS", slug="acc1", password_hash="tok", creator_email="dave@x.com")
-        db.add(ws); db.commit()
-        r = client.get("/v1/account/workspaces", headers={"Authorization": "Bearer dave"})
-        data = r.json()["data"]
-        assert len(data) == 1  # reconciled the existing one, did NOT auto-create
-        assert data[0]["slug"] == "acc1"
-        assert data[0]["role"] == "owner"
-
     def test_invalid_identity_unauthorized(self, client, monkeypatch):
         _stub_identity(monkeypatch, {})  # any bearer -> None
         r = client.get("/v1/account/workspaces", headers={"Authorization": "Bearer bad"})
         assert r.status_code == 401
-
-    def test_migrated_user_skips_backfill(self, client, monkeypatch):
-        import app.routers.account as account_router
-        _stub_identity(monkeypatch, {"erin": _claims("erin@x.com")})
-        first = client.get("/v1/account/workspaces", headers=_auth("erin")).json()["data"]
-
-        def fail(*_args, **_kwargs):
-            raise AssertionError("a migrated user must not reconcile or provision again")
-        monkeypatch.setattr(account_router, "reconcile_memberships", fail)
-        monkeypatch.setattr(account_router, "provision_workspace", fail)
-        again = client.get("/v1/account/workspaces", headers=_auth("erin")).json()["data"]
-        assert [{**w, "justCreated": False} for w in first] == again
-
-    def test_legacy_access_added_later_is_still_reconciled(self, client, db, monkeypatch):
-        _stub_identity(monkeypatch, {"fay": _claims("fay@x.com")})
-        assert len(client.get("/v1/account/workspaces", headers=_auth("fay")).json()["data"]) == 1
-        # Legacy email-keyed access granted after the first sign-in.
-        owned = Workspace(name="Owned", slug="acc2", password_hash="t1", creator_email="FAY@x.com")
-        shared = Workspace(name="Shared", slug="acc3", password_hash="t2", creator_email="g@x.com")
-        db.add_all([owned, shared]); db.flush()
-        db.add(WorkspaceCollaborator(workspace_id=shared.id, email="fay@x.com", role="viewer"))
-        db.commit()
-        roles = {w["slug"]: w["role"] for w in client.get("/v1/account/workspaces", headers=_auth("fay")).json()["data"]}
-        assert roles["acc2"] == "owner"
-        assert roles["acc3"] == "viewer"
-        assert len(roles) == 3
-
-    def test_deleted_owned_workspace_does_not_force_backfill(self, db):
-        user = get_or_create_user(db, _claims("gil@x.com"))
-        provision_workspace(db, user)
-        db.add(Workspace(name="Gone", slug="acc4", password_hash="t", creator_email="gil@x.com", status="deleted"))
-        db.commit()
-        assert access.memberships_need_backfill(db, user) is False
-
 
 # ---------------------------------------------------------------------------
 # Phase 3 — require_login default/toggle + team management
@@ -245,18 +105,6 @@ class TestRequireLoginDefault:
         wid = r.json()["data"]["workspaceId"]
         detail = client.get(f"/v1/workspaces/{wid}", headers=_auth("al")).json()["data"]
         assert detail["requireLogin"] is True
-
-    def test_anonymous_created_workspace_enforces_login_too(self, client):
-        # Secure by default: even CLI/anonymous creation starts with
-        # require_login on. Token (machine) access still works throughout.
-        r = client.post("/v1/workspaces", json={"name": "WS", "creator_email": "a@x.com"})
-        data = r.json()["data"]
-        detail = client.get(
-            f"/v1/workspaces/{data['workspaceId']}",
-            headers={"X-Workspace-Token": data["token"]},
-        ).json()["data"]
-        assert detail["requireLogin"] is True
-
 
 class TestRequireLoginToggle:
     def test_owner_can_toggle(self, client, monkeypatch):
@@ -315,7 +163,7 @@ class TestTeamApi:
     def test_token_link_cannot_override_human_access(self, client, monkeypatch):
         _stub_identity(monkeypatch, {"bob": _claims("bob@x.com")})
         # Anonymous workspace with a token (a shared ?token= link).
-        data = client.post("/v1/workspaces", json={"name": "WS", "creator_email": "a@x.com"}).json()["data"]
+        data = seed_workspace(client, json={"name": "WS", "creator_email": "a@x.com"}).json()["data"]
         wid, tok = data["workspaceId"], data["token"]
         # A signed-in nonmember cannot fall back to the machine credential.
         r = client.post(
@@ -368,7 +216,7 @@ class TestProfile:
         assert team[0]["displayName"] == "Ada L."
         assert team[0]["avatarUrl"] == "https://cdn.example.com/a.png"
         # Invite peek shows the custom name.
-        inv = client.post(f"/v1/workspaces/{wid}/invites", json={"role": "member"}, headers=_auth("al")).json()["data"]
+        inv = client.post(f"/v1/workspaces/{wid}/invites", json={"email": "invitee@x.com", "role": "member"}, headers=_auth("al")).json()["data"]
         token = inv["url"].rsplit("/", 1)[-1]
         assert client.get(f"/v1/invites/{token}").json()["data"]["invitedBy"] == "Ada L."
 
@@ -411,7 +259,7 @@ class TestMeEndpoint:
         assert me["effectiveRole"] == "viewer"
 
     def test_token_access_is_owner_equivalent(self, client):
-        data = client.post("/v1/workspaces", json={"name": "WS"}).json()["data"]
+        data = seed_workspace(client, json={"name": "WS"}).json()["data"]
         me = client.get(
             f"/v1/workspaces/{data['workspaceId']}/me",
             headers={"X-Workspace-Token": data["token"]},
@@ -478,24 +326,6 @@ class TestInvites:
         # Email-bound invites are single-use.
         assert client.post(f"/v1/invites/{token}/accept", headers=_auth("bob")).status_code == 400
 
-    def test_open_link_multi_use_and_revoke(self, client, monkeypatch):
-        wid = self._ws(client, monkeypatch, {"bob": _claims("bob@x.com"), "cy": _claims("cy@x.com")})
-        inv = client.post(
-            f"/v1/workspaces/{wid}/invites", json={"role": "viewer"}, headers=_auth("al"),
-        ).json()["data"]
-        assert inv["email"] is None
-        token = inv["url"].rsplit("/", 1)[-1]
-
-        assert client.post(f"/v1/invites/{token}/accept", headers=_auth("bob")).status_code == 200
-        assert client.post(f"/v1/invites/{token}/accept", headers=_auth("cy")).status_code == 200
-        roles = {m["email"]: m["role"] for m in client.get(f"/v1/workspaces/{wid}/team", headers=_auth("al")).json()["data"]}
-        assert roles["bob@x.com"] == "viewer" and roles["cy@x.com"] == "viewer"
-
-        # Revoke kills the link.
-        assert client.delete(f"/v1/workspaces/{wid}/invites/{inv['inviteId']}", headers=_auth("al")).status_code == 200
-        _stub_identity(monkeypatch, {"dan": _claims("dan@x.com")})
-        assert client.post(f"/v1/invites/{token}/accept", headers=_auth("dan")).status_code == 400
-
     def test_accept_never_downgrades(self, client, monkeypatch):
         wid = self._ws(client, monkeypatch, {"bob": _claims("bob@x.com")})
         client.post(f"/v1/workspaces/{wid}/team", json={"email": "bob@x.com", "role": "admin"}, headers=_auth("al"))
@@ -511,7 +341,7 @@ class TestInvites:
         _stub_identity(monkeypatch, {"al": _claims("raphael@uaca.com", name=None)})
         wid = client.post("/v1/workspaces", json={"name": "WS"}, headers=_auth("al")).json()["data"]["workspaceId"]
         inv = client.post(
-            f"/v1/workspaces/{wid}/invites", json={"role": "member"}, headers=_auth("al"),
+            f"/v1/workspaces/{wid}/invites", json={"email": "invitee@x.com", "role": "member"}, headers=_auth("al"),
         ).json()["data"]
         token = inv["url"].rsplit("/", 1)[-1]
         data = client.get(f"/v1/invites/{token}").json()["data"]
@@ -565,12 +395,6 @@ class TestViewerEnforcement:
         ws = Workspace(name="W", slug="ve3", password_hash="tok", require_login=True)
         db.add(ws); db.commit()
         assert self._process(db, ws, token="tok") is not None
-
-    def test_anonymous_allowed_on_open_workspace(self, db):
-        ws = Workspace(name="W", slug="ve4", password_hash=None, require_login=False)
-        db.add(ws); db.commit()
-        assert self._process(db, ws) is not None
-
 
 class TestViewerToken:
     def test_viewer_gets_null_token_owner_gets_token(self, client, monkeypatch):

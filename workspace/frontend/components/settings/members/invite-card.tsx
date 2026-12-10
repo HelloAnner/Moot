@@ -1,14 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Link2, Mail } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { roleLabel } from '@/lib/roles';
@@ -24,7 +23,6 @@ export function InviteCard({ onInvited }: { onInvited: () => Promise<void> }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<WorkspaceRole>('member');
   const [sending, setSending] = useState(false);
-  const [linkBusy, setLinkBusy] = useState(false);
 
   const sendInvite = async () => {
     const address = email.trim().toLowerCase();
@@ -52,31 +50,10 @@ export function InviteCard({ onInvited }: { onInvited: () => Promise<void> }) {
 
   // Open shareable link: role-limited, expiring, revocable — never the
   // workspace machine token.
-  const createLink = async () => {
-    setLinkBusy(true);
-    try {
-      const invite = await workspaceApi.createInvite(role);
-      await onInvited();
-      const copied = await copyText(invite.url);
-      toast.success(copied ? t('admin.linkCopied') : t('admin.linkCreated'));
-    } catch {
-      toast.error(t('admin.inviteFailed'));
-    } finally {
-      setLinkBusy(false);
-    }
-  };
-
   return (
     <SettingsCard
       title={t('admin.inviteTitle')}
-      description={t(LOCAL_AUTH ? 'localAccount.inviteHint' : 'admin.inviteHint')}
-      footerHint={LOCAL_AUTH ? undefined : t('admin.inviteLinkHint')}
-      footer={!LOCAL_AUTH && (
-        <Button variant="outline" size="sm" onClick={createLink} disabled={linkBusy}>
-          {linkBusy ? <Spinner data-icon="inline-start" /> : <Link2 data-icon="inline-start" />}
-          {t('admin.createInviteLink')}
-        </Button>
-      )}
+      description={t('localAccount.inviteHint')}
     >
       <div className="flex flex-wrap items-center gap-2">
         <Input

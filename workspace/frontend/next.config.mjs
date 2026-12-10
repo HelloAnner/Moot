@@ -35,8 +35,8 @@ const nextConfig = {
   async rewrites() {
     return [
       {
-        source: '/wsapi/:path*',
-        destination: `${process.env.WORKSPACE_DEV_API_TARGET || 'https://workspace-endpoint.openagents.org'}/:path*`,
+        source: '/v1/:path*',
+        destination: `${process.env.WORKSPACE_DEV_API_TARGET || 'http://127.0.0.1:8000'}/v1/:path*`,
       },
     ];
   },

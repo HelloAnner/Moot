@@ -2,14 +2,14 @@
 import { useEffect, useState } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { workspaceApi } from '@/lib/api';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { ArtifactBody, readArtifactResponse, type LoadedArtifact } from './artifact-body';
 import type { ArtifactReference } from '@/lib/thread-artifacts';
 
 export function ArtifactContent({ artifact, revision }: { artifact: ArtifactReference; revision: number }) {
   const { files } = useWorkspace();
-  const { idToken } = useOpenAgentsAuth();
+  const { idToken } = useWorkspaceAuth();
   const file = artifact.kind === 'file' ? files.find(f => f.id === artifact.id) : null;
   const [loaded, setLoaded] = useState<(LoadedArtifact & { key: string }) | null>(null);
   const key = `${artifact.kind}:${artifact.id}:${revision}:${idToken}`;

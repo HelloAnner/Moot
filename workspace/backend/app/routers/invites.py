@@ -185,10 +185,10 @@ def get_invite(token: str, db: Session = Depends(get_db)):
     invite, workspace = _load(db, token)
     if invite is None or workspace is None or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Invite not found")
-    if config.LOCAL_AUTH and not invite.email:
+    if not invite.email:
         return json_response(ResponseCode.NOT_FOUND, "Invite not found")
     account_state = None
-    if config.LOCAL_AUTH and invite.email and _status(invite) == "pending":
+    if invite.email and _status(invite) == "pending":
         password_set = db.scalar(select(User.password_hash.is_not(None)).where(User.email == invite.email))
         account_state = "has_password" if password_set else "needs_password"
     return success_response({
@@ -248,8 +248,6 @@ class InviteRegistrationRequest(BaseModel):
 
 @router.post("/{token}/register")
 def register_invite(token: str, body: InviteRegistrationRequest, db: Session = Depends(get_db)):
-    if not config.LOCAL_AUTH:
-        return json_response(ResponseCode.NOT_FOUND, "Sign-in method unavailable")
     if not local_sessions_enabled():
         return json_response(ResponseCode.INTERNAL_ERROR, "Local sessions are not configured", status_code=503)
     invite, workspace = _load(db, token, lock=True)
@@ -276,7 +274,7 @@ def register_invite(token: str, body: InviteRegistrationRequest, db: Session = D
 def _unusable_invite(invite, workspace):
     if invite is None or workspace is None or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Invite not found")
-    if config.LOCAL_AUTH and not invite.email:
+    if not invite.email:
         return json_response(ResponseCode.BAD_REQUEST, "An email-bound invite is required")
     status = _status(invite)
     if status != "pending":

@@ -18,6 +18,7 @@ The Chromium tests skip when no browser binary is installed (the production
 image does not ship one); the rest always run.
 """
 
+from tests.conftest import seed_workspace
 import asyncio
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -244,7 +245,7 @@ class TestRedirectCookies:
 
 
 def _create_workspace(client):
-    resp = client.post("/v1/workspaces", json={
+    resp = seed_workspace(client, json={
         "name": "SSRF Boundary Workspace",
         "agent_name": "agent-ssrf",
         "creator_email": "test@example.com",

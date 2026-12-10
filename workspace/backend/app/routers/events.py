@@ -207,9 +207,6 @@ def _resolve_and_auth_cached(db, network, token, authorization):
             meta = None
         if meta and meta.get("id"):
             ph_sha = meta.get("ph_sha")
-            if ph_sha is None and not config.LOCAL_AUTH:
-                # Public workspace (no password) — token path grants access.
-                return meta["id"], None, False, None
             if token and hashlib.sha256(token.encode("utf-8")).hexdigest() == ph_sha:
                 return meta["id"], None, machine_only, None
             # token missing/mismatch → fall through for bearer/collaborator auth
@@ -1470,7 +1467,7 @@ def _stream_machine_token_valid(workspace_id, token):
 
 
 async def _machine_stream_revoked(workspace_id, token, authorization):
-    if not config.LOCAL_AUTH or not token or (authorization and not repeats_machine_token(token, authorization)):
+    if not token or (authorization and not repeats_machine_token(token, authorization)):
         return False
     return not await run_in_threadpool(_stream_machine_token_valid, workspace_id, token)
 

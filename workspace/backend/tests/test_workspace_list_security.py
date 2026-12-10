@@ -1,4 +1,5 @@
 """CVE-2026-108739: identity-scoped listing and secret-free serialization."""
+from tests.conftest import seed_workspace
 from sqlalchemy import select
 from app.models import Workspace
 from tests.test_visibility import _bearer, no_push, people  # noqa: F401
@@ -23,7 +24,7 @@ def test_list_requires_identity_even_with_workspace_token(client, workspace):
 def test_list_scoped_to_membership_and_filters_cannot_expand_access(client, workspace, people, db):
     _configure(db, workspace)
     # All three people are members of the fixture workspace, but none owns this one.
-    other = client.post('/v1/workspaces', json={'name': 'Other', 'creator_email': 'outsider@example.test'}).json()['data']
+    other = seed_workspace(client, json={'name': 'Other', 'creator_email': 'outsider@example.test'}).json()['data']
     for name in ('adam', 'mia', 'vic'):
         r = client.get('/v1/workspaces', headers=_bearer(name, workspace))
         assert r.status_code == 200
@@ -34,14 +35,14 @@ def test_list_scoped_to_membership_and_filters_cannot_expand_access(client, work
     assert other['workspaceId'] != workspace['id']
 
 
-def test_legacy_creator_and_collaborator_still_have_access(client, workspace, people, db):
+def test_only_memberships_grant_access(client, workspace, people, db):
     from app.models import WorkspaceCollaborator
-    created = client.post('/v1/workspaces', json={'name': 'Legacy', 'creator_email': 'mia@acme.test'}).json()['data']
+    created = seed_workspace(client, json={'name': 'Legacy', 'creator_email': 'mia@acme.test'}).json()['data']
     db.add(WorkspaceCollaborator(workspace_id=created['workspaceId'], email='vic@acme.test', role='viewer'))
     db.commit()
     for name in ('mia', 'vic'):
         rows = client.get('/v1/workspaces', headers=_bearer(name)).json()['data']
-        assert created['workspaceId'] in {w['workspaceId'] for w in rows}
+        assert (created['workspaceId'] in {w['workspaceId'] for w in rows}) is (name == 'mia')
 
 
 def test_get_and_patch_never_return_raw_secret_and_preserve_stored_keys(client, workspace, db):

@@ -17,39 +17,7 @@ class Config:
         "postgresql://postgres:dev@localhost:5432/openagents_workspace",
     )
 
-    # Auth mode: "workspace_token" (self-hosted) or "firebase" (hosted)
-    AUTH_MODE: str = os.environ.get("AUTH_MODE", "workspace_token")
-    LOCAL_AUTH: bool = os.environ.get("LOCAL_AUTH", "").strip() == "1"
-
-    # Firebase (used for user login on workspace.openagents.org).
-    #
-    # Intentionally empty by default. A project id is all _init_firebase() needs
-    # to verify tokens (no service account required), so a non-empty default
-    # makes every deployment trust identity tokens issued by that project. For a
-    # self-hosted instance that means accepting logins from an identity tenant
-    # its operator does not control: any holder of an account there can call
-    # POST /v1/workspaces/{id}/claim, which takes a bearer and no workspace
-    # token, and claim any workspace whose creator_email is unset. The hosted
-    # deployment sets this explicitly via the environment.
-    FIREBASE_PROJECT_ID: str = os.environ.get("FIREBASE_PROJECT_ID", "")
-
-    # Firebase service account credentials, the whole JSON key file as a
-    # single-line string. Optional for login (verifying an ID token needs only
-    # FIREBASE_PROJECT_ID plus Google's public certs).
-    FIREBASE_CREDENTIALS_JSON: str = os.environ.get("FIREBASE_CREDENTIALS_JSON", "")
-
-    # Firebase Web API key of the same project — the public key that ships in
-    # the web client bundle. Used server-side to exchange the openagents.org
-    # login-handoff custom token via the Identity Toolkit REST API on behalf of
-    # browsers that cannot reach Google themselves (mainland China).
-    FIREBASE_WEB_API_KEY: str = os.environ.get(
-        "FIREBASE_WEB_API_KEY", "AIzaSyCXgN-7HfgAQiN0pRKqGi8jMbGGo9e9X34"
-    )
-
-    # Workspace-issued login session (HS256 JWT). Minted by POST /v1/auth/session
-    # after a server-side custom-token exchange and accepted as an identity
-    # bearer alongside Firebase / Apple ID tokens, so a signed-in browser never
-    # has to talk to Google. Unset = the endpoint is disabled (503).
+    # Signing key for workspace account sessions.
     WORKSPACE_SESSION_SECRET: str = os.environ.get("WORKSPACE_SESSION_SECRET", "")
     WORKSPACE_SESSION_TTL_DAYS: int = int(os.environ.get("WORKSPACE_SESSION_TTL_DAYS", "30"))
     # A session can be renewed (POST /v1/auth/session/renew) for this long after
@@ -59,31 +27,12 @@ class Config:
         os.environ.get("WORKSPACE_SESSION_MAX_AGE_DAYS", "90")
     )
 
-    # Sign in with Apple. Native ("Sign in with Apple" on the iOS app) issues an
-    # identity token whose `aud` is the app's bundle id; web/services flows use
-    # the Services ID instead. Accept a comma-separated allowlist so both work.
-    #
-    # Empty by default for the same reason as FIREBASE_PROJECT_ID: a bundle id
-    # baked in here is an identity tenant every deployment would trust. Set it
-    # in the environment for the deployment that owns that bundle id.
-    APPLE_CLIENT_IDS: str = os.environ.get("APPLE_CLIENT_IDS", "")
-
-    # Apple push used to be sent direct to APNs from here (APNS_AUTH_KEY /
-    # APNS_KEY_ID / APNS_TEAM_ID / APNS_BUNDLE_ID / APNS_ENVIRONMENT). It now
-    # goes through FCM like Android does, so those vars are gone: upload the
-    # .p8 key to the Firebase console (Project settings → Cloud Messaging →
-    # APNs Authentication Key) instead, and set FIREBASE_CREDENTIALS_JSON here.
 
     # Identity mode: "standalone" (own agent table) or "shared" (external agent_ids)
     IDENTITY_MODE: str = os.environ.get("IDENTITY_MODE", "standalone")
 
     # Agent offline timeout in seconds
     AGENT_TIMEOUT_SECONDS: int = int(os.environ.get("AGENT_TIMEOUT_SECONDS", "60"))
-
-    # Reject /v1/leave and /v1/heartbeat calls that lack valid workspace
-    # credentials. Off by default for one release (warn-and-accept) so any
-    # client that never sent a token keeps working while offenders are logged.
-    ENFORCE_AGENT_LIFECYCLE_AUTH: bool = os.environ.get("ENFORCE_AGENT_LIFECYCLE_AUTH", "false").lower() in ("true", "1", "yes")
 
     # CORS origins (comma-separated)
     CORS_ORIGINS: str = os.environ.get("CORS_ORIGINS", "*")
@@ -123,7 +72,7 @@ class Config:
     # Invitations & transactional email. Invite links point at the workspace
     # frontend; email delivery goes through Resend when a key is configured
     # (otherwise invites are created but the email step is skipped).
-    FRONTEND_BASE_URL: str = os.environ.get("FRONTEND_BASE_URL", "https://workspace.openagents.org")
+    FRONTEND_BASE_URL: str = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000")
     RESEND_API_KEY: str = os.environ.get("RESEND_API_KEY", "")
     EMAIL_FROM: str = os.environ.get("EMAIL_FROM", "OpenAgents <noreply@openagents.org>")
     INVITE_TTL_DAYS: int = int(os.environ.get("INVITE_TTL_DAYS", "7"))

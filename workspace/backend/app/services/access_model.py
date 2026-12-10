@@ -429,13 +429,7 @@ def workspace_human_role(db: Session, workspace: Workspace, email: Optional[str]
         .where(WorkspaceMembership.workspace_id == workspace.id, func.lower(User.email) == email)
         .limit(1)
     ).scalar()
-    if role or config.LOCAL_AUTH:
-        return role
-    for c in (workspace.collaborators or []):
-        if _norm(c.email) == email:
-            r = c.role or "editor"
-            return "member" if r == "editor" else ("guest" if r == "guest" else "viewer")
-    return "owner" if _norm(workspace.creator_email) == email else None
+    return role
 
 
 def group_members(db: Session, workspace: Workspace, group: SecurityGroup) -> List[dict]:

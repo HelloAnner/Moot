@@ -1,5 +1,6 @@
 """Only mentions of agents on an issue dispatch work."""
 
+from tests.conftest import seed_workspace
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
 
@@ -153,8 +154,7 @@ def test_pagination_search_and_filter(client, workspace):
 
 def test_workspace_isolation_and_credentials(client, workspace):
     issue = create(client, workspace)
-    raw = client.post(
-        "/v1/workspaces", json={"name": "Other", "agent_name": "other-agent"}
+    raw = seed_workspace(client, json={"name": "Other", "agent_name": "other-agent"}
     ).json()["data"]
     other = {"id": raw["workspaceId"], "token": raw["token"]}
     assert (
@@ -537,7 +537,7 @@ def test_invalid_issue_participants_are_atomic(client, workspace, two_members, p
 
 def test_participants_cannot_be_added_to_another_workspace_issue(client, workspace):
     issue = create(client, workspace)
-    data = client.post("/v1/workspaces", json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
+    data = seed_workspace(client, json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
     other = {"id": data["workspaceId"], "token": data["token"]}
     response = client.post(path(other, f"/{issue['id']}/participants"), headers=headers(other),
                            json={"participants": [{"kind": "agent", "id": "agent-alpha"}]})
@@ -948,7 +948,7 @@ def test_request_context_checks_access_before_saving_or_dispatching(client, work
     if selection == 'missing': selected = 'missing-knowledge'
     if selection == 'deleted': entry.status = 'deleted'
     if selection == 'foreign':
-        other = client.post('/v1/workspaces', json={'name': 'Other workspace'}).json()['data']
+        other = seed_workspace(client, json={'name': 'Other workspace'}).json()['data']
         entry.workspace_id = other['workspaceId']
     db.commit()
     with patch('app.routers.issues._emit_event_blocking') as emit:
@@ -1107,7 +1107,7 @@ def test_comment_attachments_are_saved_and_shown(client, workspace, db, two_memb
 
 def test_comment_attachments_reject_foreign_and_unreadable_files(client, workspace, db, two_members):
     from app.models import FileRecord
-    data = client.post("/v1/workspaces", json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
+    data = seed_workspace(client, json={"name": "Other", "agent_name": "other-agent"}).json()["data"]
     db.add_all([
         FileRecord(id='foreign', workspace_id=data['workspaceId'], filename='x.png', content_type='image/png',
                    size=3, storage_key='k', uploaded_by='human:ann@acme.test', owner='ann@acme.test',

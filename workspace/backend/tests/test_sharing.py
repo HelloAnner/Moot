@@ -576,7 +576,7 @@ class TestTargetedInvites:
         _create_thread(client, workspace, name="task:t1", by="mia")
         db.add(KanbanTask(id="t1", workspace_id=workspace["id"], title="Ship v1.1", created_by="human:mia", channel_name="task:t1"))
         db.commit()
-        r = _create_invite(client, workspace, _tok(workspace), email="zoe@acme.test", target_kind="task", target_id="t1")
+        r = _create_invite(client, workspace, _bearer("adam"), email="zoe@acme.test", target_kind="task", target_id="t1")
         assert r.status_code == 200, r.text
         token = r.json()["data"]["url"].rsplit("/", 1)[1]
         assert client.get(f"/v1/invites/{token}").json()["data"]["target_title"] == "Ship v1.1"
@@ -586,8 +586,8 @@ class TestTargetedInvites:
         zoe_ch, _ = _discover(client, workspace, _bearer("zoe"))
         assert "task:t1" in zoe_ch
 
-    def test_open_invite_without_target_is_unchanged(self, client, workspace, people):
-        r = _create_invite(client, workspace, _bearer("adam", workspace), role="viewer")
+    def test_email_invite_without_target_lands_on_workspace(self, client, workspace, people):
+        r = _create_invite(client, workspace, _bearer("adam", workspace), role="viewer", email="zoe@acme.test")
         token = r.json()["data"]["url"].rsplit("/", 1)[1]
         peek = client.get(f"/v1/invites/{token}").json()["data"]
         assert peek["target_kind"] is None and peek["target_title"] is None

@@ -1,6 +1,6 @@
 import { getApiBaseUrl } from '@/lib/api-base';
 // Membership Home API — the signed-in user's workspaces, keyed to their
-// verified identity (Firebase/Apple bearer), served by the workspace backend's
+// a verified workspace session, served by the workspace backend's
 // GET /v1/account/workspaces. That endpoint also reconciles legacy email-based
 // access into memberships and auto-provisions an empty workspace for brand-new
 // users, so a freshly signed-in user always has at least one entry.
@@ -83,27 +83,4 @@ export function createAccountWorkspace(
     method: 'POST',
     body: JSON.stringify({ name }),
   });
-}
-
-/**
- * "Add this workspace to my account" — when a signed-in user opens a workspace
- * via a shared ?token= link, persist them as a member so it appears on their
- * Membership Home next time. Idempotent and best-effort; failures are ignored.
- */
-export async function joinWorkspaceSelf(
-  workspaceId: string,
-  idToken: string,
-  workspaceToken: string,
-): Promise<void> {
-  try {
-    await fetch(`${API_URL}/v1/workspaces/${workspaceId}/team/self`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'X-Workspace-Token': workspaceToken,
-      },
-    });
-  } catch {
-    /* best-effort */
-  }
 }

@@ -1,8 +1,6 @@
 'use client';
 
-import { LOCAL_AUTH } from '@/lib/auth-mode';
-import { goToCentralLogout, redirectToLogin } from '@/lib/auth-redirects';
-import { SelfHostedEntry } from '@/components/self-hosted-entry';
+import { signOutAndRedirect, redirectToLogin } from '@/lib/auth-redirects';
 import { desktopHost, hintTabTitle } from '@/lib/desktop-host';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -12,7 +10,7 @@ import { Plus, LogOut, Clock, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
 import { useConfirm } from '@/components/ui/dialogs-provider';
 import { Input } from '@/components/ui/reui/input';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { listAccountWorkspaces, createAccountWorkspace, type AccountWorkspace } from '@/lib/account-api';
 import { useCreateWorkspace } from '@/hooks/use-create-workspace';
 import { useFormatters, useT, type MessageKey } from '@/lib/i18n';
@@ -368,19 +366,7 @@ function MembershipHome({
       confirmText: t('userMenu.signOut'),
       destructive: true,
     });
-    if (!ok) return;
-    if (LOCAL_AUTH) { await goToCentralLogout(async () => onSignOut()); return; }
-    try {
-      await onSignOut();
-    } catch {
-      /* already signed out */
-    }
-    // Also end the central openagents.org session — otherwise the login
-    // redirect immediately re-authenticates and bounces back here. On localhost
-    // there's no central login, so just fall through to the inline sign-in gate.
-    if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !desktopHost()) {
-      window.location.href = 'https://openagents.org/logout';
-    }
+    if (ok) await signOutAndRedirect(async () => onSignOut());
   };
 
   // The launcher's title-bar Sign out lands here, to ask with the same dialog.
@@ -536,80 +522,13 @@ function MembershipHome({
   );
 }
 
-// Not signed in on the OpenAgents-hosted app. Preferred flow: bounce once to the
-// central login on openagents.org, which hands the session back via
-// /auth/callback. But if we come back still unauthenticated (e.g. the handoff
-// endpoint is unavailable), we must NOT bounce again — that's an infinite loop.
-// After one failed round-trip (or on localhost) we fall back to signing in
-// directly on this origin, which always works.
-const LOGIN_BOUNCE_KEY = 'oa_login_bounce_at';
-
-function SignInGate({ signIn }: { signIn: () => Promise<void> }) {
-  const t = useT();
-  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || !!desktopHost());
-  const [showInline, setShowInline] = useState(false);
+export default function HomePage() {
+  const { user, idToken, loading, signOut } = useWorkspaceAuth();
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (LOCAL_AUTH) { redirectToLogin(); return; }
-    if (isLocal) {
-      setShowInline(true);
-      return;
-    }
-    // If we bounced to central login recently and are back here still logged
-    // out, the round-trip failed — stop looping and offer inline sign-in.
-    const last = Number(sessionStorage.getItem(LOGIN_BOUNCE_KEY) || 0);
-    if (last && Date.now() - last < 60_000) {
-      sessionStorage.removeItem(LOGIN_BOUNCE_KEY);
-      setShowInline(true);
-      return;
-    }
-    sessionStorage.setItem(LOGIN_BOUNCE_KEY, String(Date.now()));
-    const returnTo = encodeURIComponent(window.location.href);
-    window.location.replace(`https://openagents.org/login?returnTo=${returnTo}`);
-  }, [isLocal]);
+    if (!loading && (!user || !idToken)) redirectToLogin();
+  }, [loading, user, idToken]);
 
-  if (!showInline) return <FullscreenSpinner />;
-
-  return (
-    <div
-      className="flex flex-col items-center justify-center min-h-screen gap-6 p-8 text-neutral-900"
-      style={{ background: PAGE_BG }}
-    >
-      <div className="flex flex-col items-center gap-3">
-        <Image src="/logo-icon.png" alt="OpenAgents" width={44} height={44} />
-        <h1 className="text-2xl font-black tracking-tight">{t('auth.signInTitle')}</h1>
-        <p className="text-neutral-600 text-sm text-center max-w-md">
-          {t('auth.signInBody')}
-        </p>
-      </div>
-      <BrutalBtn onClick={signIn} color="blue">
-        {desktopHost() ? t('auth.signInTitle') : t('workspaceGate.signInWithGoogle')}
-      </BrutalBtn>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Page Root
-// ---------------------------------------------------------------------------
-
-export default function HomePage() {
-  const oa = useOpenAgentsAuth();
-
-  // Wait for auth/domain to resolve before deciding what to render. Both
-  // `loading` and `isOpenAgentsDomain` start at their defaults and are set in a
-  // mount effect; gating on `loading` first avoids a first-paint flash of the
-  // self-hosted token entry on the workspace
-  // domain before the effect runs.
-  if (oa.loading) return <FullscreenSpinner />;
-
-  // On the OpenAgents-hosted app, `/` is the enforced-login Membership Home.
-  if (oa.isOpenAgentsDomain) {
-    if (!oa.user || !oa.idToken) return <SignInGate signIn={oa.signIn} />;
-    return <MembershipHome idToken={oa.idToken} userEmail={oa.user.email} onSignOut={oa.signOut} />;
-  }
-
-  // Self-hosted workspaces accept an existing token without a hosted account.
-  return <SelfHostedEntry />;
+  if (loading || !user || !idToken) return <FullscreenSpinner />;
+  return <MembershipHome idToken={idToken} userEmail={user.email} onSignOut={signOut} />;
 }

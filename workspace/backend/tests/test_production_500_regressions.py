@@ -42,10 +42,9 @@ def test_user_creation_race_preserves_outer_transaction(db, monkeypatch, invite)
         user = access.get_or_create_user_by_email(db, " RACE@example.com ")
     else:
         user = access.get_or_create_user(db, {
-            "email": " RACE@example.com ", "firebase_uid": "verified-uid",
+            "email": " RACE@example.com ",
             "email_verified": True, "display_name": "Do not overwrite",
         })
-        assert user.firebase_uid == "verified-uid"
         assert user.email_verified_at is not None
         assert user.last_login_at is not None
     assert user.id == winner_id

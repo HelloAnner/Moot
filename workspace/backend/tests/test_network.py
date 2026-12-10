@@ -197,7 +197,7 @@ class TestLeaveNetwork:
         resp = client.post("/v1/leave", json={
             "agent_name": "agent-beta",
             "network": workspace["id"],
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         assert resp.status_code == 200
         assert resp.json()["data"]["status"] == "offline"
 
@@ -206,7 +206,7 @@ class TestLeaveNetwork:
         resp = client.post("/v1/leave", json={
             "agent_name": "unknown-agent",
             "network": workspace["id"],
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         # In event model, the event is recorded even if agent wasn't a member
         assert resp.status_code == 200
 
@@ -226,7 +226,7 @@ class TestHeartbeat:
         resp = client.post("/v1/heartbeat", json={
             "agent_name": "agent-beta",
             "network": workspace["id"],
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         assert resp.status_code == 200
         assert resp.json()["data"]["status"] == "online"
 
@@ -235,7 +235,7 @@ class TestHeartbeat:
         resp = client.post("/v1/heartbeat", json={
             "agent_name": "unknown-agent",
             "network": workspace["id"],
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         # In event model, the event is recorded even if agent wasn't a member
         assert resp.status_code == 200
 
@@ -452,7 +452,7 @@ class TestSessionEnforcement:
             "agent_name": "agent-sess3",
             "network": workspace["id"],
             "session_id": stale_session,
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         assert hb.status_code == 401
         assert "session_revoked" in hb.json().get("message", "").lower()
 
@@ -469,7 +469,7 @@ class TestSessionEnforcement:
             "agent_name": "agent-sess4",
             "network": workspace["id"],
             "session_id": sid,
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         assert hb.status_code == 200
 
     def test_heartbeat_without_session_id_legacy_ok(self, client, workspace):
@@ -484,7 +484,7 @@ class TestSessionEnforcement:
             "agent_name": "agent-sess5",
             "network": workspace["id"],
             # no session_id
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
         assert hb.status_code == 200
 
     def test_message_post_with_stale_session_is_rejected(self, client, workspace):

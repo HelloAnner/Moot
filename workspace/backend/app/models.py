@@ -383,8 +383,6 @@ class User(Base):
     password_hash = Column(Text, nullable=True)
     password_set_at = Column(DateTime(timezone=True), nullable=True)
     session_epoch = Column(Integer, nullable=False, default=0, server_default=text("0"))
-    firebase_uid = Column(Text, nullable=True)           # Google/Firebase `uid` claim
-    apple_sub = Column(Text, nullable=True)              # Sign in with Apple `sub` claim
     display_name = Column(Text, nullable=True)
     # Profile picture: a user-set photo or the verified provider's default.
     # Uploaded images are downscaled client-side to a small data:image URL.
