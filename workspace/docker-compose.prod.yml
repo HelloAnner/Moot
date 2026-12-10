@@ -19,16 +19,13 @@ services:
       dockerfile: backend.Dockerfile
     environment:
       DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-changeme}@db:5432/openagents_workspace
-      LOCAL_AUTH: ${LOCAL_AUTH:-0}
       WORKSPACE_SESSION_SECRET: ${WORKSPACE_SESSION_SECRET:-}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost}
       REDIS_URL: ${REDIS_URL:-}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
       FORWARDED_ALLOW_IPS: "*"
       IDENTITY_MODE: standalone
-      # openagents://workspace is the Workspace bundled into the desktop
-      # launcher (packages/launcher/src/main/workspace-bundle.ts).
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://workspace.openagents.org,openagents://workspace}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
     depends_on:
       db:
         condition: service_healthy

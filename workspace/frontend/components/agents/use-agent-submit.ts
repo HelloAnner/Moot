@@ -19,7 +19,7 @@ export function useAgentSubmit({ node, api, extensions, editAgent, onBack, onCha
     const apiKey = form.apiKey.trim();
     const baseUrl = form.baseUrl.trim();
     const workingDir = form.workingDir.trim();
-    const guided = !!extensions?.guided && !isEdit && !extensions?.compact && !extensions?.configuration;
+    const guided = !!extensions?.guided && !isEdit && !extensions?.configuration;
     const setupLater = guided && form.setupAuth === 'later';
     if (!n || !selected || submitting.current) return;
     if (!/^[a-zA-Z0-9_-]+$/.test(n)) { form.setNameError(t('connect.agentNameInvalid')); return; }

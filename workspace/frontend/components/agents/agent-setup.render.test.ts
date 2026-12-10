@@ -79,31 +79,24 @@ describe('AgentSetup form for a type already on the device', () => {
     agents: [{ name: 'codex', type: 'codex', status: 'running' }],
   } as unknown as WorkspaceNode;
   const catalog = [{ name: 'codex', label: 'Codex', description: '', tags: [] }] as never;
-  const renderForm = (compact: boolean) => renderToString(createElement(AgentSetup, {
+  const renderForm = () => renderToString(createElement(AgentSetup, {
     node: codexNode, catalog, api, initialType: 'codex', onBack: () => {}, onChanged: () => {},
-    extensions: compact ? { compact: true, local: true } : undefined,
   }));
 
   it('proposes the next free name and says several agents of one type can coexist', () => {
-    const html = renderForm(false);
+    const html = renderForm();
     expect(html).toContain('value="codex-2"');
     expect(html).toContain('for example codex and codex-2');
   });
 
   it('offers Back to agents at the top of the form as well as in its footer', () => {
-    const html = renderForm(false);
+    const html = renderForm();
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
     expect(header).toContain(en.connect.nodeBackToAgents);
     expect(header.indexOf(en.connect.nodeBackToAgents)).toBeLessThan(header.indexOf('Runs on'));
     expect(html.slice(html.indexOf('<footer'))).toContain(en.connect.nodeBackToAgents);
   });
 
-  it('keeps one set of actions, inside the form column, in the desktop layout', () => {
-    const html = renderForm(true);
-    expect(html).toContain('data-testid="agent-setup-actions"');
-    expect(html.match(/data-testid="agent-setup-submit"/g)).toHaveLength(1);
-    expect(html).not.toContain('<footer');
-  });
 });
 
 describe('AgentSetup header for a type that needs a sign-in', () => {
@@ -112,20 +105,20 @@ describe('AgentSetup header for a type that needs a sign-in', () => {
     runtimes: [{ type: 'kimi', installed: true, ready: false }],
   } as unknown as WorkspaceNode;
   const catalog = [{ name: 'kimi', label: 'Kimi Code', description: '', tags: [], homepage: 'https://moonshotai.github.io/kimi-code' }] as never;
-  const renderHeader = (compact: boolean, signIn?: (type: string) => (() => void) | undefined) => renderToString(createElement(AgentSetup, {
+  const renderHeader = (signIn?: (type: string) => (() => void) | undefined) => renderToString(createElement(AgentSetup, {
     node: kimiNode, catalog, api, initialType: 'kimi', onBack: () => {}, onChanged: () => {},
-    extensions: { compact, local: true, headerActions: true, signIn },
+    extensions: { local: true, headerActions: true, signIn },
   }));
 
-  it.each([true, false])('offers the sign-in where the host can run it (compact: %s)', (compact) => {
-    const html = renderHeader(compact, () => () => {});
+  it('offers the sign-in where the device can run it', () => {
+    const html = renderHeader(() => () => {});
     expect(html).toContain(`${en.connect.agentSignIn}<`);
     expect(html).not.toContain('moonshotai.github.io');
   });
 
   it('keeps the labelled docs link where it cannot', () => {
     for (const signIn of [undefined, () => undefined]) {
-      const html = renderHeader(false, signIn);
+      const html = renderHeader(signIn);
       expect(html).not.toContain(`${en.connect.agentSignIn}<`);
       expect(html).toContain(`${en.connect.agentDocs}<`);
     }

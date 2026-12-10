@@ -7,7 +7,6 @@ import type { WorkspaceNode } from '@/lib/types';
 const opened = vi.hoisted(() => vi.fn());
 const viewer = vi.hoisted(() => ({ id: 'me@x.com' }));
 vi.mock('@/lib/api', () => ({ workspaceApi: {} }));
-vi.mock('@/lib/desktop-host', () => ({ desktopHost: () => null }));
 vi.mock('@/lib/workspace-context', () => ({ useWorkspace: () => ({ currentUser: viewer }) }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key, useFormatters: () => ({ timeAgo: () => 'now' }) }));
 vi.mock('@/components/ui/dialogs-provider', () => ({ useConfirm: () => vi.fn() }));

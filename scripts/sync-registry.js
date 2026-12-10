@@ -51,7 +51,6 @@ const WORKSPACE_PROVIDERS = path.join(ROOT, 'workspace', 'backend', 'cloud_provi
 const ICON_DIRS = [
   path.join(ROOT, 'packages', 'agent-connector', 'icons'),
   path.join(WORKSPACE_DIR, 'icons'),
-  path.join(ROOT, 'packages', 'launcher', 'src', 'renderer', 'public', 'icons'),
   path.join(ROOT, 'workspace', 'frontend', 'public', 'icons', 'agents'),
 ];
 

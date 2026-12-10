@@ -1,7 +1,6 @@
 'use client';
 
 import { signOutAndRedirect, redirectToLogin } from '@/lib/auth-redirects';
-import { desktopHost, hintTabTitle } from '@/lib/desktop-host';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,7 +13,6 @@ import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { listAccountWorkspaces, createAccountWorkspace, type AccountWorkspace } from '@/lib/account-api';
 import { useCreateWorkspace } from '@/hooks/use-create-workspace';
 import { useFormatters, useT, type MessageKey } from '@/lib/i18n';
-import { DesktopWorkspaceHome } from '@/components/workspaces-home/desktop-workspace-home';
 import { landingTarget, markAutoEntered, orderWorkspaces, rememberWorkspaceTokens } from '@/lib/first-workspace';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -300,17 +298,8 @@ function MembershipHome({
       return ws;
     }, [idToken]),
     open: useCallback((ws: { slug: string; name?: string }) => {
-      if (ws.name) hintTabTitle(`/${ws.slug}`, ws.name);
       router.push(`/${ws.slug}`);
-      // The desktop app opens the workspace in its own tab and this list stays
-      // up behind it: put the form back and list the new workspace, or coming
-      // back here showed the old create still "opening" with Create disabled.
-      if (!desktopHost()) return;
-      setShowCreate(false);
-      setNewName('');
-      void load();
-      return 'stayed' as const;
-    }, [router, load]),
+    }, [router]),
   });
   // While the request is out, the form neither starts over nor looks
   // cancellable: hiding it would not stop the workspace being created.
@@ -337,20 +326,12 @@ function MembershipHome({
   const firstWorkspace = target?.workspace ?? null;
   const willAutoEnter = target !== null;
   const autoEnteredRef = useRef(false);
-  // Re-renders once the redirect is out, so willAutoEnter (now false) stops
-  // holding the skeleton. In the desktop app the push opens the workspace in
-  // its own tab and this page stays mounted: without the re-render, All
-  // Workspaces kept showing blank placeholder cards for good.
   const [, setAutoEnterSent] = useState(false);
   useEffect(() => {
     if (!willAutoEnter || !firstWorkspace || autoEnteredRef.current) return;
     autoEnteredRef.current = true;
     markAutoEntered(target!);
     router.push(`/${firstWorkspace.slug}`);
-    if (desktopHost()) {
-      setAutoEnterSent(true);
-      return;
-    }
     // On the web the page unmounts as it navigates; show the list only if
     // that navigation stalls, so it never flashes on the way out. Not cleared
     // on re-run: the ref above keeps this from being armed a second time.
@@ -369,47 +350,12 @@ function MembershipHome({
     if (ok) await signOutAndRedirect(async () => onSignOut());
   };
 
-  // The launcher's title-bar Sign out lands here, to ask with the same dialog.
-  const signOutRef = useRef(handleSignOut);
-  signOutRef.current = handleSignOut;
-  useEffect(() => desktopHost()?.onSignOutRequest?.(() => void signOutRef.current()), []);
-
-  // Inside the desktop app the launcher's Workspace bar carries the account on
-  // this page, and the page wears the app's own look rather than the site's.
-  const inDesktop = !!desktopHost();
-  if (inDesktop) {
-    return (
-      <DesktopWorkspaceHome
-        workspaces={workspaces}
-        loading={loading || willAutoEnter}
-        error={error ? ('key' in error ? t(error.key) : error.text) : null}
-        onRetry={load}
-        onOpen={(ws) => {
-          // The launcher opens it in a new tab; name that tab right away.
-          hintTabTitle(`/${ws.slug}`, ws.name);
-          router.push(`/${ws.slug}`);
-        }}
-        create={{
-          open: showCreate,
-          name: newName,
-          pending: createFlow.pending,
-          locked: createLocked,
-          status: <CreateWorkspaceStatus flow={createFlow} onCheckList={load} />,
-          onOpen: openCreate,
-          onClose: () => setShowCreate(false),
-          onName: setNewName,
-          onSubmit: handleCreate,
-        }}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen text-neutral-900" style={{ background: PAGE_BG }}>
       <header className="sticky top-0 z-10 border-b-2 border-black bg-white/85 backdrop-blur-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <a
-            href="https://openagents.org"
+            href="/"
             className="flex items-center gap-2.5 rounded-md transition-transform hover:-translate-y-0.5 focus:outline-none"
             title={t('dashboard.backToHome')}
           >

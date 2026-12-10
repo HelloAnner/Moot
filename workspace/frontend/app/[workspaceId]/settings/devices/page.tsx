@@ -16,12 +16,9 @@ import { ListEmpty, ListLoading, SettingsList } from '@/components/settings/sett
 import { workspaceApi } from '@/lib/api';
 import type { PairingCode, WorkspaceNode } from '@/lib/types';
 import { useT } from '@/lib/i18n';
-import { desktopHost } from '@/lib/desktop-host';
 
 export default function DevicesSettingsPage() {
-  const { me, workspace } = useAdminSettings();
-  const host = desktopHost();
-  const [connecting, setConnecting] = useState(false);
+  const { me } = useAdminSettings();
   const t = useT();
   const confirm = useConfirm();
   const editable = canAdminister(me);
@@ -43,23 +40,6 @@ export default function DevicesSettingsPage() {
   }, []);
 
   useEffect(() => { loadNodes(); }, [loadNodes]);
-
-  const connectComputer = async () => {
-    if (!host || connecting) return;
-    const ok = await confirm({
-      title: t('admin.connectThisComputer'),
-      description: t('admin.connectThisComputerDescription'),
-      confirmText: t('admin.connectThisComputer'),
-    });
-    if (!ok) return;
-    setConnecting(true);
-    try {
-      await host.connectComputer(workspace.workspaceId);
-      await loadNodes();
-      toast.success(t('admin.computerConnected'));
-    } catch { toast.error(t('admin.pairingFailed')); }
-    finally { setConnecting(false); }
-  };
 
   const mintCode = async () => {
     setMinting(true);
@@ -93,19 +73,6 @@ export default function DevicesSettingsPage() {
     <div className="flex flex-col gap-6">
       <SectionHeader title={t('admin.devicesTitle')} description={t('admin.devicesDescription')} />
       {!editable && <ReadOnlyBanner />}
-
-      {editable && host && (
-        <SettingsCard
-          title={t('admin.connectThisComputer')}
-          description={t('admin.connectThisComputerHint')}
-          action={(
-            <Button size="sm" onClick={connectComputer} disabled={connecting}>
-              {connecting ? <Spinner data-icon="inline-start" /> : <Laptop data-icon="inline-start" />}
-              {t('admin.connectThisComputer')}
-            </Button>
-          )}
-        />
-      )}
 
       {editable && (
         <SettingsCard

@@ -9,12 +9,10 @@ import { StopRequestTracker, confirmsStop } from './stop-requests';
 import { useWorkspaceAuth } from './workspace-auth-context';
 import { generateUserId, getStoredIdentity, storeIdentity } from './identity';
 import { networkAgentToWorkspaceAgent, networkChannelToSession } from './types';
-import { desktopHost, requestedDesktopThread } from './desktop-host';
 import { requestedResource } from './resource-link';
 import { isOpaqueThreadId, requestedThreadId, resolveThreadLink } from './thread-link';
 import { toast } from 'sonner';
 import { useT } from './i18n';
-import { newDesktopAgentReply } from './desktop-agent-reply';
 import { useUploadQueue } from '@/hooks/use-upload-queue';
 import { dmCounterpart, dmStopTargetAgentName, isMyAddress, myAddress } from './dm';
 import { dmUnreadCounts } from './dm-unread';
@@ -795,13 +793,6 @@ export function WorkspaceProvider({
     setApiReady(true);
   }, [workspaceId, token, bearerToken]);
 
-  // In the desktop app this page is one tab among several; give the tab the
-  // workspace's real name and both of the names it can be routed by.
-  useEffect(() => {
-    if (!workspace) return;
-    desktopHost()?.reportWorkspace?.({ id: workspace.workspaceId, slug: workspace.slug, name: workspace.name });
-  }, [workspace?.workspaceId, workspace?.slug, workspace?.name]);
-
   const refreshWorkspace = useCallback(async () => {
     try {
       // The agents come from discover, as every other refresh takes them: the
@@ -822,7 +813,6 @@ export function WorkspaceProvider({
 
   // Track last known event timestamps per channel for change detection
   const lastKnownEventAtRef = React.useRef<Record<string, number | null>>({});
-  const lastKnownLatestRef = React.useRef<Record<string, { id: string; timestamp: number }>>({});
   const currentSessionIdRef = React.useRef<string | null>(currentSessionId);
   currentSessionIdRef.current = currentSessionId;
   // Leave the DM with an agent that was just removed: it has nobody left to
@@ -898,39 +888,16 @@ export function WorkspaceProvider({
         return keepIfSame(prev, [...merged, ...newChannels]);
       });
 
-      // Detect channels with new activity and fetch their latest message preview
-      const host = desktopHost();
-      // Older workspaces can have no channel activity timestamp. Use one bulk
-      // latest-event request for those, rather than polling every channel.
-      const latest = host && updated.some((ch) => ch.lastEventAt == null)
-        ? await workspaceApi.latestPerChannel().catch(() => null)
-        : null;
-      const staleChannels = updated.filter((ch) => {
-        const prev = lastKnownEventAtRef.current[ch.sessionId];
-        if (ch.lastEventAt != null) return ch.lastEventAt !== prev;
-        if (!latest) return false;
-        const event = latest.channels[ch.sessionId];
-        if (!event) return false;
-        const known = lastKnownLatestRef.current[ch.sessionId];
-        if (!known) {
-          lastKnownLatestRef.current[ch.sessionId] = { id: event.id, timestamp: event.timestamp };
-          return false;
-        }
-        return event.id !== known.id;
-      });
-
-      // On the web, ChatView handles the selected thread. On desktop, keep its
-      // previous timestamp until the reply check completes below.
-      // Other channels' timestamps are updated after successful preview fetch.
+      const staleChannels = updated.filter((ch) =>
+        ch.lastEventAt != null && ch.lastEventAt !== lastKnownEventAtRef.current[ch.sessionId]
+      );
       const currentSid = currentSessionIdRef.current;
-      if (currentSid && !host) {
+      if (currentSid) {
         const currentCh = updated.find((ch) => ch.sessionId === currentSid);
         if (currentCh) lastKnownEventAtRef.current[currentSid] = currentCh.lastEventAt;
       }
 
-      // The visible thread has its own stream, but the desktop notification
-      // bridge observes it here too so replies still alert while the window is away.
-      const toFetch = staleChannels.filter((ch) => host || ch.sessionId !== currentSid);
+      const toFetch = staleChannels.filter((ch) => ch.sessionId !== currentSid);
       if (toFetch.length > 0) {
         const previews = await Promise.all(
           toFetch.map(async (ch) => {
@@ -960,21 +927,6 @@ export function WorkspaceProvider({
               const content = payload?.content || '';
               const msgType = payload?.message_type || 'chat';
               const isStatus = msgType === 'status' || msgType === 'thinking';
-              // Compare with the previously discovered activity. A status-only
-              // change must not re-notify an older final answer in the batch.
-              const previousAt = ch.lastEventAt == null
-                ? lastKnownLatestRef.current[ch.sessionId]?.timestamp
-                : lastKnownEventAtRef.current[ch.sessionId];
-              const reply = newDesktopAgentReply(result.events, previousAt);
-              if (host?.notifyAgentReply && reply) {
-                host.notifyAgentReply({
-                  workspaceId,
-                  sessionId: ch.sessionId,
-                  eventId: reply.id,
-                  sender: (reply.payload?.sender_name as string) || reply.source.replace(/^openagents:/, ''),
-                  content: reply.payload?.content as string,
-                });
-              }
               const isAgent = (pick.source || '').startsWith('openagents:');
               return { sessionId: ch.sessionId, senderName: sender, content, isStatus, isAgent };
             } catch { /* ignore */ }
@@ -991,8 +943,6 @@ export function WorkspaceProvider({
           if (p) {
             const ch = toFetch[i];
             lastKnownEventAtRef.current[ch.sessionId] = ch.lastEventAt;
-            const event = latest?.channels[ch.sessionId];
-            if (event) lastKnownLatestRef.current[ch.sessionId] = { id: event.id, timestamp: event.timestamp };
           }
         }
         if (Object.keys(batch).length > 0) {
@@ -1377,7 +1327,6 @@ export function WorkspaceProvider({
       locallyReadSignalIdsRef.current = new Set();
       setDMConversations([]);
       lastKnownEventAtRef.current = {};
-      lastKnownLatestRef.current = {};
       const applyRoster = ({ workspace: ws, discovery }: WorkspaceSnapshot) => {
         setWorkspace(ws);
         setAgents(discovery.agents.map(networkAgentToWorkspaceAgent));
@@ -1412,13 +1361,13 @@ export function WorkspaceProvider({
           cur != null &&
           (channelSessions.some((s) => s.sessionId === cur) || cur.startsWith('dm:'));
         // Live thread links use /threads/<id>. Keep support for older query and hash
-        // links from desktop notifications and approval pages. Only resolve
+        // links from invitations and approval pages. Only resolve
         // accessible channels or a DM the signed-in viewer participates in.
-        const threadLocation = desktopHost() ? window.location.hash.slice(1) : window.location.pathname + window.location.search;
+        const threadLocation = window.location.href;
         const linkedThread = requestedThreadId(threadLocation);
         let requestedThread = linkedThread
           ? resolveThreadLink(threadLocation, channelSessions.map((s) => s.sessionId), myAddress(currentUserRef.current))
-          : requestedDesktopThread(window.location.hash, channelSessions.map((s) => s.sessionId));
+          : null;
         if (linkedThread && !requestedThread && isOpaqueThreadId(linkedThread)) {
           try { requestedThread = (await workspaceApi.resolveThreadLink(linkedThread)).session_id; }
           catch { /* Legacy channel IDs still use access-filtered discovery above. */ }
@@ -1426,7 +1375,7 @@ export function WorkspaceProvider({
         }
         if (requestedThread) {
           setCurrentSessionId(requestedThread);
-          if (!desktopHost()) {
+          if (window.location.hash.startsWith('#?thread=')) {
             window.history.replaceState(null, '', window.location.pathname + window.location.search);
           }
         } else if (linkedThread) {
@@ -1476,9 +1425,6 @@ export function WorkspaceProvider({
         loadOptional(workspaceApi.latestPerChannel(), (bulk) => {
           const batch: Record<string, LastMessageInfo> = {};
           for (const [channelName, event] of Object.entries(bulk.channels)) {
-            if ((lastKnownLatestRef.current[channelName]?.timestamp ?? -1) < event.timestamp) {
-              lastKnownLatestRef.current[channelName] = { id: event.id, timestamp: event.timestamp };
-            }
             const payload = event.payload as Record<string, string>;
             const sender = payload?.sender_name || event.source.replace(/^(openagents:|human:)/, '');
             const content = payload?.content || '';

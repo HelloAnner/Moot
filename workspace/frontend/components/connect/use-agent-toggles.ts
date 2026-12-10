@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { workspaceApi } from '@/lib/api';
-import { desktopHost } from '@/lib/desktop-host';
 import { useT } from '@/lib/i18n';
 import { nodeCommandErrorKey } from '@/lib/node-command-error';
 import type { NodeAgent, NodeCommand, WorkspaceNode } from '@/lib/types';
@@ -35,12 +34,10 @@ const AGENT_TOGGLE_TIMEOUT_MS = 60_000;
 export function useAgentToggles({
   node,
   agents,
-  isThisComputer,
   onChanged,
 }: {
   node: WorkspaceNode;
   agents: NodeAgent[];
-  isThisComputer: boolean;
   onChanged: () => void;
 }) {
   const t = useT();
@@ -110,11 +107,6 @@ export function useAgentToggles({
     return () => { cancelled = true; clearInterval(id); };
   }, [togglingNames.join('|'), node.nodeId]);
 
-  // The device picks queued commands up on its heartbeat, every 10s. When it
-  // is the computer this desktop app runs on, the app can make it check in
-  // straight away, which is most of the wait behind a Start or Stop.
-  const nudge = () => { if (isThisComputer) desktopHost()?.nudgeComputer?.(); };
-
   const togglingRef = useRef(toggling);
   togglingRef.current = toggling;
   const agentsRef = useRef(agents);
@@ -124,7 +116,6 @@ export function useAgentToggles({
     setToggling((prev) => (prev[name] ? { ...prev, [name]: { ...prev[name], phase: 'starting', commandId: undefined, at: Date.now() } } : prev));
     try {
       const cmd = await workspaceApi.enqueueNodeCommand(node.nodeId, 'start_agent', { name });
-      nudge();
       setToggling((prev) => (prev[name] ? { ...prev, [name]: { ...prev[name], commandId: cmd.commandId } } : prev));
     } catch (err: unknown) {
       setToggling((prev) => {
@@ -142,7 +133,6 @@ export function useAgentToggles({
     setToggling((prev) => ({ ...prev, [agent.name]: { action, from: agent.status, at: Date.now(), ...(restart ? { phase: 'stopping' as const } : {}) } }));
     try {
       const cmd = await workspaceApi.enqueueNodeCommand(node.nodeId, restart ? 'stop_agent' : action, { name: agent.name });
-      nudge();
       setToggling((prev) => (prev[agent.name] ? { ...prev, [agent.name]: { ...prev[agent.name], commandId: cmd.commandId } } : prev));
     } catch (err: unknown) {
       setToggling((prev) => {

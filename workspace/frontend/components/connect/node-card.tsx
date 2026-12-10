@@ -38,7 +38,6 @@ export interface PendingAgent {
  */
 export function NodeCard({
   node,
-  isThisComputer = false,
   pending = [],
   expanded,
   onExpand,
@@ -49,8 +48,6 @@ export function NodeCard({
   onChanged,
 }: {
   node: WorkspaceNode;
-  /** The computer this desktop app runs on, as registered in this workspace. */
-  isThisComputer?: boolean;
   pending?: PendingAgent[];
   expanded: boolean;
   onExpand: () => void;
@@ -120,7 +117,7 @@ export function NodeCard({
     }
   };
 
-  const { toggling, toggleAgent } = useAgentToggles({ node, agents, isThisComputer, onChanged });
+  const { toggling, toggleAgent } = useAgentToggles({ node, agents, onChanged });
 
   const queue = async (
     action: 'remove_agent',
@@ -148,7 +145,6 @@ export function NodeCard({
       <NodeSummary
         node={node}
         agents={agents}
-        isThisComputer={isThisComputer}
         expanded={expanded}
         busy={busy}
         agentStatusLabel={agentStatusLabel}

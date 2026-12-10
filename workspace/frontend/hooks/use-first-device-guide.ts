@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect } from 'react';
-import { desktopHost } from '@/lib/desktop-host';
 import { useWorkspace } from '@/lib/workspace-context';
 
 /** Which first-run step the sidebar should point at, if any. */
@@ -11,8 +10,7 @@ export function useFirstDeviceGuide(): SetupStep {
   const { workspace, agents, refreshWorkspace } = useWorkspace();
   const hasAgent = agents.length > 0;
   const needsDevice = workspace?.needsFirstDevice === true && !hasAgent;
-  // Signed in from the desktop app, the next step is connecting an agent.
-  const step: SetupStep = needsDevice ? 'device' : !hasAgent && desktopHost() ? 'agent' : null;
+  const step: SetupStep = needsDevice ? 'device' : null;
 
   useEffect(() => {
     if (!needsDevice) return;

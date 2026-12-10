@@ -3,7 +3,6 @@ import React from 'react';
 import { useT } from '@/lib/i18n';
 import { AgentIcon } from '@/components/icons/agent-icons';
 import type { AgentSetupProps } from './agent-setup-types';
-import { CompactTypePicker } from './agent-setup-compact';
 import { MarketGallery } from './agent-setup-market';
 import { runtimeStatus } from './agent-setup-status';
 import { AgentSetupConfigView } from './agent-setup-config-view';
@@ -18,7 +17,7 @@ export function MarketLogo({ name, size, className }: { name: string; size: numb
 }
 
 export function AgentSetup(props: AgentSetupProps) {
-  const { catalog, catalogState, extensions, contextLabel, node, onBack } = props;
+  const { catalog, catalogState, contextLabel, node, onBack } = props;
   const t = useT();
   const form = useAgentSetupForm(props);
   const create = useAgentSubmit(props, form);
@@ -61,10 +60,6 @@ export function AgentSetup(props: AgentSetupProps) {
     categories: marketCats, category: marketCat, onCategory: setMarketCat,
     query: marketQuery, onQuery: setMarketQuery, statusOf, checkingOf, onPick: pick, onBack,
   };
-
-  if (extensions?.compact) {
-    return <CompactTypePicker {...shared} breadcrumbRoot={extensions.breadcrumbRoot} />;
-  }
 
   return (
     <MarketGallery

@@ -120,7 +120,7 @@ export const RAIL_WIDTH_EXPANDED = 208;
 
 /** On mobile, which pane is showing: the list or the detail */
 export type MobilePane = 'list' | 'detail';
-export type DeviceSetupMethod = 'desktop' | 'terminal' | 'agent';
+export type DeviceSetupMethod = 'terminal' | 'agent';
 export type ConnectSetupRequest = { method: DeviceSetupMethod };
 
 /** Which device agent's full settings to open, and the device it is on. */

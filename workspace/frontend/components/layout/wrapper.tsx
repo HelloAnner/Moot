@@ -4,12 +4,9 @@ import { ArtifactPanel } from '@/components/artifacts/artifact-panel';
 import { useThreadArtifactPreview } from '@/components/artifacts/thread-artifact-controller';
 import { resourcePath } from '@/lib/resource-link';
 import { threadPath, messagePath, requestedThreadId, requestedMessageId } from '@/lib/thread-link';
-import { desktopHost } from '@/lib/desktop-host';
 import { Activity, useEffect, useRef } from 'react';
-import { useDesktopWorkspaceState } from './use-desktop-workspace-state';
 import { useSignalNotifications } from './use-signal-notifications';
 import { useLandingNote } from './use-landing-note';
-import { useDesktopThreadLinks } from './use-desktop-thread-links';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from './app-sidebar';
 import { ArtifactSplitView } from './artifact-split-view';
@@ -33,14 +30,12 @@ import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host
 import { WorkspaceLoadError } from './workspace-load-error';
 import { WorkspaceLoadingScreen } from './workspace-loading-screen';
 
-/** Narrowest the workspace shell lays out at — the desktop app's minimum window width. */
+/** Minimum width of the workspace shell. */
 export const WORKSPACE_MIN_WIDTH = 960;
 
 export function Wrapper() {
   useThreadArtifactPreview();
-  useDesktopWorkspaceState();
   useSignalNotifications();
-  useDesktopThreadLinks();
   useLandingNote();
   const {
     isMobile, viewMode, isAgentPanelOpen, isSidebarOpen, setSidebarOpen,
@@ -51,7 +46,7 @@ export function Wrapper() {
   const { workspaceLoadError, retryWorkspace, monitorMode, loading, currentSessionId, currentUser, selectedFileId } = useWorkspace();
   // Resolve a stable identity before writing the URL; never expose DM participants.
   useEffect(() => {
-    if (loading || workspaceLoadError || desktopHost()) return;
+    if (loading || workspaceLoadError) return;
     let active = true;
     const update = async () => {
       const url = new URL(window.location.href);

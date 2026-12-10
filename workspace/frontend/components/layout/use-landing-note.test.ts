@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: state.toast }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock('@/components/ui/dialogs-provider', () => ({ usePrompt: () => state.prompt }));
-vi.mock('@/lib/desktop-host', () => ({ desktopHost: () => null }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/workspace-context', () => ({ useWorkspace: () => ({ workspace: state.workspace, loading: false, renameWorkspace: state.rename }) }));
 import { useLandingNote } from './use-landing-note';

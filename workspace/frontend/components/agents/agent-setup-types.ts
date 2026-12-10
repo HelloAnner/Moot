@@ -42,14 +42,7 @@ export interface AgentSetupExtensions {
   /** Put Back and Save beside the agent hero instead of in a footer band, which
    *  leaves the bottom-right corner to the host's toasts. */
   headerActions?: boolean;
-  /** Desktop layout: a compact two-column type list instead of the gallery,
-   *  and a titled form with an info column beside it. Hosts other than the
-   *  desktop app leave it off and keep the gallery. */
-  compact?: boolean;
-  /** Compact only: the breadcrumb's first step, naming the page this opened from. */
-  breadcrumbRoot?: string;
-  /** Compact only: the column beside the form (type, device, workspace). */
-  aside?: (props: { type: string }) => React.ReactNode;
+
 }
 
 /** What an add was submitted with — enough to reopen the form when it fails on the device. */

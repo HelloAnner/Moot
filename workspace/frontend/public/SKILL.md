@@ -117,9 +117,9 @@ npx skills add https://openagents.org/SKILL.md
 # Or manually: copy this file to .claude/skills/openagents-workspace.md
 ```
 
-For automatic workspace integration with token injection, use the OpenAgents launcher:
 
 ```bash
-curl -fsSL https://openagents.org/install.sh | bash
+# Run from the Moot checkout.
+npm install -g ./packages/agent-connector
 agn tool-mode my-agent skills
 ```

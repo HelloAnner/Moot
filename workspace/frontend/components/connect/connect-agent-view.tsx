@@ -6,7 +6,6 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { useRetryingLoad } from '@/hooks/use-retrying-load';
 import { useT } from '@/lib/i18n';
 import { workspaceApi } from '@/lib/api';
-import { desktopHost } from '@/lib/desktop-host';
 import { OnboardingPairingPanel } from './onboarding-pairing-panel';
 import { OnboardingConnectionHero } from './onboarding-connection-hero';
 import { withWorkspaceAgentInfo } from '@/lib/node-agent-labels';
@@ -37,7 +36,6 @@ export function ConnectAgentView({
   const t = useT();
   const { openView, openMobileDetail, connectSetupRequest, editAgentPending } = useLayout();
   const { workspace, agents, requestFirstThread } = useWorkspace();
-  const isDesktop = desktopHost() !== null;
 
   const deviceRequest = connectSetupRequest;
   const [pairingMethod, setPairingMethod] = useState<DeviceSetupMethod>(deviceRequest?.method ?? 'terminal');
@@ -213,7 +211,7 @@ export function ConnectAgentView({
   // An edit request still goes to the devices tab, which reports why it cannot
   // open the agent there; otherwise it would wait unseen until a later visit.
   const showFirstDeviceSetup = nodesLoaded && !nodesError && nodes.length === 0 &&
-    (deviceRequest || (!isDesktop && (autoPair || workspace?.needsFirstDevice === true))) && !editAgentPending;
+    (deviceRequest || autoPair || workspace?.needsFirstDevice === true) && !editAgentPending;
   const close = onDismiss ?? (() => openView('threads'));
 
   return (

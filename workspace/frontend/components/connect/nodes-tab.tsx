@@ -1,14 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { ChevronLeft } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import type { DeviceSetupMethod } from '@/components/layout/layout-context';
-import { useWorkspace } from '@/lib/workspace-context';
-import { useT } from '@/lib/i18n';
-import { desktopHost } from '@/lib/desktop-host';
 import { type CatalogState } from '@/components/agents/agent-setup';
-import { DesktopComputerStep } from './desktop-computer-step';
-import { useLocalNodeId } from './use-local-node-id';
 import type { AgentCatalogEntry, WorkspaceNode, PairingCode } from '@/lib/types';
 import { NodeCard, PendingAgent } from './node-card';
 import { PairAnotherDevice } from './pair-another-device';
@@ -68,22 +61,12 @@ export function NodesTab({
   onDismissPairing: () => void;
   onRefresh: () => void | Promise<void>;
 }) {
-  const t = useT();
-  const { workspace } = useWorkspace();
-  const host = desktopHost();
-  // In the desktop app the device list offers the same choice as first-run
-  // onboarding — this computer first, another device second — instead of
-  // going straight to a pairing code meant for a different machine.
-  const canConnectHere = !!host?.getComputerStatus && !!workspace;
-  const [choosing, setChoosing] = useState(false);
   const [showDeviceSetup, setShowDeviceSetup] = useState(false);
   const previousPairing = useRef(pairing);
   useEffect(() => {
     if (previousPairing.current && !pairing) setShowDeviceSetup(false);
     previousPairing.current = pairing;
   }, [pairing]);
-  const [joinedNodeId, setJoinedNodeId] = useState<string | null>(null);
-  const localNodeId = useLocalNodeId(workspace?.workspaceId, joinedNodeId ?? nodes.length);
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
   // Keep one roster visible, including after loading, removal, or returning
   // from the gallery. Prefer a device ready for its first agent.
@@ -143,7 +126,6 @@ export function NodesTab({
   useConnectRequests({
     nodes,
     loaded,
-    localNodeId,
     onRefresh,
     openGallery: (nodeId) => {
       setEditing(null);
@@ -158,23 +140,6 @@ export function NodesTab({
       setEditing({ nodeId, agent });
     },
   });
-
-  // This computer just joined and came online: open its agent picker as soon
-  // as the list (polled) has it, the same next step as first-run onboarding.
-  useEffect(() => {
-    if (!joinedNodeId) return;
-    if (!nodes.some((n) => n.nodeId === joinedNodeId && n.status === 'online')) return;
-    setJoinedNodeId(null);
-    setChoosing(false);
-    setExpandedNodeId(joinedNodeId);
-    setAddingNodeId(joinedNodeId);
-  }, [joinedNodeId, nodes]);
-
-  // A choice made in one workspace does not carry over to the next.
-  useEffect(() => {
-    setChoosing(false);
-    setJoinedNodeId(null);
-  }, [workspace?.workspaceId]);
 
   // The gallery works on live node data (runtimes refresh via polling), so look
   // the node up by id each render rather than snapshotting it.
@@ -254,34 +219,13 @@ export function NodesTab({
     );
   }
 
-  const listReady = !(loading && nodes.length === 0) && !(loadFailed && nodes.length === 0);
-  if (canConnectHere && listReady && !pairing && (nodes.length === 0 || choosing)) {
-    return (
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-7">
-        {nodes.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => setChoosing(false)} className="-ml-2 self-start text-muted-foreground">
-            <ChevronLeft data-icon="inline-start" />{t('connect.nodeBack')}
-          </Button>
-        )}
-        <DesktopComputerStep
-          key={workspace!.workspaceId}
-          host={host!}
-          workspaceId={workspace!.workspaceId}
-          workspaceName={workspace!.name}
-          onConnected={(nodeId) => { setJoinedNodeId(nodeId); onRefresh(); }}
-          onOtherDevice={() => { setChoosing(false); onGenerate(); }}
-        />
-      </div>
-    );
-  }
-
   return (
     <NodesRoster
       empty={nodes.length === 0}
       loading={loading}
       loadFailed={loadFailed}
       pairingLoading={pairingLoading}
-      onConnectAnother={canConnectHere ? () => setChoosing(true) : () => { setShowDeviceSetup(true); onGenerate(); }}
+      onConnectAnother={() => { setShowDeviceSetup(true); onGenerate(); }}
       onGenerate={onGenerate}
       onRefresh={onRefresh}
     >
@@ -289,7 +233,6 @@ export function NodesTab({
         <NodeCard
           key={node.nodeId}
           node={node}
-          isThisComputer={!!localNodeId && node.nodeId === localNodeId}
           expanded={node.nodeId === expandedNode?.nodeId}
           onExpand={() => setExpandedNodeId(node.nodeId)}
           pending={pending[node.nodeId] || []}

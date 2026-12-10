@@ -10,7 +10,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { SectionHeader } from '@/components/settings/section-chrome';
 import { SettingsCard, SettingsRow } from '@/components/settings/settings-card';
 import { LOCALES, LOCALE_LABELS, isLocale, useI18n } from '@/lib/i18n';
-import { desktopHost } from '@/lib/desktop-host';
 
 /**
  * This-browser-only preferences. They live in localStorage under the same keys
@@ -48,7 +47,7 @@ export default function PreferencesSettingsPage() {
     <div className="flex flex-col gap-6">
       <SectionHeader
         title={t('admin.preferencesTitle')}
-        description={t(desktopHost() ? 'admin.preferencesDescriptionDesktop' : 'admin.preferencesDescription')}
+        description={t('admin.preferencesDescription')}
       />
 
       {/* Applies immediately; nothing to save. */}

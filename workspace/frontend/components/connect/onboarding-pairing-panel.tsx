@@ -10,8 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
-import { useIsMobileDevice } from '@/hooks/use-mobile-device';
-import { desktopDownloads } from '@/lib/desktop-downloads';
 import { useT } from '@/lib/i18n';
 import type { PairingCode } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -40,7 +38,6 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
   stepLabel?: string;
 }) {
   const t = useT();
-  const isMobile = useIsMobileDevice();
   const [method, setMethod] = useState<DeviceSetupMethod>(methodRequest?.method ?? 'terminal');
   // Whether the picked method's steps are unfolded; any new pick or request reopens them.
   const [detailsOpen, setDetailsOpen] = useState(true);
@@ -62,7 +59,6 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
   }, []);
   const remaining = new Date(pairing.expiresAt).getTime() - now;
   const expired = remaining <= 0;
-  const terminal = method === 'terminal';
   const fromAgent = method === 'agent';
   const expiryBadge = (
     <Badge variant={expired ? 'destructive' : remaining < 300000 ? 'warning' : 'secondary'} role="timer">
@@ -100,35 +96,17 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
       <div className="flex gap-3">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">1</span>
         <div className="min-w-0 flex-1 space-y-2.5">
-          <h3 className="text-sm font-semibold leading-7">{t(terminal ? 'onboarding.installCliTitle' : 'onboarding.installAppTitle')}</h3>
-          {terminal ? (
-            <>
-              <ToggleGroup type="single" variant="outline" size="sm" value={os} aria-label={t('onboarding.setupOs')}
-                // Pressing the picked system again would clear it; one is always picked.
-                onValueChange={(next) => { if (next) setOs(next as typeof os); }}>
-                {(['unix', 'windows'] as const).map((value) => (
-                  <ToggleGroupItem key={value} value={value} className="text-xs">
-                    {t(value === 'unix' ? 'connect.nodeOsUnix' : 'connect.nodeOsWindows')}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <SetupCommand command={install} />
-            </>
-          ) : isMobile ? (
-            <p className="rounded-xl bg-muted/50 p-3 text-sm leading-6 text-muted-foreground">{t('onboarding.useComputerHint')}</p>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-3">
-              {desktopDownloads(t).map((d) => (
-                <a key={d.os} href={d.href} target="_blank" rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded-lg border px-3 py-3 text-xs font-medium transition-colors hover:border-primary/40 hover:bg-primary/5">
-                  <img src={`/icons/platforms/${d.platform === 'macos' ? 'apple' : 'windows'}.svg`}
-                    alt="" aria-hidden="true" width={14} height={14}
-                    className="size-3.5 shrink-0 object-contain opacity-70 dark:invert" />{d.os}
-                </a>
-              ))}
-            </div>
-          )}
-          <p className="text-sm leading-6 text-muted-foreground">{t(terminal ? 'onboarding.installCliHint' : 'onboarding.installAppHint')}</p>
+          <h3 className="text-sm font-semibold leading-7">{t('onboarding.installCliTitle')}</h3>
+          <ToggleGroup type="single" variant="outline" size="sm" value={os} aria-label={t('onboarding.setupOs')}
+            onValueChange={(next) => { if (next) setOs(next as typeof os); }}>
+            {(['unix', 'windows'] as const).map((value) => (
+              <ToggleGroupItem key={value} value={value} className="text-xs">
+                {t(value === 'unix' ? 'connect.nodeOsUnix' : 'connect.nodeOsWindows')}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <SetupCommand command={install} />
+          <p className="text-sm leading-6 text-muted-foreground">{t('onboarding.installCliHint')}</p>
         </div>
       </div>
 
@@ -136,7 +114,7 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">2</span>
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold leading-7">{t(terminal ? 'onboarding.connectCliTitle' : 'onboarding.enterAppCode')}</h3>
+            <h3 className="text-sm font-semibold leading-7">{t('onboarding.connectCliTitle')}</h3>
             {expiryBadge}
           </div>
           <button type="button" onClick={() => copyToClipboard(pairing.code)} disabled={expired} aria-label={t('connect.nodeCopyCode')}
@@ -147,15 +125,13 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
                 {t(isCopied ? 'onboarding.codeCopied' : 'onboarding.copyCode')}
               </span>
           </button>
-          <p className="text-sm leading-6 text-muted-foreground">{t(terminal ? 'onboarding.connectCliHint' : 'onboarding.enterAppCodeHint')}</p>
-          {terminal && (
-            <Collapsible className="group/cli rounded-lg bg-muted/35 px-3 py-2.5">
-              <CollapsibleTrigger className="flex w-full items-center gap-1 rounded-sm text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-                <ChevronRight className="size-3.5 shrink-0 transition-transform group-data-[state=open]/cli:rotate-90" />{t('onboarding.cliPairingFallback')}
-              </CollapsibleTrigger>
-              <CollapsibleContent className="pt-3"><SetupCommand command={`agn device connect ${pairing.code}`} disabled={expired} /></CollapsibleContent>
-            </Collapsible>
-          )}
+          <p className="text-sm leading-6 text-muted-foreground">{t('onboarding.connectCliHint')}</p>
+          <Collapsible className="group/cli rounded-lg bg-muted/35 px-3 py-2.5">
+            <CollapsibleTrigger className="flex w-full items-center gap-1 rounded-sm text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+              <ChevronRight className="size-3.5 shrink-0 transition-transform group-data-[state=open]/cli:rotate-90" />{t('onboarding.cliPairingFallback')}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="pt-3"><SetupCommand command={`agn device connect ${pairing.code}`} disabled={expired} /></CollapsibleContent>
+          </Collapsible>
         </div>
       </div>
     </div>
