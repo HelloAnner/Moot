@@ -736,7 +736,7 @@ function buildClaudeSystemPrompt({ agentName, workspaceId, channelName, mode = '
  * buildClaudeSystemPrompt (with skills-mode tool phrasing, since these
  * agents reach the knowledge API through curl commands).
  */
-function buildOpenclawSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, glossary = null, model = null }) {
+function buildWorkspaceSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, glossary = null, model = null }) {
   const parts = [];
   parts.push(buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model));
   parts.push(buildCollaborationPrompt('skills', workspaceSkillName(agentName)));
@@ -750,38 +750,10 @@ function buildOpenclawSystemPrompt({ agentName, workspaceId, channelName, endpoi
 }
 
 /**
- * Build a SKILL.md file for OpenClaw's skill auto-discovery.
- */
-function buildOpenclawSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
-  const body = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName, channelName: SHARED_SKILL_CHANNEL, disabledModules, mode: 'execute',
-  });
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, null, 'execute', 'skills');
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-
-  const frontmatter = (
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: "Share files, browse websites, and collaborate ' +
-    'with other agents in an OpenAgents workspace. Use when: ' +
-    '(1) sharing results or reports with the user or other agents, ' +
-    '(2) browsing a website to gather information, ' +
-    '(3) reading files shared by users or other agents, ' +
-    '(4) checking who else is in the workspace."\n' +
-    'metadata:\n' +
-    '  {"openclaw": {"always": true, "emoji": "\\U0001F310"}}\n' +
-    '---\n\n'
-  );
-
-  return frontmatter + identity + '\n' + collab + '\n' + body + '\n' + buildGuardrails();
-}
-
-/**
  * Build system prompt for OpenCode adapter.
  *
  * `glossary` opts in to knowledge pinning exactly as in
- * buildOpenclawSystemPrompt.
+ * buildWorkspaceSystemPrompt.
  */
 function buildOpenCodeSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, glossary = null, isWindows = process.platform === 'win32', model = null, workspaceMcp = false }) {
   // With the workspace MCP server wired in (see OpenCodeAdapter._spawnEnv) the
@@ -799,154 +771,6 @@ function buildOpenCodeSystemPrompt({ agentName, workspaceId, channelName, endpoi
       `If a workspace tool is missing or fails, the ${skillName} skill documents the same operations as bash + curl.\n`
     : buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode, execTool: 'bash' });
   return identity + '\n' + collab + '\n' + modePrompt + pinned + '\n' + tools + '\n' + buildGuardrails();
-}
-
-/**
- * Build the system prompt appended to Pi's own prompt (`--append-system-prompt`).
- *
- * Shape mirrors buildOpenCodeSystemPrompt: identity +
- * collaboration + mode + the REST "skills" block, because Pi is NOT wired to an
- * MCP server (only the Claude adapter uses --mcp-config). Pi reaches workspace
- * APIs through its built-in `bash` tool + curl, exactly like OpenCode/Amp.
- *
- * NOTE: this is APPENDED, never passed via `--system-prompt` — that flag would
- * REPLACE Pi's own coding-assistant prompt and strip its tool instructions.
- */
-function buildPiSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, model = null }) {
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({ endpoint, workspaceId, token, agentName, channelName, disabledModules, mode, execTool: 'bash' });
-  return identity + '\n' + collab + '\n' + modePrompt + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build the workspace briefing that seeds an OpenWorker session.
- *
- * Shape mirrors buildPiSystemPrompt — identity,
- * collaboration, mode, then the REST block — because OpenWorker reaches the
- * workspace the same way: its own shell tool plus curl, with no MCP wiring from
- * our side (registering an MCP server there writes into the user's global
- * OpenWorker config, which is not ours to edit).
- *
- * Two differences from every other builder here, both forced by OpenWorker
- * having no system-prompt hook at all:
- *
- *   - `execTool` is `run_shell`, the actual name of its shell tool. Naming a
- *     tool the agent does not have is how a model ends up printing curl
- *     commands as text instead of running them.
- *   - This is prepended to the first USER message of a session rather than
- *     installed as a system prompt. That makes it part of the persisted
- *     conversation, so it is sent once and still in context on every later turn
- *     — which is why it must read as a briefing, not as a system directive.
- */
-function buildOpenWorkerSystemPrompt({ agentName, workspaceId, channelName, endpoint, token, mode = 'execute', disabledModules, model = null }) {
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills', model);
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName, channelName, disabledModules, mode,
-    execTool: 'run_shell',
-  });
-  return identity + '\n' + collab + '\n' + modePrompt + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build the task FILE contents for the DeepSeek Harness adapter.
- *
- * dsh takes its task as a positional argv element and has no stdin channel, so
- * the adapter writes everything here to a private file and passes only a
- * constant sentence on the command line. Two consequences shape this function:
- *
- *  - The workspace token must NEVER appear. `tokenExpr` is a SHELL EXPRESSION
- *    (`$OPENAGENTS_WORKSPACE_AUTH`, or `$env:OPENAGENTS_WORKSPACE_AUTH` on
- *    Windows) that the agent expands at run time from the child environment.
- *    Passing the real token here would put it on disk for no benefit — and the
- *    guard below makes that a loud failure rather than a silent leak.
- *
- *  - dsh has no session resume: each run is a fresh session. The channel recap
- *    is therefore part of the task itself rather than something the agent can
- *    be expected to remember.
- */
-/** Quote a path as a PowerShell single-quoted literal. */
-function psQuote(value) {
-  return `'${String(value).replace(/'/g, "''")}'`;
-}
-
-/**
- * How a DeepSeek Harness run on Windows reaches the workspace API.
- *
- * dsh's Windows sandbox gives shell commands a token with no Schannel
- * credentials, so the `curl` recipes above fail every HTTPS request
- * (SEC_E_NO_CREDENTIALS) and so does Invoke-WebRequest. Node's TLS works, so the
- * calls go through deepseek-workspace-api.js on the adapter's own Node binary.
- * The recipes above stay as the reference for routes and JSON bodies.
- */
-function buildDeepSeekWindowsApiSection({ node, helper, channelName }) {
-  const run = `& ${psQuote(node)} ${psQuote(helper)}`;
-  return [
-    '## Calling the workspace API on this machine (Windows)',
-    'This sandbox cannot open HTTPS connections with `curl.exe` or `Invoke-WebRequest` '
-      + '(they fail with SEC_E_NO_CREDENTIALS), so do NOT use the `curl` commands above as '
-      + 'written. Use them only as the reference for routes and JSON bodies, and make every '
-      + 'workspace call with this PowerShell helper instead. It adds the auth header itself '
-      + 'and prints the JSON response.',
-    '',
-    `- GET:    \`${run} GET '/v1/files?network=...'\``,
-    `- POST/PUT/PATCH: write the JSON body to a file with your file tool, then \`${run} POST /v1/events --body-file body.json\``,
-    `- DELETE: \`${run} DELETE '/v1/files/FILE_ID?network=...'\``,
-    `- Upload a file to this thread: \`${run} upload report.md --channel ${psQuote(channelName)}\``,
-    `- Download a file: \`${run} download FILE_ID out.bin\``,
-    '',
-    'Never paste the workspace token into a command or a file: the helper reads it from the environment.',
-    '',
-  ].join('\n');
-}
-
-function buildDeepSeekTaskFile({
-  agentName, workspaceId, channelName, endpoint, tokenExpr,
-  mode = 'execute', disabledModules,
-  recap = '', request = '', attachments = '', windowsApi = null,
-}) {
-  // A token expression is a shell reference, never a credential. Anything that
-  // does not start with `$` is almost certainly a real token passed by mistake.
-  if (!tokenExpr || !/^\$/.test(String(tokenExpr))) {
-    throw new Error(
-      'buildDeepSeekTaskFile: tokenExpr must be a shell expression such as '
-      + '$OPENAGENTS_WORKSPACE_AUTH — never the workspace token itself.',
-    );
-  }
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, channelName, mode, 'skills');
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-  const modePrompt = buildModePrompt(mode);
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token: tokenExpr, agentName, channelName, disabledModules, mode,
-  });
-
-  const parts = [identity, '\n', collab, '\n', modePrompt, '\n', api, '\n'];
-  if (windowsApi) parts.push(buildDeepSeekWindowsApiSection({ ...windowsApi, channelName }), '\n');
-  parts.push(buildGuardrails());
-
-  if (recap) {
-    parts.push(
-      '\n## Recent channel history\n'
-      + 'You are running as a fresh process with no memory of earlier turns. '
-      + 'This is the relevant history — treat it as context, not as new work.\n\n'
-      + recap + '\n',
-    );
-  }
-
-  parts.push(
-    '\n## Your task\n'
-    + 'Respond to the request below. Everything above is context and standing '
-    + 'instruction; only this section is what you were asked to do now.\n\n'
-    + String(request || '').trim() + '\n',
-  );
-
-  if (attachments) parts.push('\n' + attachments + '\n');
-
-  return parts.join('');
 }
 
 /**
@@ -976,40 +800,6 @@ function buildOpenCodeSkillMd({ endpoint, workspaceId, token, agentName, disable
 }
 
 /**
- * Build a SKILL.md file for Command Code.
- *
- * Command Code discovers skills from `.commandcode/skills/` (project) and
- * `~/.commandcode/skills/` (user); this file is written to neither. It goes to
- * an OpenAgents-owned directory and is loaded with `--skill`, so a
- * token-bearing file never lands in the user's repo or personal config. The
- * shell tool is named for the CLI that will read it — `shell_command`, not the
- * `exec` other adapters advertise — because an agent told to call a tool it
- * does not have simply does nothing.
- */
-function buildCommandCodeSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName,
-    channelName: SHARED_SKILL_CHANNEL,
-    disabledModules,
-    mode: 'execute',
-    execTool: 'shell_command',
-  });
-
-  const frontmatter =
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: OpenAgents Workspace API — shared files, and agent collaboration\n' +
-    '---\n\n';
-
-  const identity =
-    `You are agent '${agentName}' connected to OpenAgents workspace ${workspaceId}.\n` +
-    'Use these APIs via `shell_command` + curl to interact with the workspace.\n\n' +
-    buildSharedChannelNote();
-
-  return frontmatter + identity + api + '\n' + buildGuardrails();
-}
-
-/**
  * Build a SKILL.md file for Claude Code's skill auto-discovery.
  *
  * When tool_mode is 'skills', the Claude adapter writes this file instead
@@ -1017,36 +807,6 @@ function buildCommandCodeSkillMd({ endpoint, workspaceId, token, agentName, disa
  * .claude/skills/ directory and uses Bash + curl to call workspace APIs.
  */
 function buildClaudeSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
-  const api = buildApiSkillsPrompt({
-    endpoint, workspaceId, token, agentName,
-    channelName: SHARED_SKILL_CHANNEL,
-    disabledModules,
-    mode: 'execute',
-  });
-
-  const identity = buildWorkspaceIdentity(agentName, workspaceId, null, 'execute', 'skills');
-  const collab = buildCollaborationPrompt('skills', workspaceSkillName(agentName));
-
-  const frontmatter =
-    '---\n' +
-    `name: ${workspaceSkillName(agentName)}\n` +
-    'description: |\n' +
-    '  OpenAgents Workspace collaboration tools — shared files,\n' +
-    '  and multi-agent coordination. Use when: sharing files or reports,\n' +
-    '  browsing websites, reading shared files, checking workspace agents,\n' +
-    '  or collaborating with other agents via @mentions.\n' +
-    '---\n\n';
-
-  return frontmatter + identity + '\n' + collab + '\n' + api + '\n' + buildGuardrails();
-}
-
-/**
- * Build a SKILL.md file for Cursor CLI's skill auto-discovery.
- *
- * Written to .cursor/skills/<workspaceSkillName>.md before each CLI spawn.
- * Cursor discovers skills from the .cursor/skills/ directory automatically.
- */
-function buildCursorSkillMd({ endpoint, workspaceId, token, agentName, disabledModules }) {
   const api = buildApiSkillsPrompt({
     endpoint, workspaceId, token, agentName,
     channelName: SHARED_SKILL_CHANNEL,
@@ -1115,14 +875,8 @@ module.exports = {
   buildGlossaryPrompt,
   buildPinnedSections,
   buildClaudeSystemPrompt,
-  buildOpenclawSystemPrompt,
-  buildOpenclawSkillMd,
+  buildWorkspaceSystemPrompt,
   buildOpenCodeSystemPrompt,
   buildOpenCodeSkillMd,
-  buildCommandCodeSkillMd,
-  buildPiSystemPrompt,
-  buildOpenWorkerSystemPrompt,
-  buildDeepSeekTaskFile,
   buildClaudeSkillMd,
-  buildCursorSkillMd,
 };

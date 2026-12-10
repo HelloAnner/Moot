@@ -47,21 +47,6 @@ describe('TUI agent list — local-only display', () => {
     assert.equal(row.state, 'running');
   });
 
-  it('shows "my-agent0602001 kimi running (local)" for a local-only kimi agent', () => {
-    const connector = makeConnector({ 'my-agent0602001': { state: 'running' } });
-    connector.config.addAgent({ name: 'my-agent0602001', type: 'kimi' });
-
-    const row = rowFor(loadAgentRows(connector), 'my-agent0602001');
-    assert.equal(row.name, 'my-agent0602001');
-    assert.equal(row.type, 'kimi');
-    assert.equal(row.state, 'running');
-    assert.equal(row.workspaceLabel, '(local)');
-    // Composed row matches the requested format.
-    assert.equal(
-      [row.name, row.type, row.state, row.workspaceLabel].join(' '),
-      'my-agent0602001 kimi running (local)',
-    );
-  });
 
   it('marks a local-only agent as Connect-available', () => {
     const connector = makeConnector({ 'lonely': { state: 'stopped' } });

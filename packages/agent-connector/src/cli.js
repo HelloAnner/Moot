@@ -188,7 +188,7 @@ async function cmdStatus(connector) {
 async function cmdCreate(connector, flags, positional) {
   const name = positional[0];
   if (!name) { print('Usage: agn create <name> [--type <type>] [--install]'); return; }
-  const type = flags.type || 'openclaw';
+  const type = flags.type || 'claude';
   const role = flags.role || 'worker';
 
   // Validate the runtime type BEFORE creating any local entry. A typo'd or
@@ -412,7 +412,7 @@ async function cmdRuntimes(connector, flags) {
       let agentEnv = null;
       if (h.installed && !h.ready) {
         for (const a of agents) {
-          if ((a.type || 'openclaw') !== e.name) continue;
+          if ((a.type || 'claude') !== e.name) continue;
           let ah;
           try { ah = connector.healthCheck(e.name, { cliLogin: isCliLogin(a.env), agentEnv: a.env || {} }); } catch { continue; }
           if (ah && ah.ready) { h = { ...h, ...ah, installed: true }; agentEnv = a.env || {}; break; }
@@ -1074,7 +1074,7 @@ async function cmdProbe(connector, flags, positional) {
   } else {
     try {
       const agent = connector.config.getAgent(target);
-      if (agent) { type = agent.type || 'openclaw'; agentEnv = agent.env || {}; }
+      if (agent) { type = agent.type || 'claude'; agentEnv = agent.env || {}; }
     } catch {}
   }
 
@@ -1126,7 +1126,7 @@ async function cmdLogin(connector, flags, positional) {
   if (!entry) {
     const agent = connector.config.getAgent(target);
     if (agent) {
-      type = agent.type || 'openclaw';
+      type = agent.type || 'claude';
       entry = connector.registry.getEntry(type);
       agentEnv = agent.env || {};
     }
@@ -1137,7 +1137,7 @@ async function cmdLogin(connector, flags, positional) {
     return;
   }
   const label = entry.label || type;
-  const { loginPlan, loginEnvFor, loginInstructions } = require('./agent-login');
+  const { loginPlan } = require('./agent-login');
   const plan = loginPlan(entry);
   if (!plan) {
     print(`${label} has no sign-in of its own. Give it an API key instead, in the workspace or with: agn env ${type} --set <KEY>=<value>`);
@@ -1163,21 +1163,6 @@ async function cmdLogin(connector, flags, positional) {
   if (!process.stdin.isTTY) {
     print('Warning: this is not an interactive terminal. The sign-in may need one to take input; if it stalls, run this command in a terminal.');
   }
-  // The site the agent runs on, so the session the sign-in leaves is one it
-  // can use (CodeBuddy's region). The agent's own env first, then its type's,
-  // then — for a type — what the agents of that type agree on.
-  let typeEnv = {};
-  try { typeEnv = connector.getAgentEnv(type) || {}; } catch {}
-  let siblingEnvs = [];
-  if (!agentEnv) {
-    try {
-      siblingEnvs = (connector.config.getAgents() || [])
-        .filter((a) => (a.type || 'openclaw') === type)
-        .map((a) => ({ ...typeEnv, ...(a.env || {}) }));
-    } catch {}
-  }
-  const loginEnv = loginEnvFor(type, [agentEnv, typeEnv], siblingEnvs);
-  for (const line of loginInstructions(type, loginEnv)) print(line);
   print('');
   // The CLI owns the terminal until it is done. Ctrl+C reaches it too, and it
   // decides what that means; this process waits to report the result.
@@ -1188,7 +1173,7 @@ async function cmdLogin(connector, flags, positional) {
     try {
       child = spawn(shell ? `"${bin}"` : bin, plan.args, {
         stdio: 'inherit',
-        env: { ...getEnhancedEnv(), ...loginEnv },
+        env: getEnhancedEnv(),
         shell,
       });
     } catch (e) {
@@ -1236,7 +1221,7 @@ async function cmdModels(connector, flags, positional) {
   } else {
     try {
       const agent = connector.config.getAgent(target);
-      if (agent) { type = agent.type || 'openclaw'; agentEnv = agent.env || {}; }
+      if (agent) { type = agent.type || 'claude'; agentEnv = agent.env || {}; }
     } catch {}
   }
 

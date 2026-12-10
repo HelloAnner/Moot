@@ -704,16 +704,3 @@ def agent_catalog_logo(agent_type: str):
         media_type="image/svg+xml",
         headers={"Cache-Control": "public, max-age=86400"},
     )
-
-
-@router.get("/agent-registry")
-def agent_registry_full():
-    """Full agent registry for the launcher (agn / desktop app).
-
-    Returns every registry entry with all runtime fields (install, adapter,
-    launch, check_ready, env_config, resolve_env) and models resolved — the
-    same shape as the launcher's bundled registry.json, so the launcher can
-    fetch this instead of the legacy endpoint.openagents.org registry.
-    """
-    from app.services import agent_registry
-    return success_response(agent_registry.full_registry())

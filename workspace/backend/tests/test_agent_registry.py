@@ -45,29 +45,26 @@ def test_registry_loads_utf8_independent_of_platform_default_encoding():
     )
 
     assert result.returncode == 0, result.stderr
-    assert int(result.stdout.strip()) > 5
+    assert int(result.stdout.strip()) == 4
 
 
 def test_listing_and_detail(client):
     listing = client.get("/v1/agent-catalog").json()["data"]
-    assert isinstance(listing, list) and len(listing) > 5
     names = {a["name"] for a in listing}
-    assert "claude" in names
+    assert names == {"claude", "codex", "antigravity", "opencode"}
     # Featured agents come first.
     assert listing[0]["featured"] is True
 
     detail = client.get("/v1/agent-catalog/claude").json()["data"]
     assert detail["name"] == "claude"
     assert detail["install"]["macos"]
-    # models is a provider reference (anthropic) resolved to the live list.
+    # The picker uses both the model IDs and their provider.
     model_ids = [m["id"] for m in detail["models"]]
     assert any(m.startswith("claude-") for m in model_ids)
-    assert "claude-opus-5" in model_ids  # current Claude 5 family from cloud_providers
+    assert "claude-opus-5" in model_ids
     # ...and names that provider, so the model picker can match it to the
     # endpoint an agent actually calls.
     assert detail["models_provider"] == "anthropic"
-    goose = client.get("/v1/agent-catalog/goose").json()["data"]
-    assert goose["models_provider"] is None
     # Only adapters that apply the workspace-picked model say so.
     assert detail["workspace_model"] is True
     assert client.get("/v1/agent-catalog/codex").json()["data"]["workspace_model"] is True
@@ -75,22 +72,6 @@ def test_listing_and_detail(client):
 
 def test_unknown_agent_404(client):
     assert client.get("/v1/agent-catalog/does-not-exist").status_code == 404
-
-
-def test_full_registry_for_launcher(client):
-    """/v1/agent-registry serves every entry with launcher runtime fields."""
-    entries = client.get("/v1/agent-registry").json()["data"]
-    names = {e["name"] for e in entries}
-    # Includes catalog:false runtimes hidden from the workspace picker.
-    assert {"claude", "mini-swe-agent", "pi"} <= names
-    claude = next(e for e in entries if e["name"] == "claude")
-    assert claude["adapter"] and claude["launch"] and claude["install"]["macos"]
-    assert any(m["id"] == "claude-opus-5" for m in claude["models"])
-    # resolve_env survives for agents that map generic LLM_* vars.
-    codex = next(e for e in entries if e["name"] == "codex")
-    assert codex.get("resolve_env", {}).get("rules")
-    # Featured entries lead the list.
-    assert entries[0]["featured"] is True
 
 
 def test_logo_endpoint(client):
@@ -104,7 +85,7 @@ def test_logo_endpoint(client):
 
     # Every agent ships its own artwork — no default.svg fallbacks in practice.
     # (Adding an agent without an icon fails here: drop one in /registry/icons.)
-    entries = client.get("/v1/agent-registry").json()["data"]
+    entries = client.get("/v1/agent-catalog").json()["data"]
     for e in entries:
         key = (e.get("logo") or {}).get("key") or e["name"]
         icon = BACKEND_REGISTRY / "icons" / f"{key}.svg"
@@ -129,43 +110,3 @@ def test_backend_copy_matches_canonical():
     src_icons = {f.name: f.read_bytes() for f in (REPO_REGISTRY / "icons").glob("*.svg")}
     dst_icons = {f.name: f.read_bytes() for f in (BACKEND_REGISTRY / "icons").glob("*.svg")}
     assert src_icons == dst_icons, "icon drift — run scripts/sync_registry.py"
-
-
-def test_provider_catalog_copy_matches_canonical():
-    """Same drift guard for the /cloud_providers JSON catalog."""
-    repo_dir = BACKEND.parents[1] / "cloud_providers"
-    backend_dir = BACKEND / "cloud_providers"
-    if not repo_dir.is_dir():
-        return  # canonical dir not in this checkout — skip
-    src = {f.name: json.loads(f.read_text(encoding="utf-8")) for f in repo_dir.glob("*.json")}
-    dst = {f.name: json.loads(f.read_text(encoding="utf-8")) for f in backend_dir.glob("*.json")}
-    assert src == dst, "provider catalog drift — run scripts/sync_registry.py"
-
-
-def test_providers_load_from_files():
-    """PROVIDERS must come from the JSON catalog when the files are present."""
-    from app.services.cloud_providers import PROVIDERS, _load_providers_from_files
-    loaded = _load_providers_from_files()
-    assert loaded, "cloud_providers/*.json should be present"
-    assert set(PROVIDERS) == set(loaded)
-    assert any(m.id == "claude-fable-5" for m in PROVIDERS["anthropic"].models)
-
-
-def test_runcrate_provider_in_catalog():
-    """Runcrate is an OpenAI-compatible provider with chat models and a key link."""
-    from app.services.cloud_providers import PROVIDERS
-    runcrate = PROVIDERS["runcrate"]
-    assert runcrate.base_url == "https://api.runcrate.ai/v1"
-    assert runcrate.key_url and runcrate.key_url.startswith("https://www.runcrate.ai/")
-    assert runcrate.models and all(m.category == "chat" for m in runcrate.models)
-    assert any(m.id == "deepseek-ai/DeepSeek-V3.2" for m in runcrate.models)
-
-
-def test_llmtr_provider_in_catalog():
-    """LLMTR is an OpenAI-compatible provider with chat models and a key link."""
-    from app.services.cloud_providers import PROVIDERS
-    llmtr = PROVIDERS["llmtr"]
-    assert llmtr.base_url == "https://llmtr.com/v1"
-    assert llmtr.key_url and llmtr.key_url.startswith("https://llmtr.com/")
-    assert llmtr.models and all(m.category == "chat" for m in llmtr.models)
-    assert any(m.id == "qwen/qwen3.8-flash" for m in llmtr.models)

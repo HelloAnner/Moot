@@ -394,21 +394,8 @@ function directProtocol(type, env) {
   // A Codex agent on a third-party endpoint in Responses mode runs the CLI
   // against <base>/responses (adapters/codex.js); a chat/completions test
   // passed for endpoints that then refused every run.
-  if (type === 'codex') return codexResponsesMode(env) ? 'responses' : undefined;
-  if (type === 'deepseek') {
-    // dsh calls a gateway in the format its URL says (see classifyDshEndpoint);
-    // DeepSeek's own host is left to the client, which knows it.
-    const { classifyDshEndpoint } = require('./adapters/deepseek-runtime');
-    const api = classifyDshEndpoint(env.DEEPSEEK_BASE_URL || env.LLM_BASE_URL);
-    return api === 'native' ? undefined : api;
-  }
-  if (type !== 'pi') return undefined;
-  const { piApiFormat } = require('./adapters/pi-stream');
-  const format = piApiFormat(env);
-  if (!format) return undefined;
-  if (format === 'anthropic-messages') return 'anthropic';
-  if (format === 'openai-completions') return 'openai';
-  return null;
+  return type === 'codex' && codexResponsesMode(env) ? 'responses' : undefined;
+
 }
 
 /** Whether a Codex agent runs the CLI on a custom Responses provider (as adapters/codex.js decides it). */
@@ -872,10 +859,6 @@ async function probeAgentType(connector, type, opts = {}) {
   // asked whichever site the session on disk belonged to: a China-pinned agent
   // on a codebuddy.ai session read "Responded" here and then failed to sign in
   // on every message.
-  if (type === 'codebuddy') {
-    const { resolveCodeBuddyEnv } = require('./adapters/codebuddy-stream');
-    Object.assign(env, resolveCodeBuddyEnv(agentEnv));
-  }
 
   const baseUrl = directBaseUrl(entry, agentEnv);
   const protocol = directProtocol(type, agentEnv);
@@ -994,52 +977,9 @@ async function probeAgentType(connector, type, opts = {}) {
     let apiEnv = agentEnv;
     let apiModel = model;
     let apiBaseUrl = baseUrl;
-    if (type === 'mimo-code' && agentEnv.LLM_API_KEY) {
-      // The runtime owns MiMo's defaults and provider/model normalization.
-      // Generic API defaults would send a MiMo key/model to OpenAI instead.
-      const { resolveMimoRoute, parseMimoModelList, pickMimoModel } = require('./adapters/mimo-code-runtime');
-      let route = resolveMimoRoute(agentEnv);
-      if (!route.model && route.providerId === 'xiaomi' && health.binary) {
-        const listEnv = { ...env };
-        delete listEnv.LLM_API_KEY;
-        delete listEnv.XIAOMI_API_KEY;
-        const shell = shouldUseShellForBinary(health.binary);
-        const command = shell ? '"' + health.binary + '"' : health.binary;
-        const listed = await runCommand(command, ['models', 'xiaomi'], {
-          env: {
-            ...listEnv,
-            MIMOCODE_AUTH_CONTENT: '{}',
-            MIMOCODE_CONFIG_CONTENT: JSON.stringify({ enabled_providers: ['xiaomi'], disabled_providers: [] }),
-            MIMOCODE_DISABLE_AUTOUPDATE: '1',
-          },
-          timeoutMs,
-          shell,
-        });
-        if (!listed.timedOut && !listed.spawnError && listed.code === 0) {
-          route = resolveMimoRoute(agentEnv, null, {
-            fallbackModel: pickMimoModel(parseMimoModelList(listed.stdout)),
-          });
-        }
-      }
-      if (!route.model) {
-        return done({
-          ok: false, method: 'none', code: CODE.BAD_MODEL,
-          message: 'No model is configured and no default model could be resolved. Select a model and test again.',
-          guidance: buildGuidance(CODE.BAD_MODEL, entry, agentEnv),
-        });
-      }
-      // Match the runtime's credential choice, even if unrelated provider
-      // variables were saved alongside this agent's LLM_* configuration.
-      apiEnv = { LLM_API_KEY: route.apiKey, LLM_BASE_URL: route.baseURL, LLM_MODEL: route.model };
-      apiModel = route.model;
-      apiBaseUrl = route.baseURL;
-    }
     // Aider's model names its provider ("deepseek/deepseek-flash"), which
     // LiteLLM takes off before the call; sent whole, DeepSeek refused a model
     // it serves as "deepseek-flash" (daily errors dashboard, 2026-11-23).
-    if (type === 'aider' && apiModel) {
-      apiModel = require('./adapters/aider').aiderWireModel(agentEnv, apiModel) || apiModel;
-    }
     const res = await callLLM(apiEnv, apiModel, apiBaseUrl, protocol);
     if (res && res.success) {
       return done({

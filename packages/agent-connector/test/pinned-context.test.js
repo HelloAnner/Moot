@@ -342,24 +342,3 @@ describe('Claude MCP allowlist covers the knowledge tools', () => {
     assert.ok(!readArgs(mk(new Set())).includes('--disable-knowledge'));
   });
 });
-
-describe('Goose pins read-only into its per-turn system prompt', () => {
-  it('emits the glossary without any write protocol', () => {
-    const GooseAdapter = require('../src/adapters/goose');
-    const adapter = new GooseAdapter({
-      workspaceId: `test-ws-${Math.random().toString(36).slice(2)}`,
-      channelName: 'general', token: 'tok', agentName: 'goose',
-    });
-    assert.equal(adapter._usesPinnedContext, true);
-    adapter._pinnedContext.general = {
-      glossary: { available: true, state: 'found', entryId: 'g-1', content: '- amount: minor units', error: false, scope: 'channel' },
-    };
-    const prompt = adapter._buildSystemPrompt('general');
-    assert.ok(!/decision log/i.test(prompt));
-    assert.ok(prompt.includes('## Shared glossary'));
-    assert.ok(prompt.includes('- amount: minor units'));
-    assert.ok(!prompt.includes('Update protocol'));
-    // Without a prefetch the prompt simply has no pinned sections.
-    assert.ok(!adapter._buildSystemPrompt('other').includes('## Shared glossary'));
-  });
-});

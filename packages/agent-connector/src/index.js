@@ -4,9 +4,8 @@
 // keeps every spawn from popping a stray console window. See win-console.js.
 require('./win-console').installWindowsHideDefault();
 
-const fs = require('fs');
 const { Config } = require('./config');
-const { EnvManager, isCliLogin, typeEnvFor } = require('./env');
+const { EnvManager } = require('./env');
 const { Registry } = require('./registry');
 const { Installer } = require('./installer');
 const { Daemon } = require('./daemon');
@@ -22,7 +21,7 @@ class AgentConnector {
     const configDir = opts.configDir || AgentConnector.defaultConfigDir();
     this.config = new Config(configDir);
     this.env = new EnvManager(configDir);
-    this.registry = new Registry(configDir, opts.registryUrl);
+    this.registry = new Registry();
     this.installer = new Installer(this.registry, configDir);
     this.workspace = new WorkspaceClient(opts.workspaceEndpoint);
     this._configDir = configDir;
@@ -91,7 +90,7 @@ class AgentConnector {
     const agents = this.config.getAgents();
     const networks = this.config.getNetworks();
     return agents.map((a) => {
-      const type = a.type || 'openclaw';
+      const type = a.type || 'claude';
       const typeEnv = this.env.load(type);
       const network = networks.find((n) => n.slug === a.network || n.id === a.network);
       return {
@@ -112,46 +111,10 @@ class AgentConnector {
   }
 
   addAgent({ name, type, role, path, env }) {
-    const agentType = type || 'openclaw';
+    const agentType = type || 'claude';
+    if (!this.registry.getEntry(agentType)) throw new Error(`Unsupported agent type: ${agentType}`);
     this.config.addAgent({ name, type: agentType, role: role || 'worker', path, env });
-    // A key entered while ADDING the agent needs the same native side effects
-    // as one saved later: OpenClaw reads a custom endpoint only from its own
-    // config. Without this a new agent's test passed on the form's key while
-    // the run used a stale one ("401 Invalid token").
-    if (env && Object.keys(env).length) {
-      this._configureAgentNativeAuth(agentType, env, name);
-    }
     return { success: true };
-  }
-
-  /**
-   * _configureNativeAuth for one agent, on the env it actually runs with: the
-   * type's keys and endpoint only when it has none of its own and does not
-   * sign in through its CLI (typeEnvFor). Merging all of <type>.env pushed a
-   * key saved there earlier into the CLI's config for an agent created on the
-   * sign-in tab, which then ran on that key (401).
-   */
-  _configureAgentNativeAuth(agentType, agentEnv, agentName) {
-    const typeEnv = typeEnvFor(agentType, this.env.load(agentType), this.registry, agentEnv);
-    this._configureNativeAuth(agentType, { ...typeEnv, ...agentEnv }, agentName);
-    // A Hermes agent moved to the `hermes setup` sign-in gets back the
-    // provider an earlier version's custom endpoint replaced. (A keyed Hermes
-    // agent writes its own provider when it runs: HermesAdapter._endpoint.)
-    if (agentType === 'hermes' && isCliLogin(agentEnv)) {
-      try { require('./adapters/hermes').restoreNativeAuth(); } catch {}
-    }
-  }
-
-  /** Push an agent's endpoint and key into the CLI's own config, for the types that need it. */
-  _configureNativeAuth(agentType, env, agentName) {
-    try {
-      if (agentType === 'openclaw') {
-        const OpenClawAdapter = require('./adapters/openclaw');
-        OpenClawAdapter.configureNativeAuth(agentName
-          ? OpenClawAdapter.instanceEnv(agentName, env, this._configDir)
-          : env);
-      }
-    } catch {}
   }
 
   /**
@@ -244,16 +207,7 @@ class AgentConnector {
   }
 
   removeAgent(name) {
-    const agent = this.config.getAgent(name);
     this.config.removeAgent(name);
-    // Its private OpenClaw store keeps the key in openclaw.json, and would
-    // hand old sessions to a new agent added later under the same name.
-    if (agent && agent.type === 'openclaw') {
-      try {
-        const dir = require('./adapters/openclaw').instanceStateDir(name, this._configDir);
-        fs.rmSync(dir, { recursive: true, force: true });
-      } catch {}
-    }
     return { success: true };
   }
 
@@ -271,7 +225,6 @@ class AgentConnector {
 
   saveAgentEnv(agentType, env) {
     this.env.save(agentType, env);
-    this._configureNativeAuth(agentType, this.env.load(agentType));
     return { success: true };
   }
 
@@ -289,13 +242,7 @@ class AgentConnector {
   saveAgentInstanceEnv(agentName, env) {
     const agent = this.config.getAgent(agentName);
     if (!agent) throw new Error(`Agent '${agentName}' not found`);
-    const saved = this.config.updateAgentEnv(agentName, env);
-
-    // Preserve native auth side effects for agents that need them while
-    // keeping the model choice scoped to this individual agent.
-    const agentType = agent.type || 'openclaw';
-    this._configureAgentNativeAuth(agentType, saved, agentName);
-
+    this.config.updateAgentEnv(agentName, env);
     return { success: true };
   }
 

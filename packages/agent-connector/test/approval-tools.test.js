@@ -54,7 +54,7 @@ describe('generated workspace instructions', () => {
     assert.match(text, /workspace_request_approval/);
     for (const name of removed) assert.ok(!text.includes(name));
   });
-  for (const build of ['buildClaudeSkillMd', 'buildCursorSkillMd', 'buildOpenCodeSkillMd', 'buildOpenclawSkillMd']) {
+  for (const build of ['buildClaudeSkillMd', 'buildOpenCodeSkillMd']) {
     it(`${build} keeps approvals without help or proposal creation examples`, () => {
       const text = prompt[build](options);
       assert.match(text, /Request approval/);

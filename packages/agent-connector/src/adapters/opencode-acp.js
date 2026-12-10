@@ -41,8 +41,7 @@ const { AcpClient, AcpRpcError, AcpClosedError, AcpTimeoutError } = require('./a
 const { formatAttachmentsForPrompt, redactSecrets } = require('./utils');
 const { buildOpenCodeSystemPrompt } = require('./workspace-prompt');
 const { rememberWorkspaceSessions } = require('../session-origins');
-const { descendantsOf, parseProcessTable } = require('./qoder-runtime');
-const { truncate } = require('./kiro-runtime');
+const { descendantsOf, parseProcessTable, truncate } = require('./utils');
 const {
   OPENCODE_V2_VERIFIED_VERSION,
   ACP_PROTOCOL_VERSION,

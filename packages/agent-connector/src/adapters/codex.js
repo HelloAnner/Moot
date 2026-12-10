@@ -30,7 +30,7 @@ const BaseAdapter = require('./base');
 const { createCliEventQueue } = require('./cli-event-queue');
 const { pendingImport } = require('../session-imports');
 const { redactSecrets, formatAttachmentsForPrompt, decodeConsoleOutput, BENIGN_CLI_OUTPUT, networkErrorText, stripAnsi } = require('./utils');
-const { buildOpenclawSystemPrompt } = require('./workspace-prompt');
+const { buildWorkspaceSystemPrompt } = require('./workspace-prompt');
 
 const IS_WINDOWS = process.platform === 'win32';
 const MAX_HISTORY_ENTRIES = 50;
@@ -432,7 +432,7 @@ class CodexAdapter extends BaseAdapter {
   }
 
   _buildSystemContext(channelName) {
-    const base = buildOpenclawSystemPrompt({
+    const base = buildWorkspaceSystemPrompt({
       agentName: this.agentName,
       workspaceId: this.workspaceId,
       channelName,

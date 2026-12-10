@@ -125,12 +125,6 @@ describe('skillsDirForAgentType', () => {
     );
   });
 
-  it('resolves Cursor skills under .cursor/skills', () => {
-    assert.equal(
-      installer.skillsDirForAgentType('cursor', '/work'),
-      path.join('/work', '.cursor', 'skills'),
-    );
-  });
 
   it('falls back to .agent/skills for unknown types', () => {
     assert.equal(

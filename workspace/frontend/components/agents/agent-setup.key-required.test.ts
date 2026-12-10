@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * A type with no sign-in of its own (DeepSeek) cannot answer without a key,
+ * A type with no sign-in of its own (a key-only agent) cannot answer without a key,
  * and "no key" is reliable for it: the form does not add one until it has a
  * key, a saved one or the key its type has on the device. A type with a
  * sign-in keeps the warning and "Add anyway" (agent-setup.needs-credentials
- * .test.ts): its sign-in detection is a best guess for some (CodeBuddy,
+ * .test.ts): its sign-in detection is a best guess for some (Codex,
  * Codex), so it picks the default and the message, never a block. An edit
  * that leaves the credentials as they were is never refused.
  */
@@ -15,9 +15,13 @@ import { messages } from '@/lib/i18n/messages/en-US';
 import { translate } from '@/lib/i18n/translate';
 import type { AgentCatalogDetail, AgentCatalogEntry, NodeAgent, NodeRuntime, WorkspaceNode } from '@/lib/types';
 import { AgentSetup, type AgentSetupApi } from './agent-setup';
-import deepseekEntry from '../../../backend/registry/deepseek.json';
+const keyOnlyEntry = {
+  name: 'key-only',
+  label: 'Key-only agent',
+  resolve_env: { rules: [{ from: 'LLM_API_KEY', to: 'MODEL_API_KEY' }] },
+};
 import opencodeEntry from '../../../backend/registry/opencode.json';
-import codebuddyEntry from '../../../backend/registry/codebuddy.json';
+import codexEntry from '../../../backend/registry/codex.json';
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
 vi.mock('@/lib/i18n', () => ({ useT: () => t }));
@@ -35,8 +39,8 @@ let root: Root;
 let host: HTMLDivElement;
 afterEach(async () => { if (root) await act(async () => root.unmount()); host?.remove(); });
 
-const ENTRIES: Record<string, { label: string }> = { deepseek: deepseekEntry, opencode: opencodeEntry, codebuddy: codebuddyEntry };
-async function open({ type = 'deepseek', runtime = {}, editAgent, models = [] }: { type?: string; runtime?: Partial<NodeRuntime>; editAgent?: NodeAgent; models?: { id: string; label: string }[] } = {}) {
+const ENTRIES: Record<string, { label: string }> = { 'key-only': keyOnlyEntry, opencode: opencodeEntry, codex: codexEntry };
+async function open({ type = 'key-only', runtime = {}, editAgent, models = [] }: { type?: string; runtime?: Partial<NodeRuntime>; editAgent?: NodeAgent; models?: { id: string; label: string }[] } = {}) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...ENTRIES[type], models } as unknown as AgentCatalogDetail),
@@ -74,7 +78,7 @@ const submitText = () => host.querySelector('[data-testid="agent-setup-submit"]'
 it('does not add a key-only agent until a key is picked', async () => {
   const api = await open();
   expect(credentialSelect().selectedOptions[0].textContent).toBe(t('connect.byokPickKey'));
-  expect(keyRequired()!.textContent).toContain(t('connect.byokKeyRequired', { label: deepseekEntry.label }));
+  expect(keyRequired()!.textContent).toContain(t('connect.byokKeyRequired', { label: keyOnlyEntry.label }));
   expect(keyRequired()!.getAttribute('role')).toBeNull();
 
   // No "Add anyway": every click is stopped and points at the key.
@@ -92,7 +96,7 @@ it('offers the key the device has for the type, and adds the agent on it', async
   expect(credentialSelect().value).toBe('__device_key__');
   expect(keyRequired()).toBeNull();
   expect(host.querySelector('[data-testid="agent-setup-device-key-hint"]')!.textContent)
-    .toBe(t('connect.byokDeviceKeyHint', { label: deepseekEntry.label, device: 'LAPTOP-VON9RSJS' }));
+    .toBe(t('connect.byokDeviceKeyHint', { label: keyOnlyEntry.label, device: 'LAPTOP-VON9RSJS' }));
   await submit();
   expect(sent(api)).toHaveLength(1);
   const args = sent(api)[0][2];
@@ -110,7 +114,7 @@ it("does not offer a key another agent holds, or one a device too old to say may
 });
 
 it('saves a rename of a key-only agent with no key anywhere, its credentials untouched', async () => {
-  const api = await open({ editAgent: { name: 'deepseek', type: 'deepseek', status: 'stopped', authMode: null, apiKeyMasked: null } as NodeAgent });
+  const api = await open({ editAgent: { name: 'key-only', type: 'key-only', status: 'stopped', authMode: null, apiKeyMasked: null } as NodeAgent });
   // Said, not enforced: nothing about its credentials changes.
   expect(keyRequired()!.getAttribute('role')).toBeNull();
   await submit();
@@ -124,7 +128,7 @@ it('saves a rename of a key-only agent with no key anywhere, its credentials unt
 it('opens a key-only agent with no key of its own on the key its device has', async () => {
   const api = await open({
     runtime: { ready: true, typeReady: true },
-    editAgent: { name: 'deepseek', type: 'deepseek', status: 'running', authMode: null, apiKeyMasked: null } as NodeAgent,
+    editAgent: { name: 'key-only', type: 'key-only', status: 'running', authMode: null, apiKeyMasked: null } as NodeAgent,
   });
   expect(credentialSelect().value).toBe('__device_key__');
   expect(keyRequired()).toBeNull();
@@ -133,7 +137,7 @@ it('opens a key-only agent with no key of its own on the key its device has', as
 });
 
 it('refuses an edit that takes a key-only agent off its key onto nothing', async () => {
-  const api = await open({ editAgent: { name: 'deepseek-keyed', type: 'deepseek', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234' } as NodeAgent });
+  const api = await open({ editAgent: { name: 'deepseek-keyed', type: 'key-only', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234' } as NodeAgent });
   await choose(credentialSelect(), '__none__');
   await submit();
   await submit();
@@ -142,7 +146,7 @@ it('refuses an edit that takes a key-only agent off its key onto nothing', async
 });
 
 it('saves an agent on its own key as it is', async () => {
-  const api = await open({ editAgent: { name: 'deepseek-keyed', type: 'deepseek', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234' } as NodeAgent });
+  const api = await open({ editAgent: { name: 'deepseek-keyed', type: 'key-only', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234' } as NodeAgent });
   expect(credentialSelect().value).toBe('__keep_current__');
   expect(keyRequired()).toBeNull();
   await submit();
@@ -179,12 +183,12 @@ it('lets OpenCode run a free opencode/ model with neither', async () => {
   expect(sent(api)).toHaveLength(1);
 });
 
-// CodeBuddy's sign-in cannot be confirmed without a run (`unverifiable`):
+// Codex's sign-in cannot be confirmed without a run (`unverifiable`):
 // the device may say "not signed in" for an account that is.
-const CODEBUDDY_NOT_DETECTED = { type: 'codebuddy', runtime: { ready: false, signedIn: false, loginCommand: 'codebuddy' } };
+const CODEX_NOT_DETECTED = { type: 'codex', runtime: { ready: false, signedIn: false, loginCommand: 'codex' } };
 
-it('lets a CodeBuddy user the device does not see as signed in pick the sign-in and add anyway', async () => {
-  const api = await open(CODEBUDDY_NOT_DETECTED);
+it('lets a Codex user the device does not see as signed in pick the sign-in and add anyway', async () => {
+  const api = await open(CODEX_NOT_DETECTED);
   expect(optionValues()).toContain('__sign_in__');
   // The message follows the detection; nothing is picked on it.
   expect(credentialSelect().value).toBe('__none__');
@@ -199,12 +203,12 @@ it('lets a CodeBuddy user the device does not see as signed in pick the sign-in 
   await submit();
   expect(sent(api)).toHaveLength(1);
   expect(sent(api)[0][1]).toBe('create_agent');
-  expect(sent(api)[0][2]).toMatchObject({ type: 'codebuddy', authMode: 'cli_login' });
+  expect(sent(api)[0][2]).toMatchObject({ type: 'codex', authMode: 'cli_login' });
   expect(sent(api)[0][2]).not.toHaveProperty('apiKey');
 });
 
 it('picks the sign-in for a device signed in, and adds at once', async () => {
-  const api = await open({ type: 'codebuddy', runtime: { ready: true, signedIn: true, loginCommand: 'codebuddy' } });
+  const api = await open({ type: 'codex', runtime: { ready: true, signedIn: true, loginCommand: 'codex' } });
   expect(credentialSelect().value).toBe('__sign_in__');
   expect(notSignedIn()).toBeNull();
   await submit();
@@ -214,8 +218,8 @@ it('picks the sign-in for a device signed in, and adds at once', async () => {
 
 it('saves a rename of a signed-in agent the device does not see as signed in', async () => {
   const api = await open({
-    ...CODEBUDDY_NOT_DETECTED,
-    editAgent: { name: 'codebuddy', type: 'codebuddy', status: 'running', authMode: 'cli_login', apiKeyMasked: null } as NodeAgent,
+    ...CODEX_NOT_DETECTED,
+    editAgent: { name: 'codex', type: 'codex', status: 'running', authMode: 'cli_login', apiKeyMasked: null } as NodeAgent,
   });
   // It opens on the sign-in it runs on, and the edit only warns.
   expect(credentialSelect().value).toBe('__sign_in__');
@@ -227,9 +231,9 @@ it('saves a rename of a signed-in agent the device does not see as signed in', a
 
 it('does not call an agent signed out when its smoke test just answered on the sign-in', async () => {
   const api = await open({
-    ...CODEBUDDY_NOT_DETECTED,
+    ...CODEX_NOT_DETECTED,
     editAgent: {
-      name: 'codebuddy', type: 'codebuddy', status: 'running', authMode: 'cli_login', apiKeyMasked: null,
+      name: 'codex', type: 'codex', status: 'running', authMode: 'cli_login', apiKeyMasked: null,
       probe: { ok: true, at: '2026-11-25T07:24:04Z', method: 'cli', code: 'ok' },
     } as NodeAgent,
   });
@@ -241,9 +245,9 @@ it('does not call an agent signed out when its smoke test just answered on the s
 
 it('still warns when the last smoke test did not answer', async () => {
   await open({
-    ...CODEBUDDY_NOT_DETECTED,
+    ...CODEX_NOT_DETECTED,
     editAgent: {
-      name: 'codebuddy', type: 'codebuddy', status: 'running', authMode: 'cli_login', apiKeyMasked: null,
+      name: 'codex', type: 'codex', status: 'running', authMode: 'cli_login', apiKeyMasked: null,
       probe: { ok: false, at: '2026-11-25T07:24:04Z', method: 'cli', code: 'not_logged_in' },
     } as NodeAgent,
   });
@@ -255,6 +259,6 @@ it('marks only key-only types as needing a credential', async () => {
   expect(host.querySelector('[data-testid="agent-setup-title-required"]')).not.toBeNull();
   await act(async () => root.unmount());
   host.remove();
-  await open(CODEBUDDY_NOT_DETECTED);
+  await open(CODEX_NOT_DETECTED);
   expect(host.querySelector('[data-testid="agent-setup-title-required"]')).toBeNull();
 });

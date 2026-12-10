@@ -58,25 +58,7 @@ describe('agent-login', () => {
 
   // Launched bare, CodeBuddy signs in against the international site, and a
   // China-pinned agent cannot use that session.
-  it('opens CodeBuddy on the site the agent runs on', () => {
-    const CHINA = { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' };
-    assert.deepEqual(loginEnvFor('codebuddy', [{ CODEBUDDY_REGION: 'china' }, {}]), CHINA);
-    // The agent's own setting wins over its type's.
-    assert.deepEqual(loginEnvFor('codebuddy', [{ CODEBUDDY_REGION: 'international' }, { CODEBUDDY_REGION: 'china' }]), {});
-    assert.deepEqual(loginEnvFor('codebuddy', [null, { CODEBUDDY_REGION: 'china' }]), CHINA);
-    // For a type, the agents of that type decide when they agree.
-    assert.deepEqual(loginEnvFor('codebuddy', [null, {}], [{ CODEBUDDY_REGION: 'china' }, { CODEBUDDY_REGION: 'China' }]), CHINA);
-    assert.deepEqual(loginEnvFor('codebuddy', [null, {}], [{ CODEBUDDY_REGION: 'china' }, { CODEBUDDY_REGION: 'international' }]), {});
-    assert.deepEqual(loginEnvFor('codex', [{ CODEBUDDY_REGION: 'china' }]), {});
-  });
 
-  it('tells a CodeBuddy user to run /login inside the CLI', () => {
-    const lines = loginInstructions('codebuddy', {}).join('\n');
-    assert.match(lines, /\/login/);
-    assert.match(lines, /codebuddy\.ai/);
-    assert.match(loginInstructions('codebuddy', { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' }).join('\n'), /codebuddy\.cn/);
-    assert.deepEqual(loginInstructions('codex', {}), []);
-  });
 });
 
 describe('agn login', () => {
@@ -159,12 +141,8 @@ describe('agn login', () => {
     assert.match(missing.stdout, /not installed on this device.*agn install codex/);
   });
 
-  it('says what is missing for an agent with no sign-in, an unknown name or no name', () => {
+  it('says what is missing for an unknown name or no name', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agn-login-'));
-    const keyOnly = runLogin(home, {}, 'openclaw');
-    assert.equal(keyOnly.code, 1);
-    assert.match(keyOnly.stdout, /has no sign-in of its own/);
-
     const unknown = runLogin(home, {}, 'nope-not-an-agent');
     assert.equal(unknown.code, 1);
     assert.match(unknown.stdout, /Unknown agent type or agent 'nope-not-an-agent'/);

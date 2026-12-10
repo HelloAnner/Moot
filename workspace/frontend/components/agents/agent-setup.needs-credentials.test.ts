@@ -14,7 +14,6 @@ import { translate } from '@/lib/i18n/translate';
 import type { AgentCatalogDetail, AgentCatalogEntry, NodeRuntime, WorkspaceNode } from '@/lib/types';
 import { AgentSetup, type AgentSetupApi } from './agent-setup';
 import codexEntry from '../../../backend/registry/codex.json';
-import openclawEntry from '../../../backend/registry/openclaw.json';
 import opencodeEntry from '../../../backend/registry/opencode.json';
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
@@ -28,7 +27,7 @@ afterEach(async () => {
   host?.remove();
 });
 
-const ENTRIES: Record<string, { label: string }> = { codex: codexEntry, openclaw: openclawEntry, opencode: opencodeEntry };
+const ENTRIES: Record<string, { label: string }> = { codex: codexEntry, opencode: opencodeEntry };
 
 async function open(type: string, runtime: Partial<NodeRuntime> = {}, os: string | null = null) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
@@ -66,13 +65,7 @@ it("falls back to the CLI's own login on a device too old for agn login", async 
   expect(host.querySelector('[data-testid="agent-setup-signin-hint"]')).not.toBeNull();
 });
 
-it('offers only a key for an agent with no sign-in of its own', async () => {
-  await open('openclaw');
-  const text = hint().textContent!;
-  expect(text).toContain(t('connect.nodeNeedsKeyHint'));
-  expect(text).not.toContain(t('connect.nodeNeedsLoginSubTitle'));
-  expect(hint().querySelector('code')).toBeNull();
-});
+
 
 it('names the OpenCode sign-in without treating OpenCode as a sign-in agent', async () => {
   await open('opencode');

@@ -162,16 +162,6 @@ describe('workspace model → the agent\'s own model setting', () => {
     return { self, calls };
   }
 
-  it('also writes the model a type reads natively (CodeArts: CODEARTS_MODEL)', async () => {
-    const { self, calls } = harness({
-      env_config: [{ name: 'CODEARTS_CLI_AK' }, { name: 'CODEARTS_CLI_SK' }, { name: 'CODEARTS_MODEL' }],
-    });
-    await Daemon.prototype._setModelEnv.call(self, 'codearts', 'huaweicloud-maas/GLM-5.2');
-    assert.deepEqual(calls, [
-      ['env', 'codearts', '--set', 'LLM_MODEL=huaweicloud-maas/GLM-5.2'],
-      ['env', 'codearts', '--set', 'CODEARTS_MODEL=huaweicloud-maas/GLM-5.2'],
-    ]);
-  });
 
   it('leaves a type that maps LLM_MODEL itself to env resolution', async () => {
     const { self, calls } = harness({

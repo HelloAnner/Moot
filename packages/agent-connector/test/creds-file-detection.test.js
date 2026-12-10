@@ -116,17 +116,5 @@ describe('registry entries that depend on the above', () => {
   );
   const entry = (name) => (registry.agents || registry).find((a) => a.name === name);
 
-  it('hermes opts into the existence-based check', () => {
-    // Without this its config.yaml reaches JSON.parse in _checkCredsReady,
-    // throws, and the whole creds_file declaration is dead weight.
-    const hermes = entry('hermes').check_ready;
-    assert.equal(hermes.creds_file, '~/.hermes/config.yaml');
-    assert.equal(hermes.creds_no_parse, true);
-  });
 
-  it('gemini names the field that separates signed in from signed out', () => {
-    const gemini = entry('gemini').check_ready;
-    assert.equal(gemini.creds_file, '~/.gemini/google_accounts.json');
-    assert.equal(gemini.creds_key, 'active');
-  });
 });

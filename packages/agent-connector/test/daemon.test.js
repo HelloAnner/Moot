@@ -100,9 +100,9 @@ describe('Daemon', () => {
     const daemon = new Daemon(config, env, reg);
 
     // Save some env vars
-    env.save('openclaw', { LLM_API_KEY: 'sk-test', LLM_BASE_URL: 'https://api.openai.com/v1' });
+    env.save('codex', { LLM_API_KEY: 'sk-test', LLM_BASE_URL: 'https://api.openai.com/v1' });
 
-    const result = daemon._buildAgentEnv({ name: 'test', type: 'openclaw' });
+    const result = daemon._buildAgentEnv({ name: 'test', type: 'codex' });
     assert.equal(result.LLM_API_KEY, 'sk-test');
     // Should have resolved vars too
     assert.equal(result.OPENAI_API_KEY, 'sk-test');
@@ -185,7 +185,7 @@ describe('Daemon', () => {
     assert.ok(rows.keyed.apiKeyMasked);
   });
 
-  for (const type of ['gemini', 'antigravity']) {
+  for (const type of ['antigravity']) {
     it(`_buildAgentEnv hands a signed-in ${type} agent none of the keys or endpoints it reads`, () => {
       const config = new Config(tmpDir);
       const env = new EnvManager(tmpDir);
@@ -197,7 +197,6 @@ describe('Daemon', () => {
         const built = daemon._buildAgentEnv({ name: type, type, env: { OPENAGENTS_AUTH_MODE: 'cli_login' } });
         assert.equal(built.GEMINI_API_KEY, undefined);
         // Antigravity reads GEMINI_API_KEY alone; GOOGLE_API_KEY is Gemini's.
-        if (type === 'gemini') assert.equal(built.GOOGLE_API_KEY, undefined);
         assert.equal(built.GOOGLE_GEMINI_BASE_URL, undefined);
         // Not the model's endpoint: stays.
         assert.equal(built.WORKSPACE_API_BASE_URL, 'https://workspace.example');
@@ -229,19 +228,6 @@ describe('Daemon', () => {
     assert.equal(daemon._agentEndpoint({ name: 'codex-key', type: 'codex' }).baseUrl, 'https://relay.example/v1');
   });
 
-  it('lists a DeepSeek Harness agent\'s models where its endpoint keeps them', () => {
-    const daemon = new Daemon(new Config(tmpDir), new EnvManager(tmpDir), new Registry(tmpDir));
-    const official = daemon._agentEndpoint({ name: 'ds', type: 'deepseek', env: { DEEPSEEK_API_KEY: 'sk-ds' } });
-    assert.deepEqual(official, { baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai', apiKey: 'sk-ds' });
-    const anthropic = daemon._agentEndpoint({
-      name: 'ds2', type: 'deepseek', env: { DEEPSEEK_API_KEY: 'sk-ds', DEEPSEEK_BASE_URL: 'https://api.deepseek.com/anthropic' },
-    });
-    assert.equal(anthropic.baseUrl, 'https://api.deepseek.com/v1');
-    const gateway = daemon._agentEndpoint({
-      name: 'ds3', type: 'deepseek', env: { LLM_API_KEY: 'sk-oa', LLM_BASE_URL: 'https://api-gateway.openagents.org/v1' },
-    });
-    assert.deepEqual(gateway, { baseUrl: 'https://api-gateway.openagents.org/v1', protocol: 'openai', apiKey: 'sk-oa' });
-  });
 
   it('a key sent by the workspace switches a signed-in agent back to that key', () => {
     const config = new Config(tmpDir);
@@ -318,9 +304,7 @@ describe('Daemon', () => {
   });
 
   for (const [type, launcherEnv, own] of [
-    ['deepseek', { DEEPSEEK_API_KEY: 'sk-A-own-1', DEEPSEEK_MODEL: 'deepseek-chat' }, ['DEEPSEEK_API_KEY', 'DEEPSEEK_MODEL', 'DEEPSEEK_BASE_URL']],
     ['opencode', { LLM_API_KEY: 'sk-A-own-1', LLM_BASE_URL: 'https://relay-a.example/v1', LLM_MODEL: 'model-A' }, ['OPENAI_API_KEY', 'OPENCODE_MODEL', 'OPENAI_BASE_URL']],
-    ['openworker', { OPENWORKER_API_KEY: 'sk-A-own-1', OPENWORKER_MODEL: 'model-A' }, ['OPENWORKER_API_KEY', 'OPENWORKER_MODEL', 'OPENWORKER_BASE_URL']],
   ]) {
     it(`create_agent (${type}) keeps a key, endpoint and model on its agent: one set up before keeps its own`, async () => {
       const config = new Config(tmpDir);
@@ -346,33 +330,7 @@ describe('Daemon', () => {
     });
   }
 
-  it('create_agent keeps CodeArts AK/SK on its agent: a second one does not replace the first one\'s', async () => {
-    const config = new Config(tmpDir);
-    const env = new EnvManager(tmpDir);
-    const daemon = new Daemon(config, env, new Registry(tmpDir));
-    await createFromWorkspace(config, daemon, { name: 'ca1', type: 'codearts', config: { CODEARTS_CLI_AK: 'ak-1', CODEARTS_CLI_SK: 'sk-1' } });
-    await createFromWorkspace(config, daemon, { name: 'ca2', type: 'codearts', config: { CODEARTS_CLI_AK: 'ak-2', CODEARTS_CLI_SK: 'sk-2' } });
-    assert.deepEqual(env.load('codearts'), {});
-    withProcessEnv(NO_CREDENTIALS, () => {
-      assert.equal(daemon._buildAgentEnv(config.getAgent('ca1')).CODEARTS_CLI_AK, 'ak-1');
-      assert.equal(daemon._buildAgentEnv(config.getAgent('ca2')).CODEARTS_CLI_AK, 'ak-2');
-    });
-  });
 
-  it('create_agent keeps a Hermes endpoint on its agent: a second one does not replace the first one\'s', async () => {
-    // Each keyed Hermes agent runs on a provider of its own, so one saved for
-    // the type would move every other Hermes agent onto it.
-    const config = new Config(tmpDir);
-    const env = new EnvManager(tmpDir);
-    const daemon = new Daemon(config, env, new Registry(tmpDir));
-    await createFromWorkspace(config, daemon, { name: 'h1', type: 'hermes', config: { LLM_API_KEY: 'sk-one-123456', LLM_BASE_URL: 'https://one.example/v1' } });
-    await createFromWorkspace(config, daemon, { name: 'h2', type: 'hermes', config: { LLM_API_KEY: 'sk-two-123456', LLM_BASE_URL: 'https://two.example/v1' } });
-    assert.deepEqual(env.load('hermes'), {});
-    withProcessEnv(NO_CREDENTIALS, () => {
-      assert.equal(daemon._buildAgentEnv(config.getAgent('h1')).LLM_BASE_URL, 'https://one.example/v1');
-      assert.equal(daemon._buildAgentEnv(config.getAgent('h2')).LLM_BASE_URL, 'https://two.example/v1');
-    });
-  });
 
   it('a sign-in sent by the workspace takes an agent off its key, endpoint and the key\'s model', () => {
     const config = new Config(tmpDir);
@@ -619,15 +577,6 @@ describe('Daemon', () => {
     assert.deepEqual(roster[0].cliModels, ACCOUNT_MODELS);
   });
 
-  it('_buildRoster lists for a Qoder agent on a token: the token is the account', () => {
-    const config = new Config(tmpDir);
-    config.addAgent({ name: 'qd', type: 'qoder', env: { LLM_API_KEY: 'pat-qoder-123456' } });
-    config.setAgentNetwork('qd', 'ws1');
-    const daemon = new Daemon(config, new EnvManager(tmpDir), new Registry(tmpDir));
-    seedCliModels(daemon, 'qd');
-    const roster = withProcessEnv(NO_CREDENTIALS, () => daemon._buildRoster({ workspace_slug: 'ws1' }));
-    assert.deepEqual(roster[0].cliModels, ACCOUNT_MODELS);
-  });
 
   /** A daemon whose `agn models` child is played by `reply`; records who was asked. */
   function daemonListingModels(agents, reply) {
@@ -844,21 +793,13 @@ describe('Daemon', () => {
     daemon._runtimes = [
       { type: 'codex', installed: true, ready: true },
       { type: 'claude', installed: true, ready: false },
-      { type: 'pi', installed: true, ready: true },
-      { type: 'gemini', installed: true, ready: true },
-      { type: 'cursor', installed: false, ready: false },
       { type: 'opencode', installed: false, ready: false },
     ];
     daemon._cliModels[daemon._cliModelsKey(daemon._signInAgent('codex'))] = listedNow();
-    const piModels = [{ id: 'openai/gpt-6.1-sol', label: 'gpt-6.1-sol (openai)' }];
-    daemon._cliModels[daemon._cliModelsKey(daemon._signInAgent('pi'))] = { models: piModels, askedAt: Date.now() };
     assert.deepEqual(daemon._heartbeatRuntimes(), [
       { type: 'codex', installed: true, ready: true, loginCommand: 'agn login codex', ...(['linux', 'darwin', 'win32'].includes(process.platform) ? { browserLogin: true } : {}), cliModels: ACCOUNT_MODELS },
       // Not answered yet: the form keeps the catalog list.
       { type: 'claude', installed: true, ready: false, loginCommand: 'agn login claude', ...(['linux', 'darwin', 'win32'].includes(process.platform) ? { browserLogin: true } : {}), cliModels: null },
-      { type: 'pi', installed: true, ready: true, loginCommand: 'agn login pi', cliModels: piModels },
-      { type: 'gemini', installed: true, ready: true, loginCommand: 'agn login gemini' },
-      { type: 'cursor', installed: false, ready: false, loginCommand: 'agn login cursor', ...(['linux', 'darwin'].includes(process.platform) ? { browserLogin: true } : {}) },
       // A choice of accounts is named, so the workspace can ask which one.
       // On Windows only ChatGPT's runs without a terminal, so there is no choice.
       { type: 'opencode', installed: false, ready: false, loginCommand: 'agn login opencode', ...(['linux', 'darwin'].includes(process.platform) ? { browserLogin: true, browserLoginMethods: ['chatgpt', 'copilot'] } : process.platform === 'win32' ? { browserLogin: true } : {}) },
@@ -1360,38 +1301,12 @@ describe('Daemon', () => {
     assert.deepEqual(config.getAgent('codex-key').env, own);
   });
 
-  // CodeArts and Hermes keep their credentials on the agent.
-  for (const [type, ownEnv, sent, keyVar, modelVar] of [
-    ['codearts', { CODEARTS_CLI_AK: 'old-ak', CODEARTS_CLI_SK: 'old-sk', CODEARTS_MODEL: 'own-model' }, { CODEARTS_CLI_AK: 'new-ak', CODEARTS_CLI_SK: 'new-sk' }, 'CODEARTS_CLI_AK', 'CODEARTS_MODEL'],
-    ['hermes', { LLM_API_KEY: 'sk-old-123456', LLM_MODEL: 'own-model' }, { LLM_API_KEY: 'sk-new-123456' }, 'LLM_API_KEY', 'LLM_MODEL'],
-  ]) {
-    for (const moved of [true, false]) {
-      it(`configure_agent (${type}) ${moved ? 'moving an agent' : 'in place'} runs it on the credentials just sent, not an older copy of its own`, async () => {
-        const config = new Config(tmpDir);
-        const env = new EnvManager(tmpDir);
-        const daemon = new Daemon(config, env, new Registry(tmpDir));
-        config.addAgent({ name: 'x', type, path: path.join(tmpDir, 'old'), env: ownEnv });
-        config.setAgentNetwork('x', 'ws1');
-        await configureFromWorkspace(config, daemon, {
-          name: 'x', type, config: sent,
-          ...(moved ? { workingDir: path.join(tmpDir, 'new'), currentWorkingDir: path.join(tmpDir, 'old') } : {}),
-        }, env);
-        withProcessEnv(NO_CREDENTIALS, () => {
-          const built = daemon._buildAgentEnv(config.getAgent('x'));
-          assert.equal(built[keyVar], sent[keyVar]);
-          assert.equal(built[modelVar], 'own-model');
-        });
-      });
-    }
-  }
-
   it('configure_agent keeps the agent\'s own credentials when saving the new ones fails', async () => {
     const config = new Config(tmpDir);
     const daemon = new Daemon(config, new EnvManager(tmpDir), new Registry(tmpDir));
     const own = { LLM_API_KEY: 'sk-old-123456', LLM_BASE_URL: 'https://old.example/v1' };
-    config.addAgent({ name: 'h', type: 'hermes', env: own });
+    config.addAgent({ name: 'h', type: 'codex', env: own });
     config.setAgentNetwork('h', 'ws1');
-    daemon._runAgn = async () => ({ code: 0, stdout: '', stderr: '' });
     config.updateAgentEnv = () => { throw new Error('disk full'); };
     const restarted = [];
     daemon.restartAgent = async (name) => { restarted.push(name); };
@@ -1401,7 +1316,7 @@ describe('Daemon', () => {
     daemon._nodeClients.set('n1', { nodeCommandResult: async (_id, _tok, res) => { result = res; } });
     await daemon._runNodeCommand(
       { node_id: 'n1', workspace_id: 'w1', token: 'tok', endpoint: 'https://ws', workspace_slug: 'ws1' },
-      { commandId: 'c11', action: 'configure_agent', args: { name: 'h', type: 'hermes', config: { LLM_API_KEY: 'sk-new-123456', LLM_BASE_URL: 'https://new.example/v1' } } },
+      { commandId: 'c11', action: 'configure_agent', args: { name: 'h', type: 'codex', apiKey: 'sk-new-123456', baseUrl: 'https://new.example/v1' } },
     );
     assert.equal(result.ok, false);
     assert.match(result.message, /disk full/);

@@ -102,7 +102,16 @@ describe('OpenCode — preflight (8.2)', () => {
     adapter._findOpencodeBinary = () => binary;
     adapter._detectCliVersion = () => probe;
     adapter.agentEnv = env;
-    return adapter._preflight('thread');
+    const originalHome = os.homedir;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moot-opencode-test-'));
+    try {
+      os.homedir = () => home;
+      adapter.agentHome = home;
+      return adapter._preflight('thread');
+    } finally {
+      os.homedir = originalHome;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   }
 
   it('cli_not_found when no binary', () => {

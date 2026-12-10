@@ -16,7 +16,6 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 const BaseAdapter = require('../src/adapters/base');
-const OpenWorkerAdapter = require('../src/adapters/openworker');
 const {
   buildWorkspaceIdentity,
   buildClaudeSystemPrompt,
@@ -48,8 +47,8 @@ describe('modelLabel', () => {
 
   it("falls back to the agent type's own model variable", () => {
     const a = adapter(BaseAdapter, {
-      agentType: 'codebuddy',
-      agentEnv: { CODEBUDDY_MODEL: 'default-model' },
+      agentType: 'codex',
+      agentEnv: { CODEX_MODEL: 'default-model' },
     });
     assert.equal(a.modelLabel(), 'default-model');
   });
@@ -64,27 +63,17 @@ describe('modelLabel', () => {
 
   it('accepts the generic LLM_MODEL the direct runners and model.set write', () => {
     const a = adapter(BaseAdapter, {
-      agentType: 'openclaw',
+      agentType: 'opencode',
       agentEnv: { LLM_MODEL: 'gpt-4o' },
     });
     assert.equal(a.modelLabel(), 'gpt-4o');
   });
 
   it('says nothing when nothing is configured, rather than guessing', () => {
-    const a = adapter(BaseAdapter, { agentType: 'amp', agentEnv: {} });
+    const a = adapter(BaseAdapter, { agentType: 'opencode', agentEnv: {} });
     assert.equal(a.modelLabel(), null);
   });
 
-  it('reports OpenWorker with the provider prefix it is actually sent with', () => {
-    const a = adapter(OpenWorkerAdapter, {
-      agentType: 'openworker',
-      agentEnv: {
-        OPENWORKER_PROVIDER: 'deepseek',
-        OPENWORKER_MODEL: 'deepseek-4-flash',
-      },
-    });
-    assert.equal(a.modelLabel(), 'deepseek:deepseek-4-flash');
-  });
 });
 
 describe('the workspace prompt states the model', () => {
@@ -103,13 +92,5 @@ describe('the workspace prompt states the model', () => {
     }
   });
 
-  it('reaches the agents that get a full system prompt', () => {
-    const prompt = buildClaudeSystemPrompt({
-      agentName: 'bot',
-      workspaceId: 'ws-1',
-      channelName: 'general',
-      model: 'claude-opus-5',
-    });
-    assert.match(prompt, /- Model: claude-opus-5/);
-  });
+
 });
