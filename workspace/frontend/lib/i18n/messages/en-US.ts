@@ -1749,6 +1749,23 @@ export const messages = {
     emailHint: 'The address you sign in with. It can\'t be changed here.',
   },
 
+  localAccount: {
+    email: 'Email',
+    password: 'Password',
+    currentPassword: 'Current password',
+    newPassword: 'New password (at least 10 characters)',
+    confirmPassword: 'Confirm password',
+    displayName: 'Display name (optional)',
+    registerAndJoin: 'Create account and join',
+    changePassword: 'Change password',
+    passwordMismatch: 'The passwords do not match.',
+    invalidLogin: 'Invalid email or password.',
+    invalidPassword: 'The current password is incorrect or your session expired.',
+    rateLimited: 'Too many login attempts. Try again later.',
+    unavailable: 'Account service unavailable. Please try again.',
+    signInExisting: 'This account already has a password. Sign in to join.',
+    inviteHint: 'Create a one-time invitation link for a specific email address.',
+  },
   invitePage: {
     title: 'Join {workspace}',
     invitedByAs: '{inviter} invited you to join as a {role}.',

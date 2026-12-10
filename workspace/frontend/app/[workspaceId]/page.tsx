@@ -11,6 +11,7 @@ import { WorkspaceProvider, useWorkspace } from '@/lib/workspace-context';
 import { LayoutProvider } from '@/components/layout/layout-context';
 import { Wrapper } from '@/components/layout/wrapper';
 import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { goToCentralLogin, redirectToLogin } from '@/lib/auth-redirects';
 import { LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -103,7 +104,7 @@ function BearerWorkspace({ workspaceId, idToken }: { workspaceId: string; idToke
           // The account lookup refreshes verified profile defaults. A shell
           // restored from a cached token may already have read an older roster.
           window.dispatchEvent(new Event('workspace-profile-updated'));
-          setWorkspaceCookie(match.slug || workspaceId, match.token || '');
+          if (!LOCAL_AUTH) setWorkspaceCookie(match.slug || workspaceId, match.token || '');
           rememberWorkspaceToken(workspaceId, idToken, match.token || '');
           const token = match.token || '';
           setState((previous) => previous.kind === 'ok' && previous.token === token
@@ -174,7 +175,7 @@ function BearerWorkspace({ workspaceId, idToken }: { workspaceId: string; idToke
 function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   const t = useT();
   const searchParams = useSearchParams();
-  const urlToken = searchParams.get('token');
+  const urlToken = LOCAL_AUTH ? null : searchParams.get('token');
   const [saved, setSaved] = useState<{ slug: string; token: string } | null>(null);
   const [cookieResolved, setCookieResolved] = useState(false);
   const [rejected, setRejected] = useState(false);
@@ -183,6 +184,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   // Saved tokens are scoped to this workspace and never replace hosted identity.
   const token = urlToken || (!isOpenAgentsDomain && saved?.slug === workspaceId ? saved.token : null);
   useEffect(() => {
+    if (LOCAL_AUTH) return;
     if (urlToken?.trim()) setWorkspaceCookie(workspaceId, urlToken);
     setSaved(readWorkspaceCookie(workspaceId));
     setCookieResolved(true);

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { isDesktopSignIn } from '@/lib/desktop-handoff';
 import { landingTarget, markAutoEntered, rememberWorkspaceTokens } from '@/lib/first-workspace';
 import { useT, type MessageKey } from '@/lib/i18n';
@@ -80,6 +81,7 @@ function AuthCallback() {
   const movedOnRef = useRef(false);
 
   useEffect(() => {
+    if (LOCAL_AUTH) { window.location.replace('/login'); return; }
     const params = new URLSearchParams(window.location.search);
     const ct = params.get('ct');
     const returnTo = params.get('returnTo');

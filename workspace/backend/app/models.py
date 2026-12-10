@@ -400,6 +400,9 @@ class User(Base):
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
     email = Column(Text, nullable=False)                 # normalized lowercase
+    password_hash = Column(Text, nullable=True)
+    password_set_at = Column(DateTime(timezone=True), nullable=True)
+    session_epoch = Column(Integer, nullable=False, default=0, server_default=text("0"))
     firebase_uid = Column(Text, nullable=True)           # Google/Firebase `uid` claim
     apple_sub = Column(Text, nullable=True)              # Sign in with Apple `sub` claim
     display_name = Column(Text, nullable=True)

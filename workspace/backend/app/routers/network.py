@@ -138,13 +138,13 @@ def _check_lifecycle_auth(
     Both endpoints historically self-supplied the workspace token to the
     pipeline, so any caller who knew the slug could drive them. Our clients
     have always sent X-Workspace-Token; this starts holding them to it.
-    Returns an error response to hand back, or None to proceed. Unless
-    ENFORCE_AGENT_LIFECYCLE_AUTH is on, invalid callers are only logged so
-    unknown legacy clients get one release of warning before rejection.
+    Returns an error response to hand back, or None to proceed. Local auth
+    always enforces credentials. Other deployments can enable enforcement
+    with ENFORCE_AGENT_LIFECYCLE_AUTH.
     """
     if _verify_workspace_access(workspace, token, authorization):
         return None
-    if config.ENFORCE_AGENT_LIFECYCLE_AUTH:
+    if config.LOCAL_AUTH or config.ENFORCE_AGENT_LIFECYCLE_AUTH:
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid credentials")
     logger.warning(
         "%s without valid credentials (workspace=%s agent=%s token_present=%s) — "

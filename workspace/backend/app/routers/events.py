@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session, aliased
 from starlette.concurrency import run_in_threadpool
 
 from app import cache
+from app.access import node_owner_allows_token, repeats_machine_token, resolve_machine_token
+from app.config import config
 from app.database import SessionLocal, get_db
 from app.models import Channel, ChannelMember, EventRecord, Node, Workspace
 from app.pipeline_factory import pipeline
@@ -205,7 +207,7 @@ def _resolve_and_auth_cached(db, network, token, authorization):
             meta = None
         if meta and meta.get("id"):
             ph_sha = meta.get("ph_sha")
-            if ph_sha is None:
+            if ph_sha is None and not config.LOCAL_AUTH:
                 # Public workspace (no password) — token path grants access.
                 return meta["id"], None, False, None
             if token and hashlib.sha256(token.encode("utf-8")).hexdigest() == ph_sha:
@@ -221,7 +223,7 @@ def _resolve_and_auth_cached(db, network, token, authorization):
             select(Node.workspace_id)
             .join(Workspace, Workspace.id == Node.workspace_id)
             .where(Node.token == token, _workspace_filter(network), Workspace.status != "deleted",
-                   Node.scope_channel.is_(None))
+                   Node.scope_channel.is_(None), node_owner_allows_token())
         ).scalar_one_or_none()
         if device_workspace_id is not None:
             return str(device_workspace_id), None, True, None
@@ -1480,6 +1482,18 @@ def _authorize_agent_stream(network, token, authorization):
         db.close()
 
 
+def _stream_machine_token_valid(workspace_id, token):
+    with SessionLocal() as db:
+        workspace, node = resolve_machine_token(db, token)
+        return workspace is not None and str(workspace.id) == workspace_id and (node is None or not node.scope_channel)
+
+
+async def _machine_stream_revoked(workspace_id, token, authorization):
+    if not config.LOCAL_AUTH or not token or (authorization and not repeats_machine_token(token, authorization)):
+        return False
+    return not await run_in_threadpool(_stream_machine_token_valid, workspace_id, token)
+
+
 @router.get("/events/agent-stream")
 async def agent_event_stream(
     request: Request,
@@ -1506,8 +1520,9 @@ async def agent_event_stream(
     agent_name = (agent or get_request_agent_name() or "").strip()
     if not agent_name:
         return json_response(ResponseCode.BAD_REQUEST, "Missing agent name (X-Agent-Name header or agent query parameter)")
+    effective_token = x_workspace_token or token
     workspace_id, error = await run_in_threadpool(
-        _authorize_agent_stream, network, x_workspace_token or token, authorization,
+        _authorize_agent_stream, network, effective_token, authorization,
     )
     if error is not None:
         return error
@@ -1531,6 +1546,8 @@ async def agent_event_stream(
                 if remaining <= 0 or await request.is_disconnected():
                     break
                 kinds = await sub.wait(min(AGENT_STREAM_KEEPALIVE_SECONDS, remaining))
+                if await _machine_stream_revoked(workspace_id, effective_token, authorization):
+                    break
                 if kinds:
                     payload = _json.dumps({"kinds": sorted(kinds)}, separators=(",", ":"))
                     yield f"event: wake\ndata: {payload}\n\n"
@@ -1614,6 +1631,8 @@ async def live_event_stream(
                 if remaining <= 0 or await request.is_disconnected():
                     break
                 events, topics, resync = await sub.wait(min(LIVE_STREAM_KEEPALIVE_SECONDS, remaining))
+                if await _machine_stream_revoked(workspace_id, effective_token, authorization):
+                    break
                 if not (events or topics or resync):
                     yield ": keepalive\n\n"
                     continue
@@ -1729,6 +1748,8 @@ async def stream_events(
                 break
 
             if data is not None:
+                if await _machine_stream_revoked(workspace_id, effective_token, authorization):
+                    break
                 try:
                     event = _json.loads(data)
                     if stream_filter is not None:
@@ -1746,6 +1767,8 @@ async def stream_events(
 
             now = asyncio.get_event_loop().time()
             if now - last_keepalive >= keepalive_interval:
+                if await _machine_stream_revoked(workspace_id, effective_token, authorization):
+                    break
                 yield ": keepalive\n\n"
                 last_keepalive = now
 

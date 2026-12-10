@@ -9,6 +9,12 @@ const nextConfig = {
   // optimiser errors or runs out of quota the sidebar logo breaks and its
   // alt text spills into the brand block. Serve the files as-is.
   images: { unoptimized: true },
+  async headers() {
+    return [{
+      source: '/invite/:token',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }];
+  },
   async redirects() {
     return [
       // NOTE: `/` on workspace.openagents.org used to redirect to the marketing

@@ -279,6 +279,8 @@ def mint_workspace_session(claims: dict, auth_time: Optional[int] = None, ttl_se
         payload["name"] = claims["display_name"]
     if claims.get("email_verified"):
         payload["email_verified"] = True
+    if claims.get("amr") == "pwd":
+        payload.update(amr="pwd", sep=claims["sep"], local_uid=claims["local_uid"])
     token = jwt.encode(payload, config.WORKSPACE_SESSION_SECRET, algorithm=_SESSION_ALG)
     return token, exp
 
@@ -294,24 +296,10 @@ def renew_workspace_session(token: str) -> Optional[tuple]:
     is not ours, fails verification, has expired, or was started more than
     WORKSPACE_SESSION_MAX_AGE_DAYS ago.
     """
-    if not workspace_session_enabled():
+    decoded = _decode_workspace_session(token)
+    if decoded is None:
         return None
-    try:
-        import jwt
-
-        decoded = jwt.decode(
-            token,
-            config.WORKSPACE_SESSION_SECRET,
-            algorithms=[_SESSION_ALG],
-            issuer=_SESSION_ISSUER,
-            options={"require": ["exp", "iss", "email"]},
-        )
-    except Exception as e:
-        logger.warning("firebase_auth: workspace session renewal rejected: %s", e)
-        return None
-    email = (decoded.get("email") or "").strip().lower()
-    if not email:
-        return None
+    email = decoded["email"]
 
     # Sessions minted before auth_time existed fall back to their own iat.
     auth_time = decoded.get("auth_time") or decoded.get("iat")
@@ -322,12 +310,7 @@ def renew_workspace_session(token: str) -> Optional[tuple]:
         logger.info("firebase_auth: workspace session for %s is past its maximum age", email)
         return None
 
-    claims = {
-        "email": email,
-        "firebase_uid": decoded.get("firebase_uid"),
-        "display_name": decoded.get("name"),
-        "email_verified": decoded.get("email_verified") is True,
-    }
+    claims = _workspace_session_claims(decoded)
     new_token, exp = mint_workspace_session(claims, auth_time=auth_time)
     return new_token, exp, claims
 
@@ -348,11 +331,8 @@ def looks_like_workspace_session(token: str) -> bool:
         return False
 
 
-def verify_workspace_session(token: str) -> Optional[dict]:
-    """Verify a workspace session JWT and return persisted identity claims
-    ({"provider": "workspace_session", "email", "firebase_uid", "display_name"}),
-    or None if the secret is unset, the signature/expiry fails, or the email
-    claim is missing."""
+@request_cached
+def _decode_workspace_session(token: str) -> Optional[dict]:
     if not workspace_session_enabled():
         return None
     try:
@@ -371,13 +351,43 @@ def verify_workspace_session(token: str) -> Optional[dict]:
     email = (decoded.get("email") or "").strip().lower()
     if not email:
         return None
-    return {
+
+    if decoded.get("amr") == "pwd" or "sep" in decoded:
+        from sqlalchemy import select
+        from app.database import SessionLocal
+        from app.models import User
+
+        epoch = decoded.get("sep")
+        user_id = decoded.get("local_uid")
+        if not config.LOCAL_AUTH or type(epoch) is not int or not isinstance(user_id, str):
+            return None
+        with SessionLocal() as db:
+            current_epoch = db.scalar(select(User.session_epoch).where(
+                User.email == email,
+                User.id == user_id,
+                User.password_hash.is_not(None),
+            ))
+        if current_epoch != epoch:
+            return None
+    return {**decoded, "email": email}
+
+
+def _workspace_session_claims(decoded: dict) -> dict:
+    claims = {
         "provider": "workspace_session",
-        "email": email,
+        "email": decoded["email"],
         "firebase_uid": decoded.get("firebase_uid"),
         "display_name": decoded.get("name"),
         "email_verified": decoded.get("email_verified") is True,
     }
+    if decoded.get("amr") == "pwd":
+        claims.update(amr="pwd", sep=decoded["sep"], local_uid=decoded["local_uid"])
+    return claims
+
+
+def verify_workspace_session(token: str) -> Optional[dict]:
+    decoded = _decode_workspace_session(token)
+    return _workspace_session_claims(decoded) if decoded is not None else None
 
 
 def verify_identity_token(token: str) -> Optional[str]:
@@ -478,6 +488,8 @@ def verify_identity_claims(token: str) -> Optional[dict]:
     entry point for user-row resolution (app/access.py)."""
     if looks_like_workspace_session(token):
         return verify_workspace_session(token)
+    if config.LOCAL_AUTH:
+        return None
     claims = verify_firebase_claims(token)
     if claims:
         return claims

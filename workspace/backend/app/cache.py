@@ -77,6 +77,22 @@ def set_bytes(key: str, value: bytes, ttl_seconds: float) -> None:
         logger.debug("Redis SET failed for %s: %s", key, e)
 
 
+def increment_with_expiry(key: str, ttl_seconds: int) -> Optional[int]:
+    """Atomically count within a fixed window. Return None without Redis."""
+    client = _lazy_client()
+    if client is None:
+        return None
+    try:
+        return client.eval(
+            "local count = redis.call('INCR', KEYS[1]); "
+            "if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return count",
+            1, key, ttl_seconds,
+        )
+    except Exception as e:
+        logger.debug("Redis counter unavailable: %s", e)
+        return None
+
+
 def delete_key(key: str) -> None:
     """Delete a cache key. Silent on failure."""
     c = _lazy_client()

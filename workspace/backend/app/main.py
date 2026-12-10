@@ -568,7 +568,10 @@ class UserAgentLogMiddleware:
 
         async def send_with_log(message):
             if message["type"] == "http.response.start":
-                logger.info("POST %s ua=%s status=%s", scope["path"], user_agent, message["status"])
+                path = scope["path"]
+                if path.startswith("/v1/invites/"):
+                    path = "/v1/invites/{token}"
+                logger.info("POST %s ua=%s status=%s", path, user_agent, message["status"])
             await send(message)
 
         await self.app(scope, receive, send_with_log)
@@ -673,6 +676,10 @@ from fastapi.responses import JSONResponse as _ValidationJSONResponse
 
 @app.exception_handler(RequestValidationError)
 async def _log_validation_errors(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith(("/v1/auth/", "/v1/invites/")):
+        return _ValidationJSONResponse(
+            status_code=422, content={"message": "Invalid account request"},
+        )
     try:
         body = await request.body()
         body_preview = body.decode("utf-8", errors="replace")[:1024]

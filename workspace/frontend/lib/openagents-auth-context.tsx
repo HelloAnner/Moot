@@ -1,6 +1,8 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { LOCAL_AUTH } from './auth-mode';
+import { redirectToLogin } from './auth-redirects';
 import { desktopHost } from './desktop-host';
 import { workspaceApi } from './api';
 import {
@@ -62,7 +64,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
 
   useEffect(() => {
     const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-    const isDomain = OPENAGENTS_HOSTNAMES.includes(hostname);
+    const isDomain = LOCAL_AUTH || OPENAGENTS_HOSTNAMES.includes(hostname);
     setIsOpenAgentsDomain(isDomain);
 
     if (!isDomain) {
@@ -86,7 +88,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
       return;
     }
 
-    if (desktopHost()) { setLoading(false); return; }
+    if (LOCAL_AUTH || desktopHost()) { setLoading(false); return; }
 
     // Dynamically import firebase to avoid loading it on non-openagents domains
     let unsubscribe: (() => void) | undefined;
@@ -164,7 +166,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
 
   // In the desktop app the launcher owns the session and pushes renewals here;
   // the page never decides on its own that the account has ended.
-  useEffect(() => desktopHost()?.onSession?.((session) => {
+  useEffect(() => LOCAL_AUTH ? undefined : desktopHost()?.onSession?.((session) => {
     setUser({ email: session.email, displayName: session.displayName || session.email, photoURL: null });
     setIdToken(session.token);
   }), []);
@@ -184,7 +186,8 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
       if (!current) return Promise.resolve(null);
       inFlight ??= renewWorkspaceSession(current)
         .then((next) => {
-          if (stopped) return null;
+          if (stopped || sessionRef.current?.token !== current.token) return null;
+          sessionRef.current = next;
           if (!next) {
             setSession(null);
             setUser(null);
@@ -218,6 +221,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
   }, [hasSession]);
 
   const signIn = useCallback(async () => {
+    if (LOCAL_AUTH) { redirectToLogin(); return; }
     const host = desktopHost();
     if (host) { host.signIn(); return; }
     const { signInWithGoogle, getIdToken, getFreshIdToken, getResolvedEmail } = await import('./firebase');
@@ -228,6 +232,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
     // A successful account switch supersedes a stored workspace session too.
     // That restore path skips Firebase's listener, so install its refresher here.
     clearWorkspaceSession();
+    sessionRef.current = null;
     setSession(null);
     workspaceApi.setBearerRefresher(async () => {
       const fresh = await getFreshIdToken(true);
@@ -245,6 +250,7 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
   }, []);
 
   const adoptWorkspaceSession = useCallback((session: WorkspaceSession) => {
+    sessionRef.current = session;
     setUser({
       email: session.email,
       displayName: session.displayName || session.email,
@@ -259,9 +265,11 @@ export function OpenAgentsAuthProvider({ children }: { children: React.ReactNode
     // Drop the workspace session first so a Firebase failure (Google
     // unreachable) can't leave the user signed in.
     clearWorkspaceSession();
+    sessionRef.current = null;
     setSession(null);
     setUser(null);
     setIdToken(null);
+    if (LOCAL_AUTH) return;
     const host = desktopHost();
     if (host) { host.signOut(); return; }
     const { signOutUser } = await import('./firebase');

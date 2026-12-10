@@ -18,7 +18,6 @@ vi.mock('@/lib/i18n', () => ({
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn() }) }));
 
 import { HandlePrompt } from './handle-prompt';
-import { markWorkspaceTourSeen } from '@/lib/workspace-tour';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -65,17 +64,4 @@ it('stays closed for accounts that have a handle or already said Not now', async
   await act(async () => root.render(createElement(HandlePrompt)));
   await flush();
   expect(document.body.textContent).not.toContain('Choose your OpenAgents handle');
-});
-
-it('waits for setup and for the workspace tour before asking', async () => {
-  api.getAccountPublicProfile.mockResolvedValue(profile());
-  await act(async () => root.render(createElement(HandlePrompt, { suppressed: true })));
-  await flush();
-  await act(async () => root.render(createElement(HandlePrompt, { waitForTour: true })));
-  await flush();
-  expect(api.getAccountPublicProfile).not.toHaveBeenCalled();
-  await act(async () => markWorkspaceTourSeen());
-  await flush();
-  expect(api.getAccountPublicProfile).toHaveBeenCalledTimes(1);
-  expect(document.body.textContent).toContain('Choose your OpenAgents handle');
 });

@@ -33,6 +33,7 @@ from app.access import (
     reconcile_memberships,
     resolve_current_user,
 )
+from app.config import config
 from app.database import get_db
 from app.firebase_auth import verify_identity_token
 from app.models import (
@@ -87,7 +88,7 @@ def list_account_workspaces(
     # A returning, fully migrated user (the common case on every sign-in) has
     # nothing to reconcile or provision: skip the row lock and those writes.
     created = None
-    if memberships_need_backfill(db, user):
+    if not config.LOCAL_AUTH and memberships_need_backfill(db, user):
         # One list request per user at a time past this point. The client
         # retries a request that is slow to answer, and two first-run requests
         # side by side could each see no membership and each provision a

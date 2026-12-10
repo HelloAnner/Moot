@@ -25,7 +25,14 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.access import repeats_machine_token, resolve_current_user, resolve_user_role, role_at_least, verify_workspace_access
+from app.access import (
+    node_owner_allows_token,
+    repeats_machine_token,
+    resolve_current_user,
+    resolve_user_role,
+    role_at_least,
+    verify_workspace_access,
+)
 from app.config import config
 from app.database import get_db
 from app.models import Channel, Node, NodeCommand, NodePairingCode, Workspace
@@ -88,17 +95,17 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
-def _machine_token_ok(token, workspace, node) -> bool:
+def _machine_token_ok(db: Session, token, workspace, node) -> bool:
     """Only this connection's credential may operate its private device."""
-    if not token or node is None:
+    if not token or node is None or node.scope_channel:
         return False
-    if node.scope_channel:
-        return False   # a limited connection is no device to operate
-    allowed_owner = node.owner_email or workspace.legacy_machine_access
-    return bool(allowed_owner and (
-        (node.token and token == node.token) or
-        (node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)
-    ))
+    if not (node.owner_email or workspace.legacy_machine_access):
+        return False
+    if node.token and token == node.token:
+        return not config.LOCAL_AUTH or db.scalar(select(Node.id).where(
+            Node.id == node.id, Node.token == token, node_owner_allows_token(),
+        )) is not None
+    return bool(node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)
 
 
 def _can_access_connection(db, workspace, node, token, authorization):
@@ -107,7 +114,7 @@ def _can_access_connection(db, workspace, node, token, authorization):
         user = resolve_current_user(db, authorization)
         return bool(_is_owner(user, node.owner_email) and
                     resolve_user_role(db, workspace, authorization) is not None)
-    return _machine_token_ok(token, workspace, node)
+    return _machine_token_ok(db, token, workspace, node)
 
 
 def _owner_emails(db: Session, node_ids) -> dict:
@@ -273,18 +280,18 @@ def redeem_pairing_code(body: NodeRedeemRequest, db: Session = Depends(get_db)):
     if _aware(pc.expires_at) < now:
         return json_response(ResponseCode.GONE, "Pairing code expired")
 
+    # Membership changes and pairing the same connection use this workspace lock.
     workspace = db.execute(
-        select(Workspace).where(Workspace.id == pc.workspace_id)
+        select(Workspace).where(Workspace.id == pc.workspace_id).with_for_update()
     ).scalar_one_or_none()
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
 
     owner = (pc.created_by or "").strip().lower()
-    from app.services.access_model import workspace_human_roles
-    if not owner or workspace_human_roles(db, workspace).get(owner) not in ("member", "admin", "owner"):
+    from app.services.access_model import workspace_human_role
+
+    if workspace_human_role(db, workspace, owner) not in ("member", "admin", "owner"):
         return json_response(ResponseCode.FORBIDDEN, "The person connecting this device must be a current workspace member")
-    # Serialize distinct pairing codes redeemed for the same connection.
-    db.execute(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update()).first()
     node = db.execute(
         select(Node).where(Node.workspace_id == workspace.id, Node.node_key == body.node_key,
                            Node.owner_email == owner)
@@ -348,7 +355,7 @@ def node_heartbeat(
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
 
     # Only this connection's own credential may heartbeat it.
-    if not _machine_token_ok(x_workspace_token, workspace, node):
+    if not _machine_token_ok(db, x_workspace_token, workspace, node):
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace token")
 
     now = _now()
@@ -728,7 +735,7 @@ def post_command_result(
     if not workspace or workspace.status == "deleted":
         return json_response(ResponseCode.NOT_FOUND, "Workspace not found")
     node = db.execute(select(Node).where(Node.id == cmd.node_id)).scalar_one_or_none()
-    if not _machine_token_ok(x_workspace_token, workspace, node):
+    if not _machine_token_ok(db, x_workspace_token, workspace, node):
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace token")
 
     cmd.status = "done" if body.ok else "error"
