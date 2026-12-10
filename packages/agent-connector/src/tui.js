@@ -1237,16 +1237,10 @@ function createTUI() {
       log('{yellow-fg}No Moot address is saved for this workspace{/yellow-fg}');
       return;
     }
-    // Try opening in browser
-    let opened = false;
-    try {
-      const { exec } = require('child_process');
-      const cmd = IS_WINDOWS ? `start "${url}"` :
-                  process.platform === 'darwin' ? `open "${url}"` :
-                  `xdg-open "${url}"`;
-      exec(cmd);
-      opened = true;
-    } catch {}
+    const opener = IS_WINDOWS ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const browser = spawn(opener, [url], { detached: true, stdio: 'ignore' });
+    browser.once('error', () => log('{yellow-fg}Could not open the browser. Copy the workspace URL above.{/yellow-fg}'));
+    browser.unref();
 
     // Show URL in a dialog — full width, auto-height for long URLs
     const innerW = screen.width - 4;
@@ -1258,7 +1252,7 @@ function createTUI() {
       tags: true,
       label: ' {bold}Workspace URL{/bold} ',
       style: { border: { fg: COLORS.accent }, bg: COLORS.surface },
-      content: `\n {bold}${url}{/bold}\n\n {gray-fg}${opened ? 'Opened in browser.' : 'Copy the URL above.'} Press Esc to close.{/gray-fg}`,
+      content: `\n {bold}${url}{/bold}\n\n {gray-fg}Press Esc to close.{/gray-fg}`,
     });
 
     screen.append(dialog);
