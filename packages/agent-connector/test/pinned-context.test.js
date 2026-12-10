@@ -6,7 +6,7 @@
  * - BaseAdapter.pinnedPromptOpts / _prefetchPinnedContext gating
  * - the knowledge-disabled status warning (once per channel)
  * - glossary prompt sections
- * - buildOpenclawSystemPrompt / buildOpenCodeSystemPrompt opt-in
+ * - buildWorkspaceSystemPrompt / buildOpenCodeSystemPrompt opt-in
  * - the Claude MCP allowlist naming the knowledge tools the glossary
  *   protocol instructs
  */
@@ -25,7 +25,7 @@ const {
 } = require('../src/adapters/decision-log');
 const {
   buildGlossaryPrompt,
-  buildOpenclawSystemPrompt,
+  buildWorkspaceSystemPrompt,
   buildOpenCodeSystemPrompt,
 } = require('../src/adapters/workspace-prompt');
 
@@ -269,8 +269,8 @@ describe('openclaw/opencode system prompts opt in to pinning', () => {
     glossary: { enabled: true, entryId: 'g-1', content: '- amount: minor units' },
   };
 
-  it('buildOpenclawSystemPrompt emits the glossary with skills phrasing', () => {
-    const out = buildOpenclawSystemPrompt({ ...BASE, ...PINNED });
+  it('buildWorkspaceSystemPrompt emits the glossary with skills phrasing', () => {
+    const out = buildWorkspaceSystemPrompt({ ...BASE, ...PINNED });
     assert.ok(out.includes('## Shared glossary'));
     assert.ok(out.includes('- amount: minor units'));
     assert.ok(out.includes('PUT /v1/knowledge/ENTRY_ID'));
@@ -283,7 +283,7 @@ describe('openclaw/opencode system prompts opt in to pinning', () => {
   });
 
   it('both stay unchanged when nothing is passed', () => {
-    for (const build of [buildOpenclawSystemPrompt, buildOpenCodeSystemPrompt]) {
+    for (const build of [buildWorkspaceSystemPrompt, buildOpenCodeSystemPrompt]) {
       const out = build({ ...BASE });
       assert.ok(!out.includes('## Shared glossary'));
     }

@@ -3,7 +3,27 @@
 const https = require('https');
 const http = require('http');
 
-const DEFAULT_ENDPOINT = 'https://workspace-endpoint.openagents.org';
+function workspaceEndpoint(value = process.env.OPENAGENTS_ENDPOINT) {
+  if (!value || !value.trim()) return '';
+  try {
+    const url = new URL(value.trim());
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) {
+      return url.href.replace(/\/+$/, '');
+    }
+  } catch {}
+  throw new Error('Use an HTTP or HTTPS Moot address without credentials, query parameters, or a fragment.');
+}
+
+function requireWorkspaceEndpoint(value) {
+  const endpoint = workspaceEndpoint(value || undefined);
+  if (!endpoint) throw new Error('Moot address required. Set OPENAGENTS_ENDPOINT or pass --endpoint <url>.');
+  return endpoint;
+}
+
+function workspaceWebUrl(slug, endpoint) {
+  const address = workspaceEndpoint(endpoint);
+  return address ? `${address}/${encodeURIComponent(slug)}` : '';
+}
 // Agent progress noise that never belongs in a conversation transcript.
 const RECENT_MESSAGES_EXCLUDED_TYPES = 'status,thinking,todos,loading';
 
@@ -84,7 +104,7 @@ class WorkspaceClient {
    *   pass nothing and send no agent identity.
    */
   constructor(endpoint, { agentName } = {}) {
-    this.endpoint = (endpoint || DEFAULT_ENDPOINT).replace(/\/$/, '');
+    this.endpoint = workspaceEndpoint(endpoint);
     this.agentName = typeof agentName === 'string' && agentName.trim() ? agentName.trim() : null;
   }
 
@@ -133,16 +153,12 @@ class WorkspaceClient {
     const data = await this._post('/v1/workspaces', payload);
     const result = data.data || data;
 
-    const frontendUrl = this.endpoint
-      .replace('workspace-endpoint', 'workspace')
-      .replace('/v1', '');
-
     return {
       workspaceId: result.workspaceId,
       slug: result.slug || result.workspaceId,
       name: result.name,
       token: result.token,
-      url: `${frontendUrl}/${result.slug || result.workspaceId}?token=${result.token}`,
+      url: workspaceWebUrl(result.slug || result.workspaceId, this.endpoint),
       channelName: (result.channel || {}).name || '',
     };
   }
@@ -384,7 +400,7 @@ class WorkspaceClient {
    */
   openAgentStream(workspaceId, agentName, token, { onOpen, onWake, idleMs = 45000, connectMs = 15000 } = {}) {
     const params = new URLSearchParams({ network: workspaceId, agent: agentName });
-    const fullUrl = `${this.endpoint}/v1/events/agent-stream?${params}`;
+    const fullUrl = `${requireWorkspaceEndpoint(this.endpoint)}/v1/events/agent-stream?${params}`;
     const headers = this._withAgent({ ...this._wsHeaders(token), Accept: 'text/event-stream' });
     delete headers['Content-Type'];
     let req = null;
@@ -1185,7 +1201,7 @@ class WorkspaceClient {
 
   _get(urlPath, headers = {}, timeout = 15000) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1236,7 +1252,7 @@ class WorkspaceClient {
 
   _getRaw(urlPath, headers = {}, timeout = 15000) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1271,7 +1287,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1326,7 +1342,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1371,7 +1387,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1409,7 +1425,7 @@ class WorkspaceClient {
 
   _delete(urlPath, headers = {}, network) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath + (network ? `?network=${network}` : '');
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath + (network ? `?network=${network}` : '');
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1453,4 +1469,4 @@ class WorkspaceClient {
   }
 }
 
-module.exports = { WorkspaceClient, SessionRevokedError };
+module.exports = { WorkspaceClient, SessionRevokedError, requireWorkspaceEndpoint, workspaceWebUrl, workspaceEndpoint };

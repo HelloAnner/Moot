@@ -2091,7 +2091,7 @@ describe('Daemon._adapterLoop — a start that is stopped or restarted while pre
   function start(daemon, name) {
     const info = { state: 'starting' };
     daemon._processes[name] = info;
-    const loop = daemon._adapterLoop(name, { name, type: 'deepseek' }, info, { slug: 'ws', token: 't' });
+    const loop = daemon._adapterLoop(name, { name, type: 'deepseek' }, info, { slug: 'ws', token: 't', endpoint: 'https://moot.example.com' });
     return { info, loop };
   }
 

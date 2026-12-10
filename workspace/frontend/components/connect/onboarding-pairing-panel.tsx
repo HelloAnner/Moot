@@ -14,7 +14,7 @@ import { useT } from '@/lib/i18n';
 import type { PairingCode } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/spinner';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { shareOrigin } from '@/lib/share-origin';
 
 function SetupCommand({ command, disabled = false }: { command: string; disabled?: boolean }) {
   const t = useT();
@@ -49,8 +49,6 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
       setDetailsOpen(true);
     }
   }, [methodRequest]);
-  const [os, setOs] = useState<'unix' | 'windows'>(() =>
-    typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? 'windows' : 'unix');
   const [now, setNow] = useState(Date.now);
   const { isCopied, copyToClipboard } = useCopyToClipboard();
   useEffect(() => {
@@ -65,9 +63,8 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
       {expired ? t('connect.nodePairingExpired') : t('connect.nodePairingExpires', { minutes: Math.max(1, Math.ceil(remaining / 60000)) })}
     </Badge>
   );
-  const install = os === 'windows'
-    ? 'irm https://openagents.org/install.ps1 | iex'
-    : 'curl -fsSL https://openagents.org/install.sh | bash';
+  const install = 'npm install -g ./packages/agent-connector';
+  const connect = `agn device connect ${pairing.code} --endpoint ${shareOrigin()}`;
 
   const details = fromAgent ? (
     <div className="min-w-0 space-y-2.5">
@@ -97,14 +94,6 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">1</span>
         <div className="min-w-0 flex-1 space-y-2.5">
           <h3 className="text-sm font-semibold leading-7">{t('onboarding.installCliTitle')}</h3>
-          <ToggleGroup type="single" variant="outline" size="sm" value={os} aria-label={t('onboarding.setupOs')}
-            onValueChange={(next) => { if (next) setOs(next as typeof os); }}>
-            {(['unix', 'windows'] as const).map((value) => (
-              <ToggleGroupItem key={value} value={value} className="text-xs">
-                {t(value === 'unix' ? 'connect.nodeOsUnix' : 'connect.nodeOsWindows')}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
           <SetupCommand command={install} />
           <p className="text-sm leading-6 text-muted-foreground">{t('onboarding.installCliHint')}</p>
         </div>
@@ -130,7 +119,7 @@ export function OnboardingPairingPanel({ pairing, onDismiss, onRegenerate, regen
             <CollapsibleTrigger className="flex w-full items-center gap-1 rounded-sm text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
               <ChevronRight className="size-3.5 shrink-0 transition-transform group-data-[state=open]/cli:rotate-90" />{t('onboarding.cliPairingFallback')}
             </CollapsibleTrigger>
-            <CollapsibleContent className="pt-3"><SetupCommand command={`agn device connect ${pairing.code}`} disabled={expired} /></CollapsibleContent>
+            <CollapsibleContent className="pt-3"><SetupCommand command={connect} disabled={expired} /></CollapsibleContent>
           </Collapsible>
         </div>
       </div>

@@ -28,7 +28,7 @@ import { canAdminister } from '@/components/settings/admin-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { redirectToLogin, signOutAndRedirect } from '@/lib/auth-redirects';
-import { useI18n, useT } from '@/lib/i18n';
+import { useT } from '@/lib/i18n';
 import { docsUrl } from '@/lib/docs-links';
 import { currentRouteSearch } from '@/lib/route-search';
 import { LanguageMenuSub } from './language-menu';
@@ -52,7 +52,6 @@ const THEME_OPTIONS = [
 ] as const;
 
 export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProps = {}) {
-  const { locale } = useI18n();
   const { workspace, token, currentUser } = useWorkspace();
   const { user, signOut } = useWorkspaceAuth();
   const me = useMe(workspace?.slug || workspace?.workspaceId);
@@ -241,7 +240,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
           {/* The user guide, opened outside the app (the desktop app hands
               new windows to the system browser), and the guided tour again. */}
           <DropdownMenuItem asChild>
-            <a href={docsUrl(locale)} target="_blank" rel="noopener noreferrer">
+            <a href={docsUrl()} target="_blank" rel="noopener noreferrer">
               <BookOpen />
               {t('userMenu.docs')}
             </a>

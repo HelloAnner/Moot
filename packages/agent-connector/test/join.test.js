@@ -349,7 +349,7 @@ describe('agn join', () => {
       _configDir: cfgDir,
       config,
       registry,
-      workspace: { endpoint: 'https://workspace-endpoint.openagents.org' },
+      workspace: { endpoint: 'https://moot.example.com' },
       redeemNodePairingCode: async (code, info) => {
         redeemed.push({ code, info });
         return { nodeId: 'node-1', workspaceId: 'ws-uuid', workspaceSlug: 'acme', workspaceName: 'Acme', ownerEmail: 'a@b.c', token: 'node-tok' };

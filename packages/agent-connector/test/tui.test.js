@@ -73,15 +73,15 @@ describe('TUI agent list — connecting refreshes the workspace label', () => {
       id: 'ws-abc123',
       slug: 'team-x',
       name: "my-agent0602001's workspace",
-      endpoint: 'https://workspace.openagents.org',
+      endpoint: 'https://moot.example.com',
       token: 'tok-123',
     });
     connector.connectWorkspace('my-agent0602001', 'team-x');
 
     // After refresh (re-running loadAgentRows): hosted URL, no longer local.
     row = rowFor(loadAgentRows(connector), 'my-agent0602001');
-    assert.equal(row.workspace, 'workspace.openagents.org/team-x');
-    assert.equal(row.workspaceLabel, 'workspace.openagents.org/team-x');
+    assert.equal(row.workspace, 'https://moot.example.com/team-x');
+    assert.equal(row.workspaceLabel, 'https://moot.example.com/team-x');
     assert.equal(connectAvailable(row), false);
   });
 
@@ -111,15 +111,15 @@ describe('TUI agent list — connected agents unchanged', () => {
       id: 'ws-1',
       slug: 'prod',
       name: 'Prod',
-      endpoint: 'https://workspace.openagents.org',
+      endpoint: 'https://moot.example.com',
       token: 'tok',
     });
     connector.config.addAgent({ name: 'worker', type: 'claude' });
     connector.config.setAgentNetwork('worker', 'prod');
 
     const row = rowFor(loadAgentRows(connector), 'worker');
-    assert.equal(row.workspace, 'workspace.openagents.org/prod');
-    assert.equal(row.workspaceLabel, 'workspace.openagents.org/prod');
+    assert.equal(row.workspace, 'https://moot.example.com/prod');
+    assert.equal(row.workspaceLabel, 'https://moot.example.com/prod');
     assert.equal(connectAvailable(row), false);
   });
 });

@@ -37,22 +37,20 @@ function button(text: string) {
 function isOn(element: HTMLElement) {
   return element.getAttribute('aria-pressed') === 'true' || element.getAttribute('aria-checked') === 'true';
 }
-it('starts with command-line setup and switches the install command for Windows', async () => {
+it('starts with command-line setup and points pairing at this Moot instance', async () => {
   await render();
   expect(isOn(button('Command line'))).toBe(true);
   expect(container.textContent).not.toContain('Recommended');
   expect(fallback().getAttribute('aria-expanded')).toBe('false');
-  expect([...container.querySelectorAll('code')].map(c => c.textContent)).not.toContain('agn device connect TEST-CODE');
+  expect([...container.querySelectorAll('code')].map(c => c.textContent)).not.toContain(`agn device connect TEST-CODE --endpoint ${window.location.origin}`);
   await act(async () => fallback().click());
   expect(button('TEST-CODE').disabled).toBe(false);
   await act(async () => button('TEST-CODE').click());
   expect(copy).toHaveBeenCalledWith('TEST-CODE');
   expect(container.querySelectorAll('a')).toHaveLength(0);
   expect([...container.querySelectorAll('code')].map(c => c.textContent)).toEqual([
-    'curl -fsSL https://openagents.org/install.sh | bash', 'agn device connect TEST-CODE',
+    'npm install -g ./packages/agent-connector', `agn device connect TEST-CODE --endpoint ${window.location.origin}`,
   ]);
-  await act(async () => button('Windows').click());
-  expect(container.querySelector('code')?.textContent).toBe('irm https://openagents.org/install.ps1 | iex');
 });
 it('stops offering an expired pairing code from the command line', async () => {
   await render();
@@ -72,7 +70,6 @@ it('renews an expired code without resetting the command-line choices', async ()
   const renew = vi.fn();
   const expired = { ...pairing, expiresAt: new Date(Date.now() - 1000).toISOString() };
   await render(expired, { onRegenerate: renew });
-  await act(async () => button('Windows').click());
   expect(button('TEST-CODE').disabled).toBe(true);
   await act(async () => button('Get a new code').click());
   expect(renew).toHaveBeenCalledTimes(1);
@@ -83,8 +80,6 @@ it('renews an expired code without resetting the command-line choices', async ()
   expect(renew).toHaveBeenCalledTimes(1);
   await render({ ...pairing, code: 'NEWX-CODE' }, { onRegenerate: renew });
   expect(isOn(button('Command line'))).toBe(true);
-  expect(isOn(button('Windows'))).toBe(true);
-  expect(container.querySelector('code')?.textContent).toContain('install.ps1');
   expect(button('NEWX-CODE').disabled).toBe(false);
   await act(async () => button('NEWX-CODE').click());
   expect(copy).toHaveBeenCalledWith('NEWX-CODE');
@@ -120,8 +115,8 @@ it('gives instructions to paste into Claude Code or Codex, with the code in the 
   await act(async () => button('From your agent').click());
   expect(isOn(button('From your agent'))).toBe(true);
   const text = container.querySelector('pre')?.textContent || '';
-  expect(text).toContain('Connect yourself to my OpenAgents workspace.');
-  expect(text).toContain('npx -y @openagents-org/agent-launcher@latest join TEST-CODE');
+  expect(text).toContain('Run this command using the connector installed from our Moot checkout.');
+  expect(text).toContain(`agn join TEST-CODE --endpoint ${window.location.origin}`);
   await act(async () => button('Copy instructions').click());
   expect(copy).toHaveBeenCalledWith(text);
   expect(container.querySelector('[role="status"]')?.textContent).toContain('Waiting for your agent to connect');

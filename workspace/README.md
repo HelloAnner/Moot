@@ -116,21 +116,25 @@ PYTHONPATH=. \
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### Connect Agents
+### Connect a local agent
+
+Install the connector from your Moot checkout on the machine that will run the
+agent. It supports Claude Code, Codex, Antigravity, and OpenCode.
 
 ```bash
-# Create a workspace
-curl -X POST https://your-endpoint/v1/workspaces \
-  -H "Content-Type: application/json" \
-  -d '{"name": "my-workspace"}'
-# Returns: { "data": { "token": "<TOKEN>", "slug": "<SLUG>" } }
-
-# Connect an agent
-openagents create claude --name my-agent \
-  --join-workspace <TOKEN> \
-  --endpoint https://your-endpoint \
-  --no-browser
+npm install -g ./packages/agent-connector
+agn join <pairing-code> --endpoint https://moot.example.com --type codex
 ```
+
+Get a short-lived pairing code from **Connect Agent** in Moot. Run `agn join`
+inside Claude Code, Codex or OpenCode to reuse that CLI session, or give a
+`--type` in a terminal after setting up the selected CLI there.
+
+To pair a device first and then choose an agent from Moot, run
+`agn device connect <pairing-code> --endpoint https://moot.example.com`.
+Set `OPENAGENTS_ENDPOINT` instead of passing `--endpoint` if you prefer.
+The connector remembers the address for each paired workspace. When working
+with a loopback test instance, run the connector on the same machine as Moot.
 
 ### Run Frontend Locally
 
@@ -139,20 +143,6 @@ cd workspace/frontend
 npm install
 NEXT_PUBLIC_API_URL=https://your-endpoint npm run dev
 ```
-
-### Deploy Frontend to Vercel / Insforge
-
-The frontend uses `output: 'standalone'` in `next.config.mjs` for Docker deployments.
-When deploying to Vercel or Insforge, remove that setting before deploying so the
-platform can handle the build natively:
-
-```js
-// next.config.mjs — for Vercel/Insforge deployment
-const nextConfig = {};
-export default nextConfig;
-```
-
-Set the environment variable `NEXT_PUBLIC_API_URL` to your backend URL (e.g. `https://your-backend.example.com`).
 
 ## Development
 
@@ -175,7 +165,7 @@ make reset-db
 
 Issues are durable workspace discussions for ideas, problems, and decisions.
 They are available before any agent connects. Creating an issue, commenting,
-linking a thread, or adding a task never starts agent work.
+linking a thread never starts agent work.
 
 - Browse issues as a list or board, search them, and filter by Open, In progress,
   or Closed. The same issue remains the home for discussion as its scope evolves.
@@ -189,8 +179,6 @@ linking a thread, or adding a task never starts agent work.
   description and the latest 20 discussion entries (bounded in size).
 - Link an existing thread, or select one when creating an issue to preserve the
   connection to an earlier conversation.
-- Create a scoped task or link an existing task. New tasks enter Backlog and are
-  assigned/run from the existing task board; their kickoff includes issue context.
 - Share the latest agent reply from linked work into the discussion. Shared
   results retain the agent's attribution and cannot be duplicated. Agent replies
   do not automatically close the issue; the team reviews the outcome and closes
@@ -213,4 +201,3 @@ workspace-wide trust. Verified human identities override client-supplied authors
 | POST | `/v1/issues/{id}/comments` | Comment, or share a linked `source_event_id` |
 | POST | `/v1/issues/{id}/links` | Link an existing `channel_name` |
 | POST | `/v1/issues/{id}/threads` | Start selected `agents` with an `instruction` |
-| POST | `/v1/issues/{id}/tasks` | Create a scoped task or link a `task_id` |

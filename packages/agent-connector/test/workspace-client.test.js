@@ -6,9 +6,17 @@ const { WorkspaceClient, SessionRevokedError } = require('../src/workspace-clien
 const http = require('http');
 
 describe('WorkspaceClient', () => {
-  it('constructs with default endpoint', () => {
+  it('requires a Moot address before making a workspace request', async (t) => {
+    const previous = process.env.OPENAGENTS_ENDPOINT;
+    delete process.env.OPENAGENTS_ENDPOINT;
+    t.after(() => {
+      if (previous === undefined) delete process.env.OPENAGENTS_ENDPOINT;
+      else process.env.OPENAGENTS_ENDPOINT = previous;
+    });
     const client = new WorkspaceClient();
-    assert.equal(client.endpoint, 'https://workspace-endpoint.openagents.org');
+    await assert.rejects(async () => client._post('/v1/test', {}), /Moot address required/);
+    process.env.OPENAGENTS_ENDPOINT = 'https://moot.example.com';
+    assert.equal(new WorkspaceClient().endpoint, 'https://moot.example.com');
   });
 
   it('constructs with custom endpoint and strips trailing slash', () => {
@@ -44,13 +52,10 @@ describe('WorkspaceClient', () => {
     );
   });
 
-  it('createWorkspace builds correct url format', () => {
-    const client = new WorkspaceClient('https://workspace-endpoint.openagents.org/v1');
-    // Test the frontend URL derivation logic
-    const frontendUrl = client.endpoint
-      .replace('workspace-endpoint', 'workspace')
-      .replace('/v1', '');
-    assert.equal(frontendUrl, 'https://workspace.openagents.org');
+  it('creates a browser URL on the configured Moot origin without the machine token', async () => {
+    const client = new WorkspaceClient('https://moot.example.com');
+    client._post = async () => ({ data: { workspaceId: 'ws', slug: 'team', token: 'machine-token' } });
+    assert.equal((await client.createWorkspace()).url, 'https://moot.example.com/team');
   });
 
   it('SessionRevokedError is thrown when server returns session_revoked message', async () => {

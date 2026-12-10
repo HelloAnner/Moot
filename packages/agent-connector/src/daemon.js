@@ -9,7 +9,7 @@ const { execSync, execFileSync } = require('child_process');
 // lives on the other side of the Windows/WSL boundary.
 const { spawn } = require('./wsl');
 const os = require('os');
-const { WorkspaceClient } = require('./workspace-client');
+const { WorkspaceClient, requireWorkspaceEndpoint } = require('./workspace-client');
 const { listEndpointModels } = require('./model-list');
 const { supportsCliModels, cliModelsWithKey } = require('./cli-models');
 const { agnLoginCommand, loginCommandOf } = require('./agent-login');
@@ -2506,10 +2506,9 @@ async _runNodeCommand(n, cmd) {
     const { skillsToDisabledModules } = require('./skill-catalog');
     const { redactDiagnostic } = require('./adapters/health-status');
     const agentType = agentCfg.type || 'claude';
-    const endpoint = network.endpoint || 'https://workspace-endpoint.openagents.org';
-
     let adapter;
     try {
+      const endpoint = requireWorkspaceEndpoint(network.endpoint);
       adapter = createAdapter(agentType, {
         // Networks created via the launcher can be persisted with id: null
         // (the workspace service returns only a slug). The server identifies

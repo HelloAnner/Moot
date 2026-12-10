@@ -619,7 +619,8 @@ function connectKnownWorkspace(connector, name, ref, connectionId) {
   }
 }
 
-const { workspaceWebUrl, pairDevice } = require('./join');
+const { pairDevice } = require('./join');
+const { requireWorkspaceEndpoint, workspaceWebUrl } = require('./workspace-client');
 
 /**
  * `agn device <connect|status>` — pair this device (formerly "node") to a
@@ -633,11 +634,12 @@ async function cmdNode(connector, flags, positional) {
   if (sub === 'connect') {
     const code = positional[1] || flags.code;
     if (!code) {
-      print('Usage: agn device connect <pairing-code>');
+      print('Usage: agn device connect <pairing-code> --endpoint <url>');
       print('Get a pairing code from your workspace: Devices → Connect a device.');
       process.exitCode = 1;
       return;
     }
+    requireWorkspaceEndpoint(connector.workspace.endpoint);
     let info;
     try {
       info = nodeCfg.gatherDeviceInfo();
@@ -938,24 +940,6 @@ async function cmdToolMode(connector, _flags, positional) {
   }
 }
 
-async function cmdJam(flags, positional) {
-  const jam = require('./jam-setup');
-  const action = positional[0] || 'setup';
-  if (action === 'remove') {
-    const { removed } = jam.remove();
-    if (!removed.length) { print('The OpenAgents Jam skill is not installed.'); return; }
-    for (const r of removed) print(`Removed the skill from ${r.agent} (${r.folder})`);
-    return;
-  }
-  if (action !== 'setup') { print('Usage: agn jam [setup|remove] [--endpoint <url>]'); process.exitCode = 1; return; }
-  const endpoint = flags.endpoint || process.env.OPENAGENTS_ENDPOINT || jam.DEFAULT_ENDPOINT;
-  const { installed, fromServer } = await jam.setup({ endpoint });
-  for (const i of installed) print(`Installed the OpenAgents Jam skill for ${i.agent}: ${i.file}`);
-  if (!fromServer) print(`(Couldn't reach ${endpoint}; installed the built-in copy, which points at the same address.)`);
-  print('');
-  print('Now, in Claude Code (or another agent above), say "start a jam" or type /openagents-jam.');
-}
-
 async function cmdSkills(connector, _flags, positional) {
   const { SKILL_CATALOG, getSkillDefaults } = require('./skill-catalog');
   const toggleable = SKILL_CATALOG.filter(s => s.toggleable);
@@ -1248,45 +1232,6 @@ async function cmdVersion() {
   print(`${pkg.name} v${pkg.version}`);
 }
 
-async function cmdUpdate(connector) {
-  const { checkForUpdate, runUpdate, currentVersion } = require('./update-check');
-  const info = await checkForUpdate();
-  if (!info) {
-    print('Could not reach the npm registry. Check your network.');
-    process.exitCode = 1;
-    return;
-  }
-  if (!info.isNewer) {
-    print(`Already on the latest version (${currentVersion()}).`);
-    return;
-  }
-  print(`Updating ${info.current} → ${info.latest}...`);
-  const ok = runUpdate();
-  if (!ok) {
-    print('Update failed.');
-    process.exitCode = 1;
-    return;
-  }
-  print(`Updated to ${info.latest}.`);
-
-  // Recycle a running daemon so the new build takes effect immediately. Without
-  // this, a long-lived daemon keeps executing the OLD in-memory code (and misses
-  // new features) until the next manual restart or reboot — the failure mode
-  // that left a connected node showing offline after its launcher was upgraded.
-  try {
-    if (connector && connector.getDaemonPid()) {
-      print('Restarting daemon to apply the update...');
-      connector.stopDaemon();
-      for (let i = 0; i < 25 && connector.getDaemonPid(); i++) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-      connector.startDaemon();
-    }
-  } catch (e) {
-    print(`Note: could not restart the daemon automatically (${e.message}). Run 'agn restart'.`);
-  }
-}
-
 async function cmdHelp() {
   printBanner();
   print(`Usage: agn <command> [options]
@@ -1314,8 +1259,6 @@ Commands:
   disconnect <agent>          Disconnect agent from workspace
   env <type> [--set K=V]      View/set env vars for agent type
   skills [agent] [action]     Manage agent skills (enable/disable)
-  jam setup [--endpoint URL]  Install the OpenAgents Jam skill: then say "start a jam" in Claude Code
-  jam remove                  Remove the OpenAgents Jam skill
   tool-mode [agent] [mode]    View/set tool mode (mcp or skills)
   autostart [--disable]       Enable/disable auto-start on login
   test-llm <type>             Test LLM connection
@@ -1327,7 +1270,6 @@ Commands:
   workspace join <token>      Join workspace with token
   workspace list              List configured workspaces
   mcp-server                  Start MCP server (stdio) for workspace tools
-  update                      Upgrade launcher to the latest npm release
   version                     Show version
   help                        Show this help
 
@@ -1347,29 +1289,14 @@ async function main() {
   if (cmd === 'help' || flags.help) { await cmdHelp(); return; }
   if (cmd === 'version' || flags.version) { await cmdVersion(); return; }
 
-  // Check for a newer launcher version and offer to install it. Skip for:
-  //   - mcp-server: JSON-RPC subprocess spawned by Claude Code
-  //   - up --foreground: the backgrounded daemon child
-  //   - tui / auto-TUI: interactive UI manages its own rendering
-  //   - update: already updating; avoid recursion
-  const skipUpdateCheck =
-    cmd === 'mcp-server' ||
-    (cmd === 'up' && flags.foreground) ||
-    cmd === 'tui' ||
-    cmd === 'update' ||
-    // npx …@latest join: already the newest, and its output is read by an agent
-    cmd === 'join' ||
-    flags['no-update-check'] ||
-    process.env.OPENAGENTS_SKIP_UPDATE_CHECK === '1' ||
-    (cmd === 'status' && process.argv.length <= 2 && process.stdin.isTTY);
-  if (!skipUpdateCheck) {
-    try {
-      const { notifyAndMaybeUpdate } = require('./update-check');
-      await notifyAndMaybeUpdate();
-    } catch {}
+  let connector;
+  try {
+    connector = getConnector(flags);
+  } catch (error) {
+    print(`Error: ${error.message}`);
+    process.exitCode = 1;
+    return;
   }
-
-  const connector = getConnector(flags);
 
   // Launch TUI if command is 'tui' or no command with interactive terminal
   if (cmd === 'tui' || (cmd === 'status' && process.argv.length <= 2 && process.stdin.isTTY)) {
@@ -1414,19 +1341,17 @@ async function main() {
     workspace: () => cmdWorkspace(connector, flags, positional),
     env: () => cmdEnv(connector, flags, positional),
     skills: () => cmdSkills(connector, flags, positional),
-    jam: () => cmdJam(flags, positional),
     'tool-mode': () => cmdToolMode(connector, flags, positional),
     'test-llm': () => cmdTestLLM(connector, flags, positional),
     probe: () => cmdProbe(connector, flags, positional),
     models: () => cmdModels(connector, flags, positional),
     login: () => cmdLogin(connector, flags, positional),
-    update: () => cmdUpdate(connector),
     'mcp-server': () => {
       const { runMcpServer } = require('./mcp-server');
       const workspaceId = flags['workspace-id'] || process.env.OPENAGENTS_WORKSPACE_ID;
       const channelName = flags['channel-name'] || process.env.OPENAGENTS_CHANNEL_NAME || 'general';
       const agentName = flags['agent-name'] || process.env.OPENAGENTS_AGENT_NAME || 'agent';
-      const endpoint = flags.endpoint || process.env.OPENAGENTS_ENDPOINT || 'https://workspace-endpoint.openagents.org';
+      const endpoint = requireWorkspaceEndpoint(flags.endpoint);
       const token = process.env.OA_WORKSPACE_TOKEN || '';
       if (!workspaceId || !token) {
         print('Error: --workspace-id required and OA_WORKSPACE_TOKEN env var must be set');
