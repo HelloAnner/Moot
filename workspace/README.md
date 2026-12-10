@@ -66,6 +66,10 @@ Set `DB_PASSWORD` and generate `WORKSPACE_SESSION_SECRET` with
 must stay the same across restarts. The Compose build defaults to a same-origin
 API.
 
+The `001_moot_baseline` migration initializes an empty PostgreSQL database.
+This migration history is for new Moot deployments. Existing OpenAgents
+databases require a separate data migration.
+
 ```bash
 docker compose -f docker-compose.prod.yml up -d db
 docker compose -f docker-compose.prod.yml build
@@ -185,9 +189,6 @@ linking a thread never starts agent work.
   or reopens it. Status changes remain in the discussion history.
 - Copy an issue link for another workspace member. The link excludes workspace
   credentials; recipients authenticate through the existing workspace access flow.
-
-Before running this version against an existing database, apply migration `056`
-with `alembic upgrade head` from `workspace/backend`.
 
 The API is under `/v1/issues`, with `network=<workspace id or slug>` on every
 request. It uses the existing workspace-token or bearer authentication. Identity

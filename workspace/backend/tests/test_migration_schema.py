@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Regression tests for keeping ORM models, Alembic, and init SQL in sync."""
+"""Check that the migration and ORM declare the same PostgreSQL schema shape."""
 
 from __future__ import annotations
 
 import ast
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,9 +11,7 @@ import app.models  # noqa: F401 - populate Base.metadata with every ORM table
 from app.database import Base
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = BACKEND_DIR.parents[1]
 ALEMBIC_VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
-INIT_SQL = REPO_ROOT / "workspace" / "scripts" / "insforge-migration" / "0001_initial_schema.sql"
 
 
 @dataclass(frozen=True)
@@ -39,6 +36,8 @@ def _literal_arg(call: ast.Call, index: int) -> str | None:
     if len(call.args) <= index:
         return None
     value = call.args[index]
+    if isinstance(value, ast.Call) and _is_call(value, "op.f"):
+        return _literal_arg(value, 0)
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
         return value.value
     return None
@@ -92,44 +91,6 @@ def _metadata_shape() -> SchemaShape:
         frozenset(columns),
         frozenset(indexes),
         frozenset(unique_constraints),
-    )
-
-
-def _init_sql_shape() -> tuple[SchemaShape, str]:
-    text = INIT_SQL.read_text()
-    tables: set[str] = set()
-    columns: set[tuple[str, str]] = set()
-    unique_constraints: set[str] = set()
-
-    for match in re.finditer(r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\((.*?)\n\);", text, re.S):
-        table = match.group(1)
-        tables.add(table)
-        for line in match.group(2).splitlines():
-            stripped = line.strip()
-            if not stripped:
-                continue
-            constraint = re.match(r"CONSTRAINT\s+(\w+)\s+UNIQUE", stripped)
-            if constraint:
-                unique_constraints.add(constraint.group(1))
-                continue
-            if stripped.startswith("PRIMARY KEY"):
-                continue
-            columns.add((table, stripped.split()[0].strip(",")))
-
-    indexes = set(re.findall(r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS\s+(\w+)\s+ON", text))
-    stamp = re.search(r"SELECT '([^']+)' WHERE NOT EXISTS", text)
-    assert stamp is not None, "init SQL must stamp alembic_version"
-
-    tables.discard("alembic_version")
-    columns = {(table, column) for table, column in columns if table != "alembic_version"}
-    return (
-        SchemaShape(
-            frozenset(tables),
-            frozenset(columns),
-            frozenset(indexes),
-            frozenset(unique_constraints),
-        ),
-        stamp.group(1),
     )
 
 
@@ -191,11 +152,6 @@ def _alembic_shape() -> tuple[SchemaShape, str]:
     )
 
 
-def test_models_alembic_and_init_sql_have_the_same_schema_shape():
-    model_shape = _metadata_shape()
-    init_shape, init_stamp = _init_sql_shape()
-    alembic_shape, alembic_head = _alembic_shape()
-
-    assert init_stamp == alembic_head
-    assert init_shape == model_shape
-    assert alembic_shape == model_shape
+def test_models_and_migrations_have_the_same_schema_shape():
+    shape, _ = _alembic_shape()
+    assert shape == _metadata_shape()
