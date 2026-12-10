@@ -21,7 +21,7 @@ export function NeedsCredentialsHint({ label, command, note, os }: { label: stri
   const t = useT();
   // The CLI's own command (a device too old for `agn login`) relies on the
   // terminal's PATH, which often lacks where the CLI really is — an npm global
-  // folder or OpenAgents' own. `agn runtimes`, which old devices have, prints
+  // folder or the connector’s runtime directory. `agn runtimes`, which old devices have, prints
   // that path; PowerShell needs `&` to run a quoted one.
   const bare = !!command && !command.startsWith('agn ');
   const fullPath = `${os === 'win32' ? '& ' : ''}"${t('connect.nodeNeedsLoginPath')}" ${command.split(/\s+/).slice(1).join(' ')}`.trim();

@@ -21,11 +21,8 @@ type ErrorMessage = { key: MessageKey } | { text: string };
 
 // ---------------------------------------------------------------------------
 // Membership Home (v1.0) — the signed-in workspace picker on
-// workspace.openagents.org. Overleaf/Canva-style: pick a workspace or create one.
 // ---------------------------------------------------------------------------
 
-// Brand palette + neo-brutalist primitives, mirroring the openagents.org
-// marketing site (hard black borders, offset shadows, bold display type).
 const BRAND = {
   navy: '#0B1121',
   blue: '#2F6BFF',
@@ -359,8 +356,8 @@ function MembershipHome({
             className="flex items-center gap-2.5 rounded-md transition-transform hover:-translate-y-0.5 focus:outline-none"
             title={t('dashboard.backToHome')}
           >
-            <Image src="/logo-icon.png" alt="OpenAgents" width={26} height={26} />
-            <span className="text-lg font-extrabold tracking-tight">OpenAgents</span>
+            <Image src="/logo-icon.png" alt="Moot" width={26} height={26} />
+            <span className="text-lg font-extrabold tracking-tight">Moot</span>
           </a>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">

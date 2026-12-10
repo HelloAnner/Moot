@@ -336,7 +336,7 @@ describe('CLI', () => {
       const out = runWithConfig(tmpDir, 'create', 'local-agent', '--type', 'codex');
       assert.ok(out.includes('Created local agent: local-agent'));
       assert.ok(out.includes('local-only'));
-      assert.ok(out.includes('Workspace Dashboard'));
+      assert.ok(out.includes('Moot workspace'));
       // Points the user at the next command, scoped to the new agent name.
       assert.ok(out.includes('agn connect local-agent'));
     } finally {
@@ -391,7 +391,7 @@ describe('CLI', () => {
       );
       assert.equal(code, 1);
       assert.ok(stdout.includes('Workspace token is required.'));
-      assert.ok(stdout.includes('Workspace Dashboard'));
+      assert.ok(stdout.includes('Moot workspace'));
       assert.ok(stdout.includes('agn connect noenv-agent <workspace-token>'));
       // It must not have started resolving (no token was available).
       assert.ok(!stdout.includes('Resolving workspace token'));

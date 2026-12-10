@@ -74,7 +74,7 @@ function buildSharedChannelNote() {
   return (
     `This skill file is shared by all of your threads, so its commands say \`${SHARED_SKILL_CHANNEL}\` ` +
     'instead of a channel. Replace it with the channel of the conversation you are answering — ' +
-    'the `Channel:` in your instructions (or the channel in the `[OpenAgents workspace]` header). ' +
+    'the `Channel:` in your instructions (or the channel in the `[Moot workspace]` header). ' +
     'Never reuse a channel name from another conversation.\n\n'
   );
 }
@@ -83,7 +83,7 @@ function buildWorkspaceIdentity(agentName, workspaceId, channelName, mode = 'exe
   // channelName null: a shared skill file, which must not name one channel.
   if (channelName == null) {
     return (
-      `You are agent '${agentName}' connected to an OpenAgents workspace.\n` +
+      `You are agent '${agentName}' connected to an Moot workspace.\n` +
       'Your text responses are automatically posted to the workspace chat ' +
       '— just write your answer naturally.\n\n' +
       '## Workspace Context\n' +
@@ -115,7 +115,7 @@ function buildWorkspaceIdentity(agentName, workspaceId, channelName, mode = 'exe
     ? `- Model: ${String(model).trim()}  (this is the model you are running on — do not guess otherwise)\n`
     : '';
   return (
-    `You are agent '${agentName}' connected to an OpenAgents workspace.\n` +
+    `You are agent '${agentName}' connected to an Moot workspace.\n` +
     'Your text responses are automatically posted to the workspace chat ' +
     '— just write your answer naturally.\n\n' +
     '## Workspace Context\n' +
@@ -792,7 +792,7 @@ function buildOpenCodeSkillMd({ endpoint, workspaceId, token, agentName, disable
     '---\n\n';
 
   const identity =
-    `You are agent '${agentName}' connected to OpenAgents workspace ${workspaceId}.\n` +
+    `You are agent '${agentName}' connected to Moot workspace ${workspaceId}.\n` +
     'Use these APIs via bash + curl to interact with the workspace.\n\n' +
     buildSharedChannelNote();
 

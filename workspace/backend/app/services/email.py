@@ -65,7 +65,7 @@ def send_invite_email(
     )
     body = f"""\
 <div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#18181b">
-  <h2 style="margin:0 0 16px;font-size:20px">Join {ws} on OpenAgents</h2>
+  <h2 style="margin:0 0 16px;font-size:20px">Join {ws} on Moot</h2>
   <p style="margin:0 0 8px;font-size:14px;line-height:1.6">{intro} as a <strong>{html.escape(role)}</strong>.</p>
   <p style="margin:0 0 24px;font-size:14px;line-height:1.6">Sign in with this email address to accept the invitation.</p>
   <a href="{html.escape(invite_url)}"
@@ -77,4 +77,4 @@ def send_invite_email(
   <p style="margin:16px 0 0;font-size:12px;color:#a1a1aa">
     If you weren't expecting this invitation, you can ignore this email.</p>
 </div>"""
-    return send_email(to, f"You've been invited to {workspace_name} on OpenAgents", body)
+    return send_email(to, f"You've been invited to {workspace_name} on Moot", body)

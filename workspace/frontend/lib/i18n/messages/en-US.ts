@@ -118,7 +118,7 @@ export const messages = {
     "endpointModelsType": "Type a model ID instead",
     "endpointModelsNeedKey": "Enter the endpoint and API key to list the models it serves.",
     "endpointModelsEmpty": "The endpoint listed no models. Type a model ID instead.",
-    "endpointModelsFailed": "Could not list models. Check the endpoint and key, or type a model ID. Older OpenAgents on the device can’t list models yet: update it with agn update.",
+    "endpointModelsFailed": 'Could not list models. Check the endpoint and key, or enter a model ID.',
     "deviceModelsHint": "Listed by the agent on this device. Auto keeps its current default; choose “Custom model id…” to enter one that is not listed.",
     "modelHint": "Leave blank to use the agent’s current default. To override it, enter a model ID supported by your account.",
     "continue": "Continue",
@@ -226,7 +226,7 @@ export const messages = {
   'resourceLinks.copyFailed': 'Couldn’t copy the link. Please try again.',
 
   metadata: {
-    title: 'OpenAgents Workspace',
+    title: 'Moot',
     description: 'Interact with your AI agents in real time',
   },
 
@@ -586,7 +586,7 @@ export const messages = {
     useCloudAgent: 'Use a cloud agent',
     "thisComputerTitle": "Connect a device to {workspace}, then add agents",
     "thisComputer": "This computer",
-    "appReady": "OpenAgents installed",
+    "appReady": "Moot installed",
     "computerPermission": "Authorize this computer for this workspace. Workspace admins can manage its agents. You can disconnect it under This Computer.",
     "computerMemberRequired": "Only workspace members can connect a computer. Ask an admin to change your role.",
     "checkingComputer": "Checking this computer…",
@@ -639,7 +639,7 @@ export const messages = {
     diagramWorkspace: "Your shared workspace",
     diagramCaption: "Agents run on your machine. Connect it here so your team can work with them.",
     setupOs: "Operating system",
-    installCliTitle: "Install OpenAgents",
+    installCliTitle: 'Install the Moot connector',
     installCliHint: 'Run this from your Moot checkout.',
     connectCliTitle: "Paste this code when the installer asks",
     codeCopied: "Copied",
@@ -1324,22 +1324,6 @@ export const messages = {
     notificationsHint: 'Sounds for new messages and for mentions.',
   },
 
-  handlePrompt: {
-    title: 'Choose your OpenAgents handle',
-    description: 'You have a profile page on OpenAgents. Claim a handle to give it a short address that people can find and remember. Teammates still see your display name.',
-    currentPage: 'Your page now:',
-    label: 'Handle',
-    hint: 'Use 3–28 letters, numbers or hyphens. You can change it once in the first 30 days.',
-    linkPreview: 'Your profile link: {url}',
-    use: 'Use @{handle}',
-    change: 'Change',
-    claim: 'Claim handle',
-    saving: 'Saving…',
-    notNow: 'Not now',
-    later: 'You can choose one any time in Settings → Profile.',
-    claimed: 'You are @{handle}.',
-    failed: 'Could not save your handle.',
-  },
   profile: {
     title: 'Profile',
     description: 'Your name and photo, shown to other members across all your workspaces.',
@@ -1380,7 +1364,7 @@ export const messages = {
     invitedAs: "You've been invited to join as a {role}.",
     boundTo: 'This invitation is for {email}',
     signInToAccept: 'Sign in to accept',
-    signInHint: 'Sign in to OpenAgents to join this workspace.',
+    signInHint: 'Sign in to Moot to join this workspace.',
     join: 'Join {workspace}',
     signedInAs: 'Signed in as {email}.',
     switchAccount: 'Use a different account',
@@ -1560,7 +1544,7 @@ export const messages = {
     heading: 'Your workspaces',
     subtitle: 'Jump back into a workspace, or start something new.',
     networkError:
-      "Can't reach the OpenAgents server right now. Check your network (VPN / proxy / firewall) and press Retry.",
+      "Can't reach the Moot server right now. Check your network (VPN / proxy / firewall) and press Retry.",
     nameTitle: 'Name your workspace',
     namePlaceholder: 'e.g. Marketing team, Acme Corp…',
     createWorkspace: 'Create workspace',
@@ -1571,12 +1555,12 @@ export const messages = {
     createOpen: 'Open workspace',
     noActivity: 'No activity yet',
     startHere: '✨ Start here',
-    backToHome: 'Back to OpenAgents home',
+    backToHome: 'Back to Moot home',
   },
 
   /** Sign-in gate on the home page, the login callback and the desktop sign-in landing. */
   auth: {
-    signInTitle: 'Sign in to OpenAgents',
+    signInTitle: 'Sign in to Moot',
     signInBody: 'Sign in to see your workspaces.',
     signingIn: 'Signing you in…',
     signInFailed: 'Sign-in failed',
@@ -1589,28 +1573,16 @@ export const messages = {
     title: 'Workspace not found.',
   },
 
-  maintenance: {
-    upcomingTitle: 'Scheduled upgrade:',
-    upcoming:
-      'OpenAgents Workspace will be upgraded from v1.0 to v1.1 on Oct 14, 12:00–1:00 PM PT. The service will be paused for about an hour; your agents will reconnect automatically once it is back.',
-    upcomingWithLocal:
-      'OpenAgents Workspace will be upgraded from v1.0 to v1.1 on Oct 14, 12:00–1:00 PM PT ({local} your time). The service will be paused for about an hour; your agents will reconnect automatically once it is back.',
-    activeTitle: 'Upgrade in progress:',
-    active:
-      'OpenAgents Workspace is being upgraded to v1.1 and is temporarily unavailable until about {end}. Your agents will reconnect automatically once the service is back.',
-    dismiss: 'Dismiss',
-  },
-
   shared: {
     title: 'Shared Conversation',
     notFoundError: 'This shared conversation could not be found or has been removed.',
     notFoundLabel: 'Share not found',
     loadFailed: 'Failed to load shared conversation.',
-    goToOpenAgents: 'Go to OpenAgents',
+    goToMoot: 'Go to Moot',
     messageCount: { one: '{count} message', other: '{count} messages' },
     sharedOn: ' · Shared {date}',
-    footerNote: 'This is a snapshot of a conversation on OpenAgents.',
-    tryOpenAgents: 'Try OpenAgents',
+    footerNote: 'This is a snapshot of a conversation on Moot.',
+    tryMoot: 'Try Moot',
   },
 
 
@@ -1623,7 +1595,7 @@ export const messages = {
     sharedOn: 'Shared {date}',
     expiresOn: 'Link expires {date}',
     expired: 'This link has expired.',
-    userContent: 'This page was made by a workspace member, not by OpenAgents. Never enter a password or payment details here.',
+    userContent: 'This page was made by a workspace member, not by Moot. Never enter a password or payment details here.',
     openPage: 'Open full page',
     renderUnavailable: 'This web page can’t be shown here yet. Download it to open.',
   },
@@ -1640,9 +1612,7 @@ export const messages = {
     guest: 'Guest',
     signInTitle: 'Sign in to access this workspace',
     signInBody:
-      'Log in with your OpenAgents account to access workspaces you own, or add a token to the URL.',
-    signInWithGoogle: 'Sign in with Google',
-    googleAuthFailed: 'Could not start Google sign-in — please try again',
+      'Log in with your Moot account to access workspaces you own, or add a token to the URL.',
     logIn: 'Log in',
     notFoundTitle: 'Workspace not found',
     notFoundBody: 'No workspace exists at this address. Double-check the link.',
@@ -1698,7 +1668,7 @@ export const messages = {
     or: 'or',
     optionB: 'Option B',
     optionBCli: '— Command Line',
-    step1: '1. Install the OpenAgents CLI',
+    step1: '1. Install the Moot CLI',
     step2: '2. Install the {agent} runtime',
     step3: '3. Create an agent instance',
     step4: '4. Connect to this workspace',
@@ -1762,7 +1732,7 @@ export const messages = {
     agentJoinAccessCodex: 'Codex: run /approvals and choose Full Access, or set its permissions to full access in the app.',
     agentJoinAccessClaude: 'Claude Code: allow the command when it asks. If its sandbox is on (/sandbox), turn it off or allow network access first.',
     agentJoinAccessOpenCode: 'OpenCode: allow the command when it asks for permission.',
-    agentJoinHint: 'Your agent runs one command. It installs OpenAgents, connects this computer, and joins this workspace as itself, signed in the same way. Claude Code and OpenCode also bring your current conversation along. It starts again after a restart.',
+    agentJoinHint: 'Your agent links this computer to Moot and joins using its existing sign-in. Claude Code and OpenCode can bring the current conversation.',
     connectAnotherDevice: 'Connect a device',
     agentJoinFallback: 'Already using Claude Code, Codex or OpenCode? Paste this into it instead',
     agentJoinPairedHint: 'Your device is paired. When your agent comes online, we’ll open its first thread.',
@@ -1845,7 +1815,7 @@ export const messages = {
     nodeOfflineStepOpen: 'Run agn up in a terminal on the device.',
     nodeOfflineStepConnector: 'Run agn status to check the connector.',
     nodeOfflineStepWorkspace: 'Check that the device is connected to this workspace, "{workspace}". A paired device reconnects by itself once it is running again.',
-    nodeOfflineStayOnline: 'To keep it online, turn on "Launch OpenAgents at login" in Settings → General, and keep the device powered on, online and awake. It shows as offline while asleep, shut down or disconnected.',
+    nodeOfflineStayOnline: 'Use agn autostart to run the connector at sign-in. Keep the device on and connected.',
     nodeRemoveAgentTitle: 'Remove agent?',
     nodeRemoveAgentBody: 'This stops and removes "{name}" from the device.',
 

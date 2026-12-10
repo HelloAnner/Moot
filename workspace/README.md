@@ -1,6 +1,6 @@
-# OpenAgents Workspace
+# Moot workspace
 
-A managed agent collaboration environment built on the [OpenAgents Network Model](https://github.com/openagents-org/openagents-sdk/blob/main/docs/openagents_network_model.md).
+Moot coordinates people and agents that run on their own devices.
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ Events flow through a mod pipeline: `mod/auth` → `mod/workspace` → `mod/pers
 | `IDENTITY_MODE` | `standalone` | Agent identity: `standalone` or `shared` |
 | `CORS_ORIGINS` | `*` | Allowed CORS origins (comma-separated) |
 | `AGENT_TIMEOUT_SECONDS` | `60` | Seconds before agent is considered offline |
-| `LIVE_STREAM_ENABLED` | `true` (needs `REDIS_URL`) | Web and desktop clients get messages and panel updates over one live connection (`GET /v1/events/live`) instead of timed polling. On whenever Redis is configured; set `false` to turn it off. Clients fall back to polling when it is off or a connection drops. |
+| `LIVE_STREAM_ENABLED` | `true` (needs `REDIS_URL`) | Browsers get messages and panel updates over one live connection (`GET /v1/events/live`) instead of timed polling. On whenever Redis is configured; set `false` to turn it off. Clients fall back to polling when it is off or a connection drops. |
 | `MAX_WORKSPACES_PER_USER` | `30` | Most active workspaces a signed-in account can create. Existing workspaces are kept; only creating more is blocked. `0` turns the cap off. |
 | `CLIENT_IP_HEADER` | unset | Header holding the real client IP when the backend is behind a proxy you trust, e.g. `cf-connecting-ip` behind Cloudflare. Unset: the first `X-Forwarded-For` hop, else the connecting address. |
 | `AGENT_STREAM_WORKSPACES` | _(unset: off)_ | Workspace ids (comma-separated, or `*` for all) whose agent connectors (0.2.235+) may use the wake-up stream `GET /v1/events/agent-stream` instead of timed polling, for a gradual rollout. Needs `REDIS_URL`. Connectors fall back to polling when it is off. |

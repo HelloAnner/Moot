@@ -432,7 +432,7 @@ describe('Codex — what of stderr is quoted', () => {
       exitCode: 1,
     });
     assert.ok(detail.startsWith("The 'gpt-5.6-sol' model requires a newer version of Codex."), detail);
-    assert.match(detail, /Update the Codex CLI from OpenAgents Launcher/);
+    assert.match(detail, /Update the Codex CLI from a terminal on the device/);
     assert.doesNotMatch(detail, /lost its connection/);
   });
 

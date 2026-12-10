@@ -159,7 +159,7 @@ export default function ProfileSettingsPage() {
     );
   }
 
-  // Custom avatar wins; the provider photo (Google) is the passive default.
+  // Use the account avatar when no custom picture is set.
   const shownAvatar =
     avatarDraft !== null
       ? (avatarDraft || null)

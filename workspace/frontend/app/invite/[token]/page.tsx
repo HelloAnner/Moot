@@ -99,8 +99,8 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   const card = (children: React.ReactNode) => (
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
       <div className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-8 text-center shadow-sm">
-        <img src="/logo-icon.png" alt="OpenAgents" className="mx-auto size-12 dark:hidden" />
-        <img src="/logo-white.png" alt="OpenAgents" className="mx-auto hidden size-12 dark:block" />
+        <img src="/logo-icon.png" alt="Moot" className="mx-auto size-12 dark:hidden" />
+        <img src="/logo-white.png" alt="Moot" className="mx-auto hidden size-12 dark:block" />
         {children}
       </div>
     </div>

@@ -1,7 +1,7 @@
 /**
- * OpenCode adapter for OpenAgents workspace.
+ * OpenCode adapter for Moot workspace.
  *
- * Bridges OpenCode (opencode-ai) to an OpenAgents workspace by running
+ * Bridges OpenCode (opencode-ai) to an Moot workspace by running
  * `opencode run --format json` as a subprocess. OpenCode handles its own
  * model configuration, provider selection, and tool chain.
  *
@@ -177,7 +177,7 @@ const FAILURE_MESSAGES = {
   cli_not_executable: 'OpenCode CLI was found but could not be started. Reinstall it, then retry.',
   install_incomplete: `OpenCode is installed, but its setup never finished: the opencode-ai package's postinstall script did not run (npm \`ignore-scripts\`, or a pnpm/bun install), so the \`opencode\` command is only a placeholder. Reinstall OpenCode from the launcher — or, for a copy you installed yourself, run \`npm install -g opencode-ai@${OPENCODE_PINNED_VERSION} --ignore-scripts=false\` — then retry.`,
   free_tier_outdated: `OpenCode's free models need OpenCode ${FREE_TIER_MIN_VERSION} or newer, and this agent runs an older one. Reinstall OpenCode from the launcher (it installs ${OPENCODE_PINNED_VERSION}), or run \`npm install -g opencode-ai@${OPENCODE_PINNED_VERSION}\` for a copy you installed yourself, then retry.`,
-  unsupported_version: `This OpenCode CLI version is not supported: OpenAgents runs the opencode-ai 1.x CLI (${OPENCODE_MIN_VERSION} or newer), and OpenCode 2.x changed its command line. Reinstall OpenCode from the launcher, or run \`npm install -g opencode-ai@${OPENCODE_PINNED_VERSION}\`, and retry.`,
+  unsupported_version: `This OpenCode CLI version is not supported: Moot runs the opencode-ai 1.x CLI (${OPENCODE_MIN_VERSION} or newer), and OpenCode 2.x changed its command line. Reinstall OpenCode from the launcher, or run \`npm install -g opencode-ai@${OPENCODE_PINNED_VERSION}\`, and retry.`,
   model_missing: "No model is configured for OpenCode. Set a model (LLM_MODEL, e.g. `gpt-4o`) in this agent's configuration, then retry.",
   credential_missing: 'OpenCode has no API key or sign-in configured. Add an API key (LLM_API_KEY) or run `opencode auth login`, then retry.',
   auth_failed: "OpenCode's provider rejected the credentials (authentication failed). Check the API key or sign-in and retry.",
@@ -197,7 +197,7 @@ const FAILURE_MESSAGES = {
   process_crashed: 'OpenCode exited unexpectedly. Open diagnostics or retry.',
   cwd_unavailable: "OpenCode's working directory is not accessible. Check the agent's configured path (or agent home) permissions.",
   database_error: "OpenCode could not read or write its local session database. This is usually another OpenCode process on this device holding the database, a full disk, or a file it cannot write. Retry; if every message fails this way, close other OpenCode windows and check free disk space, or set OPENCODE_DB in this agent's configuration to the full path of a new file.",
-  shared_db_migrated: "OpenCode could not open its session database: a newer OpenCode (2.x, or the OpenCode desktop app) on this device has converted it to a format the OpenCode CLI that OpenAgents runs cannot read, and running it on a database of its own did not help either. Reinstall OpenCode from the launcher, or set OPENCODE_DB in this agent's configuration to the full path of a new file, then retry.",
+  shared_db_migrated: "OpenCode could not open its session database: a newer OpenCode (2.x, or the OpenCode desktop app) on this device has converted it to a format the OpenCode CLI that Moot runs cannot read, and running it on a database of its own did not help either. Reinstall OpenCode from the launcher, or set OPENCODE_DB in this agent's configuration to the full path of a new file, then retry.",
   malformed_tool_call: "The model sent back a tool call OpenCode could not read (it named no tool), so the run stopped. This comes from the model or the endpoint serving it, not from this agent's settings: retry, and if it keeps happening, switch this agent to another model or provider.",
   config_invalid: 'OpenCode would not start because one of its config files is invalid — the file and what is wrong with it are below. OpenCode reads it on every run, so every message fails until it is fixed: correct or remove that entry, then retry.',
   unknown_error: 'OpenCode failed for an undetermined reason. Open diagnostics or retry.',

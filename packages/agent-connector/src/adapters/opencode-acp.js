@@ -80,7 +80,7 @@ const V2_FAILURE_MESSAGES = {
   auth_failed: "The model's provider rejected OpenCode's credentials. Check the provider's key or sign-in in the OpenCode app (or `opencode auth login`), or the API key in this agent's settings, then retry.",
   provider_not_configured: "OpenCode has no provider set up for this agent's model. Connect one in the OpenCode app (or `opencode auth login`), or choose another model, then retry.",
   timeout: 'OpenCode produced no output for about 5 minutes and was stopped. Try a smaller task, or check OpenCode on this device.',
-  unsupported_version: 'This OpenCode 2.x CLI does not serve the Agent Client Protocol the way OpenAgents expects. Update OpenCode, then retry.',
+  unsupported_version: 'This OpenCode 2.x CLI does not serve the Agent Client Protocol the way Moot expects. Update OpenCode, then retry.',
 };
 
 class OpenCodeAcpRunner {

@@ -1,5 +1,5 @@
 /**
- * Interactive TUI dashboard for OpenAgents — `openagents` or `openagents tui`
+ * Interactive TUI dashboard for Moot — `openagents` or `openagents tui`
  *
  * Mirrors the Python Textual TUI (cli_tui.py) with blessed.
  */
@@ -119,7 +119,7 @@ function createTUI() {
   const screen = blessed.screen({
     smartCSR: true,
     mouse: true,
-    title: 'OpenAgents',
+    title: 'Moot',
     fullUnicode: true,
     tags: true,
   });
@@ -148,7 +148,7 @@ function createTUI() {
   const titleBox = blessed.box({
     top: 1, left: 0, width: '100%', height: 1,
     tags: true,
-    content: `  {bold}OpenAgents{/bold} {gray-fg}v${pkg.version}{/gray-fg}`,
+    content: `  {bold}Moot{/bold} {gray-fg}v${pkg.version}{/gray-fg}`,
     style: { fg: 'white', bg: 'black' },
   });
 
@@ -1454,7 +1454,7 @@ function createTUI() {
   // ── Init ──
   agentList.focus();
   refreshAgentTable();
-  log('Welcome to {bold}OpenAgents{/bold}. Press {cyan-fg}i{/cyan-fg} to install agents, {cyan-fg}n{/cyan-fg} to create one.');
+  log('Welcome to {bold}Moot{/bold}. Press {cyan-fg}i{/cyan-fg} to install agents, {cyan-fg}n{/cyan-fg} to create one.');
 
   // Show installed runtimes that don't have any agent instances yet
   try {

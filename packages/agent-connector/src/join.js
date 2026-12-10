@@ -5,7 +5,7 @@
  *
  * Meant to be pasted into an agent a person already has open (Claude Code,
  * Codex, ...), which runs it with npx. In one step it:
- *   1. puts the launcher somewhere lasting (npx's cache is not),
+ *   1. puts the connector somewhere lasting (npx's cache is not),
  *   2. pairs this device with the workspace the code belongs to,
  *   3. creates a workspace agent of the same kind as the host, signed in the
  *      way the host is, and — for Claude Code — starting each new workspace
@@ -211,12 +211,12 @@ async function join({ code, flags = {}, connector, env = process.env, print, dep
     return 1;
   }
 
-  // 2. A lasting copy of the launcher, for the daemon and the login service.
+  // 2. A lasting copy of the connector, for the daemon and the login service.
   let durable = null;
   try {
     durable = ensureDurable({ nodeBin: process.execPath });
   } catch (e) {
-    print(`Warning: could not install the launcher under ~/.openagents (${e.message}).`);
+    print(`Warning: could not install the connector under ~/.openagents (${e.message}).`);
     print('Run npm install -g ./packages/agent-connector from your Moot checkout to install the connector.');
   }
 
@@ -303,7 +303,7 @@ async function join({ code, flags = {}, connector, env = process.env, print, dep
   if (flags.autostart === false) {
     autostartNote = 'off (--no-autostart): after a restart, run `agn up` to bring it back';
   } else if (!durable) {
-    autostartNote = 'off: the launcher is not installed for good (see the warning above)';
+    autostartNote = 'off: the connector is not installed for good (see the warning above)';
   } else {
     try {
       const { env: serviceVars, skipped } = autostart.serviceEnv(hostFreeEnv(env));
