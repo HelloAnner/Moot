@@ -1,12 +1,9 @@
 """HTTP replicas retain initialization without starting duplicate schedulers."""
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import app.main as main
 import app.database as database
-import app.browser as browser
-import app.browser_maintenance as maintenance
 
 
 @pytest.mark.parametrize('enabled', [None, 'false', 'true'])
@@ -27,17 +24,13 @@ def test_replica_lifespan(monkeypatch, enabled):
             cancelled.append(name)
 
     monkeypatch.setattr(main, '_timer_loop', lambda: job('timer'))
-    monkeypatch.setattr(maintenance, 'sweep_browser_tabs', lambda: job('browser'))
-    manager = MagicMock(shutdown=AsyncMock())
-    monkeypatch.setattr(browser.BrowserManager, 'get', lambda: manager)
 
     async def run():
         import anyio.to_thread
         async with main.lifespan(main.app):
             await asyncio.sleep(0)
             assert anyio.to_thread.current_default_thread_limiter().total_tokens == 6
-            assert sorted(started) == ([] if enabled == 'false' else ['browser', 'timer'])
+            assert sorted(started) == ([] if enabled == 'false' else ['timer'])
         assert sorted(cancelled) == sorted(started)
-        manager.shutdown.assert_awaited_once()
 
     asyncio.run(run())

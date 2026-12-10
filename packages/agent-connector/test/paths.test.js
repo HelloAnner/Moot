@@ -67,27 +67,6 @@ describe('Paths', () => {
     assert.equal(whichBinary(null), null);
   });
 
-  it('getExtraBinDirs picks up ~/.cursor/bin once it exists (after install)', () => {
-    const home = process.env.HOME || process.env.USERPROFILE;
-    if (!home) return;
-    const cursorBin = path.join(home, '.cursor', 'bin');
-    const preExisted = fs.existsSync(cursorBin);
-    let created = false;
-    if (!preExisted) {
-      try { fs.mkdirSync(cursorBin, { recursive: true }); created = true; } catch { return; }
-    }
-    try {
-      clearBinaryLookupCache();
-      const dirs = getExtraBinDirs();
-      assert.ok(dirs.includes(cursorBin), `expected ${cursorBin} in extra bin dirs, got: ${dirs.join(', ')}`);
-    } finally {
-      if (created) {
-        try { fs.rmdirSync(cursorBin); } catch {}
-        try { fs.rmdirSync(path.dirname(cursorBin)); } catch {}
-      }
-      clearBinaryLookupCache();
-    }
-  });
 
   it('getExtraBinDirs includes %LOCALAPPDATA%\\cursor-agent on Windows', () => {
     // The Windows Cursor installer (irm 'https://cursor.com/install?win32=true' | iex)

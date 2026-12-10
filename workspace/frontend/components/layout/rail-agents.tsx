@@ -21,13 +21,12 @@ import { displayNameFromEmail } from '@/lib/collab';
 import { dmSessionId, myAddress } from '@/lib/dm';
 import { agentLabel } from '@/lib/helpers';
 import { useT } from '@/lib/i18n';
-import { isMySidebarAgent, isOwnedAgent, sidebarAgentGroups, sidebarAgents } from '@/lib/sidebar-agents';
+import { isOwnedAgent, sidebarAgentGroups, sidebarAgents } from '@/lib/sidebar-agents';
 import { cn, hasTruncatedLabel } from '@/lib/utils';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AgentSectionLabel } from './agent-section-label';
 import { DmUnreadBadge } from './dm-unread-badge';
 import { useLayout } from './layout-context';
-import { AcentaSidebarRows, useAcentaSidebarAgents } from './acenta-sidebar-agents';
 import { MoreAgents } from './more-agents';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 
@@ -47,13 +46,12 @@ export function RailAgents({ showLabels }: { showLabels: boolean }) {
   // labels showing, only such a row repeats its name in a tooltip.
   const [truncatedAgent, setTruncatedAgent] = React.useState<string | null>(null);
 
-  const { pending: pendingCloudAgents, roster } = useAcentaSidebarAgents(agents);
-  const recentAgents = sidebarAgents(roster, currentUser.id);
-  const totalAgents = recentAgents.length + pendingCloudAgents.length;
+  const recentAgents = sidebarAgents(agents, currentUser.id);
+  const totalAgents = recentAgents.length;
   const onlineAgents = recentAgents.filter(agent => agent.status === 'online');
-  const groups = sidebarAgentGroups(roster, currentUser.id, dmConversations);
+  const groups = sidebarAgentGroups(agents, currentUser.id, dmConversations);
   const visibleAgents = groups.flatMap(group => group.shown);
-  const firstSharedIndex = visibleAgents.findIndex(agent => !isMySidebarAgent(agent, currentUser.id));
+  const firstSharedIndex = visibleAgents.findIndex(agent => !isOwnedAgent(agent, currentUser.id));
   const humanNames = useHumanNames();
   // Shared agents carry their owner's name, so they never pass for the viewer's own.
   const ownerName = (email: string | null | undefined) => email ? humanNames[email.toLowerCase()] || displayNameFromEmail(email) : '';
@@ -99,7 +97,6 @@ export function RailAgents({ showLabels }: { showLabels: boolean }) {
         <CollapsibleContent>
         <SidebarGroupContent id="rail-agent-list">
           <SidebarMenu className="gap-0.5">
-            <AcentaSidebarRows agents={pendingCloudAgents} />
               {visibleAgents.map((agent, index) => (
               <React.Fragment key={agent.agentName}>
                 {(index === 0 || index === firstSharedIndex) && <AgentSectionLabel owned={index !== firstSharedIndex} online={groups[index === firstSharedIndex ? 1 : 0].all.length} total={groups[index === firstSharedIndex ? 1 : 0].total} first={index === 0} showLabels={showLabels} />}
@@ -132,9 +129,9 @@ export function RailAgents({ showLabels }: { showLabels: boolean }) {
                     className="[&_svg]:size-full!"
                   />
                   {showLabels && <span className="truncate" data-truncatable>{agentLabel(agent)}</span>}
-                  {showLabels && !isMySidebarAgent(agent, currentUser.id) && agent.ownerEmail && <span className="ml-auto min-w-0 max-w-[45%] shrink truncate text-xs text-muted-foreground" title={t('collab.ownedBy', { owner: ownerName(agent.ownerEmail) })}>{ownerName(agent.ownerEmail)}</span>}
+                  {showLabels && !isOwnedAgent(agent, currentUser.id) && agent.ownerEmail && <span className="ml-auto min-w-0 max-w-[45%] shrink truncate text-xs text-muted-foreground" title={t('collab.ownedBy', { owner: ownerName(agent.ownerEmail) })}>{ownerName(agent.ownerEmail)}</span>}
                   {/* v1.1 M1: Personal badge + "device offline" marker (labelled rail only) */}
-                  {showLabels && isOwnedAgent(agent, currentUser.id) && <AgentRosterHints agent={agent} showShared={!agent.builtin} className="pointer-events-none ml-auto" />}
+                  {showLabels && isOwnedAgent(agent, currentUser.id) && <AgentRosterHints agent={agent} showShared className="pointer-events-none ml-auto" />}
                   <DmUnreadBadge count={unreadDmCounts[dmSessionId(myAddress(currentUser), `openagents:${agent.agentName}`)]} compact={!showLabels} />
                 </SidebarMenuButton>
                 {/* Labelled rail only: collapsed, it landed on the avatar

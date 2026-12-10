@@ -56,7 +56,7 @@ describe('AgentConnector display names', () => {
 
   it('keeps `name` as the identity and stores the label beside it', () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'copilot-jade-robin', type: 'copilot' });
+    connector.addAgent({ name: 'copilot-jade-robin', type: 'codex' });
     connector._workspaceClientFor = () => null; // local-only agent
 
     return connector.setAgentDisplayName('copilot-jade-robin', 'My Copilot')
@@ -71,7 +71,7 @@ describe('AgentConnector display names', () => {
 
   it('pushes the label to the workspace before writing it locally', async () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     const calls = [];
     stubWorkspace(connector, {
       setMemberDisplayName: async (ws, token, name, label) => {
@@ -89,7 +89,7 @@ describe('AgentConnector display names', () => {
     // doubles as an @-mention alias). Writing locally anyway would leave the
     // two sides permanently disagreeing about what this agent is called.
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     stubWorkspace(connector, {
       setMemberDisplayName: async () => {
         throw new Error('Display name conflicts with another member');
@@ -102,7 +102,7 @@ describe('AgentConnector display names', () => {
 
   it('clears the label back to nothing on an empty value', async () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector._workspaceClientFor = () => null;
 
     await connector.setAgentDisplayName('a1', 'Something');
@@ -118,7 +118,7 @@ describe('AgentConnector display names', () => {
 describe('AgentConnector workspace removal', () => {
   it('drops the member row, and is a no-op for a local-only agent', async () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'local-only', type: 'copilot' });
+    connector.addAgent({ name: 'local-only', type: 'codex' });
     connector._workspaceClientFor = () => null;
 
     const res = await connector.removeAgentFromWorkspace('local-only');
@@ -133,7 +133,7 @@ describe('AgentConnector workspace removal', () => {
     // someone already removed over there, would otherwise strand it here
     // forever with no way to clean it up.
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector._workspaceClientFor = () => ({
       client: {
         removeMember: async () => {
@@ -151,7 +151,7 @@ describe('AgentConnector workspace removal', () => {
 
   it('still refuses on a transient failure, so nothing is lost silently', async () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector._workspaceClientFor = () => ({
       client: {
         removeMember: async () => {
@@ -172,7 +172,7 @@ describe('AgentConnector workspace removal', () => {
     // The bug this replaces: unbinding locally while the workspace kept
     // listing the agent, with nothing in the launcher able to reach that row.
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector.config.setAgentNetwork('a1', 'ws-slug');
     const removed = [];
     connector._workspaceClientFor = () => ({
@@ -191,7 +191,7 @@ describe('AgentConnector workspace removal', () => {
     // Unbinding anyway would orphan the membership — the exact outcome this
     // whole change exists to prevent.
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector.config.setAgentNetwork('a1', 'ws-slug');
     connector._workspaceClientFor = () => ({
       client: {
@@ -210,7 +210,7 @@ describe('AgentConnector workspace removal', () => {
 
   it('keeps disconnectWorkspace synchronous for agn/TUI callers', () => {
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     connector.config.setAgentNetwork('a1', 'ws-slug');
     const result = connector.disconnectWorkspace('a1');
     assert.equal(typeof result.then, 'undefined');
@@ -222,7 +222,7 @@ describe('AgentConnector workspace removal', () => {
     // Making it async would turn a throw into an unhandled rejection they can
     // no longer see, so the network half lives in removeAgentFromWorkspace.
     const connector = new AgentConnector({ configDir: tmpDir });
-    connector.addAgent({ name: 'a1', type: 'copilot' });
+    connector.addAgent({ name: 'a1', type: 'codex' });
     const result = connector.removeAgent('a1');
     assert.equal(typeof result.then, 'undefined');
     assert.equal(connector.config.getAgents().length, 0);
@@ -234,57 +234,4 @@ describe('AgentConnector native auth on add', () => {
   // like one saved later — otherwise the run uses a stale key or none at all.
   // Hermes is not here: a keyed Hermes agent writes its own provider when it
   // runs (HermesAdapter._endpoint), nothing device-wide on save.
-  for (const type of ['openclaw']) {
-    it(`configures ${type} from the env it is added with`, () => {
-      const adapter = require(`../src/adapters/${type}`);
-      const original = adapter.configureNativeAuth;
-      const calls = [];
-      adapter.configureNativeAuth = (env) => { calls.push(env); };
-      try {
-        const connector = new AgentConnector({ configDir: tmpDir });
-        connector.addAgent({ name: `${type}-new`, type, env: { LLM_API_KEY: 'sk-new', LLM_BASE_URL: 'https://relay.example/v1' } });
-        connector.addAgent({ name: `${type}-bare`, type });
-        assert.equal(calls.length, 1);
-        assert.equal(calls[0].LLM_API_KEY, 'sk-new');
-        assert.equal(calls[0].LLM_BASE_URL, 'https://relay.example/v1');
-      } finally {
-        adapter.configureNativeAuth = original;
-      }
-    });
-  }
-});
-
-describe('AgentConnector native auth for a Hermes sign-in', () => {
-  function stubRestore() {
-    const adapter = require('../src/adapters/hermes');
-    const saved = adapter.restoreNativeAuth;
-    const calls = { restore: 0 };
-    adapter.restoreNativeAuth = () => { calls.restore++; };
-    return { calls, undo: () => { adapter.restoreNativeAuth = saved; } };
-  }
-
-  it('hands Hermes back its own provider for an agent added on the sign-in tab', () => {
-    const { calls, undo } = stubRestore();
-    try {
-      const connector = new AgentConnector({ configDir: tmpDir });
-      connector.env.save('hermes', { LLM_API_KEY: 'sk-old', LLM_BASE_URL: 'https://relay.example/v1' });
-      connector.addAgent({ name: 'h', type: 'hermes', env: { OPENAGENTS_AUTH_MODE: 'cli_login' } });
-      assert.equal(calls.restore, 1);
-    } finally {
-      undo();
-    }
-  });
-
-  it('restores Hermes\'s own provider when an agent moves to the sign-in', () => {
-    const { calls, undo } = stubRestore();
-    try {
-      const connector = new AgentConnector({ configDir: tmpDir });
-      connector.addAgent({ name: 'h', type: 'hermes', env: { LLM_API_KEY: 'sk-own', LLM_BASE_URL: 'https://relay.example/v1' } });
-      assert.equal(calls.restore, 0);
-      connector.saveAgentInstanceEnv('h', { OPENAGENTS_AUTH_MODE: 'cli_login', LLM_API_KEY: '', LLM_BASE_URL: '' });
-      assert.equal(calls.restore, 1);
-    } finally {
-      undo();
-    }
-  });
 });

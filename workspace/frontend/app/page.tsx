@@ -1,9 +1,6 @@
 'use client';
 
-import { LOCAL_AUTH } from '@/lib/auth-mode';
-import { goToCentralLogout, redirectToLogin } from '@/lib/auth-redirects';
-import { SelfHostedEntry } from '@/components/self-hosted-entry';
-import { desktopHost, hintTabTitle } from '@/lib/desktop-host';
+import { signOutAndRedirect, redirectToLogin } from '@/lib/auth-redirects';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -12,11 +9,10 @@ import { Plus, LogOut, Clock, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/reui/button';
 import { useConfirm } from '@/components/ui/dialogs-provider';
 import { Input } from '@/components/ui/reui/input';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { listAccountWorkspaces, createAccountWorkspace, type AccountWorkspace } from '@/lib/account-api';
 import { useCreateWorkspace } from '@/hooks/use-create-workspace';
 import { useFormatters, useT, type MessageKey } from '@/lib/i18n';
-import { DesktopWorkspaceHome } from '@/components/workspaces-home/desktop-workspace-home';
 import { landingTarget, markAutoEntered, orderWorkspaces, rememberWorkspaceTokens } from '@/lib/first-workspace';
 import { Spinner } from '@/components/ui/spinner';
 
@@ -25,11 +21,8 @@ type ErrorMessage = { key: MessageKey } | { text: string };
 
 // ---------------------------------------------------------------------------
 // Membership Home (v1.0) — the signed-in workspace picker on
-// workspace.openagents.org. Overleaf/Canva-style: pick a workspace or create one.
 // ---------------------------------------------------------------------------
 
-// Brand palette + neo-brutalist primitives, mirroring the openagents.org
-// marketing site (hard black borders, offset shadows, bold display type).
 const BRAND = {
   navy: '#0B1121',
   blue: '#2F6BFF',
@@ -302,17 +295,8 @@ function MembershipHome({
       return ws;
     }, [idToken]),
     open: useCallback((ws: { slug: string; name?: string }) => {
-      if (ws.name) hintTabTitle(`/${ws.slug}`, ws.name);
       router.push(`/${ws.slug}`);
-      // The desktop app opens the workspace in its own tab and this list stays
-      // up behind it: put the form back and list the new workspace, or coming
-      // back here showed the old create still "opening" with Create disabled.
-      if (!desktopHost()) return;
-      setShowCreate(false);
-      setNewName('');
-      void load();
-      return 'stayed' as const;
-    }, [router, load]),
+    }, [router]),
   });
   // While the request is out, the form neither starts over nor looks
   // cancellable: hiding it would not stop the workspace being created.
@@ -339,20 +323,12 @@ function MembershipHome({
   const firstWorkspace = target?.workspace ?? null;
   const willAutoEnter = target !== null;
   const autoEnteredRef = useRef(false);
-  // Re-renders once the redirect is out, so willAutoEnter (now false) stops
-  // holding the skeleton. In the desktop app the push opens the workspace in
-  // its own tab and this page stays mounted: without the re-render, All
-  // Workspaces kept showing blank placeholder cards for good.
   const [, setAutoEnterSent] = useState(false);
   useEffect(() => {
     if (!willAutoEnter || !firstWorkspace || autoEnteredRef.current) return;
     autoEnteredRef.current = true;
     markAutoEntered(target!);
     router.push(`/${firstWorkspace.slug}`);
-    if (desktopHost()) {
-      setAutoEnterSent(true);
-      return;
-    }
     // On the web the page unmounts as it navigates; show the list only if
     // that navigation stalls, so it never flashes on the way out. Not cleared
     // on re-run: the ref above keeps this from being armed a second time.
@@ -368,67 +344,20 @@ function MembershipHome({
       confirmText: t('userMenu.signOut'),
       destructive: true,
     });
-    if (!ok) return;
-    if (LOCAL_AUTH) { await goToCentralLogout(async () => onSignOut()); return; }
-    try {
-      await onSignOut();
-    } catch {
-      /* already signed out */
-    }
-    // Also end the central openagents.org session — otherwise the login
-    // redirect immediately re-authenticates and bounces back here. On localhost
-    // there's no central login, so just fall through to the inline sign-in gate.
-    if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !desktopHost()) {
-      window.location.href = 'https://openagents.org/logout';
-    }
+    if (ok) await signOutAndRedirect(async () => onSignOut());
   };
-
-  // The launcher's title-bar Sign out lands here, to ask with the same dialog.
-  const signOutRef = useRef(handleSignOut);
-  signOutRef.current = handleSignOut;
-  useEffect(() => desktopHost()?.onSignOutRequest?.(() => void signOutRef.current()), []);
-
-  // Inside the desktop app the launcher's Workspace bar carries the account on
-  // this page, and the page wears the app's own look rather than the site's.
-  const inDesktop = !!desktopHost();
-  if (inDesktop) {
-    return (
-      <DesktopWorkspaceHome
-        workspaces={workspaces}
-        loading={loading || willAutoEnter}
-        error={error ? ('key' in error ? t(error.key) : error.text) : null}
-        onRetry={load}
-        onOpen={(ws) => {
-          // The launcher opens it in a new tab; name that tab right away.
-          hintTabTitle(`/${ws.slug}`, ws.name);
-          router.push(`/${ws.slug}`);
-        }}
-        create={{
-          open: showCreate,
-          name: newName,
-          pending: createFlow.pending,
-          locked: createLocked,
-          status: <CreateWorkspaceStatus flow={createFlow} onCheckList={load} />,
-          onOpen: openCreate,
-          onClose: () => setShowCreate(false),
-          onName: setNewName,
-          onSubmit: handleCreate,
-        }}
-      />
-    );
-  }
 
   return (
     <div className="min-h-screen text-neutral-900" style={{ background: PAGE_BG }}>
       <header className="sticky top-0 z-10 border-b-2 border-black bg-white/85 backdrop-blur-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <a
-            href="https://openagents.org"
+            href="/"
             className="flex items-center gap-2.5 rounded-md transition-transform hover:-translate-y-0.5 focus:outline-none"
             title={t('dashboard.backToHome')}
           >
-            <Image src="/logo-icon.png" alt="OpenAgents" width={26} height={26} />
-            <span className="text-lg font-extrabold tracking-tight">OpenAgents</span>
+            <Image src="/logo-icon.png" alt="Moot" width={26} height={26} />
+            <span className="text-lg font-extrabold tracking-tight">Moot</span>
           </a>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
@@ -536,80 +465,13 @@ function MembershipHome({
   );
 }
 
-// Not signed in on the OpenAgents-hosted app. Preferred flow: bounce once to the
-// central login on openagents.org, which hands the session back via
-// /auth/callback. But if we come back still unauthenticated (e.g. the handoff
-// endpoint is unavailable), we must NOT bounce again — that's an infinite loop.
-// After one failed round-trip (or on localhost) we fall back to signing in
-// directly on this origin, which always works.
-const LOGIN_BOUNCE_KEY = 'oa_login_bounce_at';
-
-function SignInGate({ signIn }: { signIn: () => Promise<void> }) {
-  const t = useT();
-  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || !!desktopHost());
-  const [showInline, setShowInline] = useState(false);
+export default function HomePage() {
+  const { user, idToken, loading, signOut } = useWorkspaceAuth();
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (LOCAL_AUTH) { redirectToLogin(); return; }
-    if (isLocal) {
-      setShowInline(true);
-      return;
-    }
-    // If we bounced to central login recently and are back here still logged
-    // out, the round-trip failed — stop looping and offer inline sign-in.
-    const last = Number(sessionStorage.getItem(LOGIN_BOUNCE_KEY) || 0);
-    if (last && Date.now() - last < 60_000) {
-      sessionStorage.removeItem(LOGIN_BOUNCE_KEY);
-      setShowInline(true);
-      return;
-    }
-    sessionStorage.setItem(LOGIN_BOUNCE_KEY, String(Date.now()));
-    const returnTo = encodeURIComponent(window.location.href);
-    window.location.replace(`https://openagents.org/login?returnTo=${returnTo}`);
-  }, [isLocal]);
+    if (!loading && (!user || !idToken)) redirectToLogin();
+  }, [loading, user, idToken]);
 
-  if (!showInline) return <FullscreenSpinner />;
-
-  return (
-    <div
-      className="flex flex-col items-center justify-center min-h-screen gap-6 p-8 text-neutral-900"
-      style={{ background: PAGE_BG }}
-    >
-      <div className="flex flex-col items-center gap-3">
-        <Image src="/logo-icon.png" alt="OpenAgents" width={44} height={44} />
-        <h1 className="text-2xl font-black tracking-tight">{t('auth.signInTitle')}</h1>
-        <p className="text-neutral-600 text-sm text-center max-w-md">
-          {t('auth.signInBody')}
-        </p>
-      </div>
-      <BrutalBtn onClick={signIn} color="blue">
-        {desktopHost() ? t('auth.signInTitle') : t('workspaceGate.signInWithGoogle')}
-      </BrutalBtn>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Page Root
-// ---------------------------------------------------------------------------
-
-export default function HomePage() {
-  const oa = useOpenAgentsAuth();
-
-  // Wait for auth/domain to resolve before deciding what to render. Both
-  // `loading` and `isOpenAgentsDomain` start at their defaults and are set in a
-  // mount effect; gating on `loading` first avoids a first-paint flash of the
-  // self-hosted token entry on the workspace
-  // domain before the effect runs.
-  if (oa.loading) return <FullscreenSpinner />;
-
-  // On the OpenAgents-hosted app, `/` is the enforced-login Membership Home.
-  if (oa.isOpenAgentsDomain) {
-    if (!oa.user || !oa.idToken) return <SignInGate signIn={oa.signIn} />;
-    return <MembershipHome idToken={oa.idToken} userEmail={oa.user.email} onSignOut={oa.signOut} />;
-  }
-
-  // Self-hosted workspaces accept an existing token without a hosted account.
-  return <SelfHostedEntry />;
+  if (loading || !user || !idToken) return <FullscreenSpinner />;
+  return <MembershipHome idToken={idToken} userEmail={user.email} onSignOut={signOut} />;
 }

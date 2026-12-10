@@ -3,7 +3,7 @@
  * A device reports a type ready when any one of its agents is, a key that
  * agent holds included. That key is the agent's alone: a new agent, or one
  * with no key of its own, does not run on it. The form judges those on
- * `typeReady`, the type's own answer. Read off the real DeepSeek entry: a type
+ * `typeReady`, the type's own answer. Read off the real a key-only agent entry: a type
  * with no sign-in, so a key is the only way it is ever ready.
  */
 import { act, createElement } from 'react';
@@ -13,7 +13,11 @@ import { messages } from '@/lib/i18n/messages/en-US';
 import { translate } from '@/lib/i18n/translate';
 import type { AgentCatalogDetail, AgentCatalogEntry, NodeAgent, NodeRuntime, WorkspaceNode } from '@/lib/types';
 import { AgentSetup, type AgentSetupApi } from './agent-setup';
-import deepseekEntry from '../../../backend/registry/deepseek.json';
+const keyOnlyEntry = {
+  name: 'key-only',
+  label: 'Key-only agent',
+  resolve_env: { rules: [{ from: 'LLM_API_KEY', to: 'MODEL_API_KEY' }] },
+};
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
 vi.mock('@/lib/i18n', () => ({ useT: () => t }));
@@ -26,19 +30,17 @@ afterEach(async () => { if (root) await act(async () => root.unmount()); host?.r
 async function open(runtime: Partial<NodeRuntime>, editAgent?: NodeAgent) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
-    getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...deepseekEntry, models: [] } as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([]),
-    probeModelAccess: vi.fn(),
+    getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...keyOnlyEntry, models: [] } as unknown as AgentCatalogDetail),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
     nodeId: 'n1', name: 'LAPTOP-VON9RSJS', launcherVersion: '0.2.213',
     agents: editAgent ? [editAgent] : [],
-    runtimes: [{ type: 'deepseek', installed: true, ready: false, ...runtime }],
+    runtimes: [{ type: 'key-only', installed: true, ready: false, ...runtime }],
   } as unknown as WorkspaceNode;
   await act(async () => root.render(createElement(AgentSetup, {
-    node, catalog: [{ name: 'deepseek', label: deepseekEntry.label } as AgentCatalogEntry], api,
-    ...(editAgent ? { editAgent } : { initialType: 'deepseek' }),
+    node, catalog: [{ name: 'key-only', label: keyOnlyEntry.label } as AgentCatalogEntry], api,
+    ...(editAgent ? { editAgent } : { initialType: 'key-only' }),
     onBack: () => {}, onChanged: () => {}, onQueued: () => {},
   })));
   for (let i = 0; i < 3; i++) await act(async () => {});
@@ -54,7 +56,7 @@ it('does not offer a type as ready on a key another agent holds', async () => {
   expect(saysReady()).toBe(false);
   expect(needsCredentials()?.textContent).toContain(t('connect.nodeNeedsKeyHint'));
 
-  // And with no key of its own it is not added at all: DeepSeek has nothing
+  // And with no key of its own it is not added at all: a key-only agent has nothing
   // else to run on (agent-setup.key-required.test.ts).
   await act(async () => submit().click());
   await act(async () => submit().click());
@@ -74,7 +76,7 @@ it('keeps `ready` for a device too old to report typeReady', async () => {
 
 it('says an agent with no key of its own is not ready on another agent\'s key', async () => {
   await open({ ready: true, typeReady: false }, {
-    name: 'deepseek', type: 'deepseek', status: 'stopped', authMode: null, apiKeyMasked: null,
+    name: 'key-only', type: 'key-only', status: 'stopped', authMode: null, apiKeyMasked: null,
   } as NodeAgent);
   expect(saysReady()).toBe(false);
   expect(needsCredentials()?.textContent).toContain(t('connect.nodeNeedsKeyHint'));
@@ -82,7 +84,7 @@ it('says an agent with no key of its own is not ready on another agent\'s key', 
 
 it('says an agent on its own key is ready', async () => {
   await open({ ready: true, typeReady: false }, {
-    name: 'deepseek-keyed', type: 'deepseek', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234',
+    name: 'deepseek-keyed', type: 'key-only', status: 'running', authMode: 'api_key', apiKeyMasked: 'sk-t...1234',
   } as NodeAgent);
   expect(saysReady()).toBe(true);
   expect(needsCredentials()).toBeNull();

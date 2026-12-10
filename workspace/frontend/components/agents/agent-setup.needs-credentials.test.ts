@@ -14,7 +14,6 @@ import { translate } from '@/lib/i18n/translate';
 import type { AgentCatalogDetail, AgentCatalogEntry, NodeRuntime, WorkspaceNode } from '@/lib/types';
 import { AgentSetup, type AgentSetupApi } from './agent-setup';
 import codexEntry from '../../../backend/registry/codex.json';
-import openclawEntry from '../../../backend/registry/openclaw.json';
 import opencodeEntry from '../../../backend/registry/opencode.json';
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
@@ -26,17 +25,14 @@ let host: HTMLDivElement;
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
   host?.remove();
-  delete (window as { __oaHost__?: unknown }).__oaHost__;
 });
 
-const ENTRIES: Record<string, { label: string }> = { codex: codexEntry, openclaw: openclawEntry, opencode: opencodeEntry };
+const ENTRIES: Record<string, { label: string }> = { codex: codexEntry, opencode: opencodeEntry };
 
 async function open(type: string, runtime: Partial<NodeRuntime> = {}, os: string | null = null) {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue({ ...ENTRIES[type], models: [] } as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([]),
-    probeModelAccess: vi.fn(),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {
@@ -52,20 +48,14 @@ async function open(type: string, runtime: Partial<NodeRuntime> = {}, os: string
 }
 
 const hint = () => host.querySelector('[data-testid="agent-setup-needs-credentials"]')!;
-const downloads = () => [...hint().querySelectorAll('a')].map((a) => a.getAttribute('href'));
 
-it('offers a key, the desktop app, and agn login on a device that has it', async () => {
+it('offers a key and agn login on a device that has it', async () => {
   await open('codex', { loginCommand: 'agn login codex' });
   const text = hint().textContent!;
   expect(text).toContain(t('connect.nodeNeedsLoginHint'));
   expect(text).toContain(t('connect.nodeNeedsLoginKeyStep'));
-  expect(text).toContain(t('connect.nodeNeedsLoginDesktop', { device: 'racknerd-363e14e', label: codexEntry.label }));
   expect(hint().querySelector('code')!.textContent).toBe('agn login codex');
-  expect(downloads()).toEqual([
-    'https://openagents.org/api/download/launcher/windows',
-    'https://openagents.org/api/download/launcher/mac',
-    'https://openagents.org/api/download/launcher/mac-intel',
-  ]);
+
 });
 
 it("falls back to the CLI's own login on a device too old for agn login", async () => {
@@ -75,20 +65,7 @@ it("falls back to the CLI's own login on a device too old for agn login", async 
   expect(host.querySelector('[data-testid="agent-setup-signin-hint"]')).not.toBeNull();
 });
 
-it('offers only a key for an agent with no sign-in of its own', async () => {
-  await open('openclaw');
-  const text = hint().textContent!;
-  expect(text).toContain(t('connect.nodeNeedsKeyHint'));
-  expect(text).not.toContain(t('connect.nodeNeedsLoginSubTitle'));
-  expect(hint().querySelector('code')).toBeNull();
-});
 
-it('does not offer the desktop app download inside the desktop app', async () => {
-  (window as { __oaHost__?: unknown }).__oaHost__ = {};
-  await open('codex', { loginCommand: 'agn login codex' });
-  expect(hint().textContent).toContain(t('connect.nodeNeedsLoginDesktop', { device: 'racknerd-363e14e', label: codexEntry.label }));
-  expect(downloads()).toEqual([]);
-});
 
 it('names the OpenCode sign-in without treating OpenCode as a sign-in agent', async () => {
   await open('opencode');

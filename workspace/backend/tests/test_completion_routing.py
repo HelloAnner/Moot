@@ -255,32 +255,6 @@ def test_cross_thread_parent_cannot_route(db, setup):
     model.assert_not_awaited()
 
 
-def test_cloud_reply_dispatches_the_next_agent_after_commit(db, setup, monkeypatch):
-    from app.services import cloud_agent
-    from tests.test_cloud_agent_dm import _quiet_cloud_side_effects
-    ws, ch, root, model = setup
-    _quiet_cloud_side_effects(monkeypatch)
-    invoked = AsyncMock()
-    monkeypatch.setattr(cloud_agent, 'invoke_cloud_agents', invoked)
-    asyncio.run(cloud_agent._post_response(db, ws.id, root.target, 'agent-master',
-        'OAuth implemented', depth=3, in_reply_to=root.id, trigger_source=root.source))
-    invoked.assert_awaited_once()
-    snapshot = invoked.call_args.args[1]
-    assert snapshot['metadata']['target_agents'] == ['agent-worker']
-    assert snapshot['metadata']['thread_agent_instructions']['agent-worker'].startswith('Next task')
-    assert cloud_agent._coordinated_handoff(snapshot['metadata'])
-    assert db.get(EventRecord, snapshot['id']) is not None
-
-
-def test_cloud_continuation_budget_only_applies_to_bounded_server_handoffs(monkeypatch):
-    from app.services.cloud_agent import _coordinated_handoff
-    monkeypatch.setattr(config, 'COMPLETION_ROUTING_ENABLED', True)
-    monkeypatch.setattr(config, 'COMPLETION_ROUTING_MAX_HANDOFFS', 6)
-    assert _coordinated_handoff({'orchestration': {'action': 'next', 'root_id': 'root', 'step': 4}})
-    for data in [{}, {'action': 'stop', 'root_id': 'root', 'step': 2}, {'action': 'next', 'root_id': 'root', 'step': 7}, {'action': 'next', 'root_id': 'root', 'step': True}]:
-        assert not _coordinated_handoff({'orchestration': data})
-
-
 def test_removed_thread_participant_cannot_receive_handoff(db, setup):
     from app.models import ChannelMember
     ws, ch, root, model = setup

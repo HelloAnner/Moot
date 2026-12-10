@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from sqlalchemy.pool import QueuePool
 
 from app.database import get_db
-from app.routers import browser, cloud_agents, events, knowledge, model_access, notifications, shares, workspaces
+from app.routers import events, knowledge, notifications, workspaces
 
 
 @pytest.mark.parametrize("method,path,body", [
@@ -25,11 +25,6 @@ from app.routers import browser, cloud_agents, events, knowledge, model_access, 
     ("GET", "/v1/knowledge?network=missing", None),
     ("GET", "/v1/knowledge/missing", None),
     ("GET", "/v1/knowledge/by-slug/missing?network=missing", None),
-    ("GET", "/v1/browser/tabs?network=missing", None),
-    ("GET", "/v1/cloud-agents?network=missing", None),
-    ("POST", "/v1/cloud-agents/test/models", {"network": "missing"}),
-    ("POST", "/v1/model-access/missing/probe", {"network": "missing"}),
-    ("POST", "/v1/model-probe", {"network": "missing", "provider": "openai", "api_key": "test"}),
     ("GET", "/v1/events/stream?network=missing", None),
     ("POST", "/v1/workspaces/missing/presence", {"senderEmail": "test@example.com"}),
 ])
@@ -65,7 +60,7 @@ def test_pool_contention_allows_health_and_connection_release(method, path, body
 
     monkeypatch.setattr(events, "SessionLocal", MissingRowSession)
     app = FastAPI()
-    for router in (notifications.router, knowledge.router, browser.router, cloud_agents.router, model_access.router, events.router, shares.router, workspaces.router):
+    for router in (notifications.router, knowledge.router, events.router, workspaces.router):
         app.include_router(router)
 
     def session():

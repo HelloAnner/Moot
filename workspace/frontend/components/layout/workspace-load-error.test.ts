@@ -7,9 +7,9 @@ import { translate } from '@/lib/i18n/translate';
 import en from '@/lib/i18n/messages/en-US';
 
 const signIn = vi.hoisted(() => vi.fn());
-const host = vi.hoisted(() => ({ isOpenAgentsDomain: true }));
-vi.mock('@/lib/openagents-auth-context', () => ({
-  useOpenAgentsAuth: () => ({ user: { email: 'viewer@example.com' }, signIn, isOpenAgentsDomain: host.isOpenAgentsDomain }),
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workspace-auth-context', () => ({
+  useWorkspaceAuth: () => ({ user: { email: 'viewer@example.com' }, signIn, signOut }),
 }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string, params?: Record<string, string>) =>
   translate(en, en, 'en-US', key as never, params) }));
@@ -19,7 +19,7 @@ let container: HTMLDivElement;
 const retry = vi.fn();
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  signIn.mockReset(); retry.mockReset(); host.isOpenAgentsDomain = true;
+  signIn.mockReset(); retry.mockReset(); signOut.mockReset();
   container = document.createElement('div'); document.body.append(container);
   root = createRoot(container);
 });
@@ -30,7 +30,7 @@ async function render(status: number | null) {
   await act(async () => root.render(React.createElement(WorkspaceLoadError, { status, onRetry: retry })));
 }
 
-it.each([401, 403])('explains HTTP %s and offers account selection without dropping the identity', async (status) => {
+it.each([401, 403])('explains HTTP %s and offers local account selection', async (status) => {
   await render(status);
   expect(container.textContent).toContain('Sign-in or workspace access required');
   expect(container.textContent).toContain('viewer@example.com');
@@ -41,10 +41,10 @@ it.each([401, 403])('explains HTTP %s and offers account selection without dropp
   expect(container.querySelector('a')?.getAttribute('href')).toBe('/');
 });
 it('keeps a failed account switch recoverable', async () => {
-  signIn.mockRejectedValue(new Error('Popup cancelled'));
+  signIn.mockRejectedValue(new Error('Sign-in not available'));
   await render(401);
   await act(async () => container.querySelector('button')!.click());
-  expect(container.textContent).toContain('Could not start Google sign-in');
+  expect(container.textContent).toContain('Account service unavailable');
   expect(container.querySelector('button')!.disabled).toBe(false);
 });
 it.each([[null, 'network error'], [503, 'service could not complete'], [404, 'No workspace exists']])(
@@ -58,10 +58,3 @@ it.each([[null, 'network error'], [503, 'service could not complete'], [404, 'No
     }
   },
 );
-it('offers a different token only on self-hosted instances', async () => {
-  await render(404);
-  expect(container.querySelector('a[href="/?switch=1"]')).toBeNull();
-  host.isOpenAgentsDomain = false;
-  await render(404);
-  expect(container.querySelector('a[href="/?switch=1"]')?.textContent).toBe('Use a different token');
-});

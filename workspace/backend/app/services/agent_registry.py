@@ -22,7 +22,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from app.services.cloud_providers import PROVIDERS
 
 
 def _registry_dir() -> Optional[Path]:
@@ -53,11 +52,6 @@ def _registry_dir() -> Optional[Path]:
 def _resolve_models(models) -> list[dict]:
     """Expand a provider reference to the live model list, or pass through an
     explicit list. Always returns a list of ``{id, label, category?}``."""
-    if isinstance(models, dict) and models.get("provider"):
-        prov = PROVIDERS.get(models["provider"])
-        if not prov:
-            return []
-        return [{"id": m.id, "label": m.label, "category": m.category} for m in prov.models]
     if isinstance(models, list):
         out = []
         for m in models:
@@ -153,11 +147,8 @@ def _summary(entry: dict) -> dict:
 def _detail(entry: dict) -> dict:
     out = dict(entry)
     out["models"] = _resolve_models(entry.get("models"))
-    # The provider a referenced list comes from (claude -> anthropic), so a
-    # client can tell whether an agent pointed at another endpoint can use it.
-    # None for a list the agent's own vendor curates.
-    models = entry.get("models")
-    out["models_provider"] = models.get("provider") if isinstance(models, dict) else None
+    out["models_provider"] = entry.get("models_provider")
+    out["models_provider_base_url"] = entry.get("models_provider_base_url")
     out["install_command"] = _install_command(entry)
     out["logo"] = _logo(entry)
     return out
@@ -176,12 +167,3 @@ def get_agent(name: str) -> Optional[dict]:
     """Full detail for one agent type (models resolved), or None if unknown."""
     entry = _load_raw().get(name)
     return _detail(entry) if entry else None
-
-
-def full_registry() -> list[dict]:
-    """Every entry with all runtime fields and models resolved — the launcher's
-    registry feed. Includes ``catalog: false`` entries (they are launchable
-    runtimes even when hidden from the workspace picker); featured first."""
-    items = [_detail(e) for e in _load_raw().values()]
-    items.sort(key=lambda x: (not x.get("featured"), x.get("order", 999), x.get("name") or ""))
-    return items

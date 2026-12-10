@@ -5,23 +5,6 @@ import pytest
 from app.models import Channel
 
 
-@pytest.fixture(autouse=True)
-def no_side_effects(monkeypatch):
-    import app.services.notify as notify_mod
-    import app.services.push as push_mod
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-    monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
-    import app.routers.events as events_mod
-    import app.services.cloud_agent as cloud_mod
-    import app.services.integrations as integ_mod
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((events_mod, "invoke_cloud_agents"), (cloud_mod, "invoke_cloud_agents"),
-                      (integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
-
-
 def _send(client, ws, event):
     r = client.post("/v1/events", json={"network": ws["id"], **event},
                     headers={"X-Workspace-Token": ws["token"]})

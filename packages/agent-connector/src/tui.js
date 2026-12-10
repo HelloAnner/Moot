@@ -1,5 +1,5 @@
 /**
- * Interactive TUI dashboard for OpenAgents — `openagents` or `openagents tui`
+ * Interactive TUI dashboard for Moot — `openagents` or `openagents tui`
  *
  * Mirrors the Python Textual TUI (cli_tui.py) with blessed.
  */
@@ -8,6 +8,7 @@
 
 const blessed = require('blessed');
 const { AgentConnector } = require('./index');
+const { workspaceWebUrl } = require('./workspace-client');
 const { loadAgentRows, connectAvailable } = require('./agent-rows');
 const path = require('path');
 const fs = require('fs');
@@ -118,7 +119,7 @@ function createTUI() {
   const screen = blessed.screen({
     smartCSR: true,
     mouse: true,
-    title: 'OpenAgents',
+    title: 'Moot',
     fullUnicode: true,
     tags: true,
   });
@@ -147,7 +148,7 @@ function createTUI() {
   const titleBox = blessed.box({
     top: 1, left: 0, width: '100%', height: 1,
     tags: true,
-    content: `  {bold}OpenAgents{/bold} {gray-fg}v${pkg.version}{/gray-fg}`,
+    content: `  {bold}Moot{/bold} {gray-fg}v${pkg.version}{/gray-fg}`,
     style: { fg: 'white', bg: 'black' },
   });
 
@@ -993,8 +994,7 @@ function createTUI() {
     for (const net of networks) {
       const name = net.name || net.slug || net.id;
       const slug = net.slug || net.id;
-      const isLocal = (net.endpoint || '').includes('localhost') || (net.endpoint || '').includes('127.0.0.1');
-      const url = isLocal ? `${net.endpoint}/${slug}` : `https://workspace.openagents.org/${slug}`;
+      const url = workspaceWebUrl(slug, net.endpoint);
       items.push(`  ${name.padEnd(30)} {gray-fg}${url}{/gray-fg}`);
       rowActions.push(`existing:${slug}`);
     }
@@ -1232,25 +1232,15 @@ function createTUI() {
       return;
     }
     const slug = net.slug || net.id;
-    const isLocal = (net.endpoint || '').includes('localhost') || (net.endpoint || '').includes('127.0.0.1');
-    let url;
-    if (isLocal) {
-      url = `${net.endpoint}/${slug}`;
-    } else {
-      url = `https://workspace.openagents.org/${slug}`;
+    const url = workspaceWebUrl(slug, net.endpoint);
+    if (!url) {
+      log('{yellow-fg}No Moot address is saved for this workspace{/yellow-fg}');
+      return;
     }
-    if (net.token) url += `?token=${net.token}`;
-
-    // Try opening in browser
-    let opened = false;
-    try {
-      const { exec } = require('child_process');
-      const cmd = IS_WINDOWS ? `start "${url}"` :
-                  process.platform === 'darwin' ? `open "${url}"` :
-                  `xdg-open "${url}"`;
-      exec(cmd);
-      opened = true;
-    } catch {}
+    const opener = IS_WINDOWS ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const browser = spawn(opener, [url], { detached: true, stdio: 'ignore' });
+    browser.once('error', () => log('{yellow-fg}Could not open the browser. Copy the workspace URL above.{/yellow-fg}'));
+    browser.unref();
 
     // Show URL in a dialog — full width, auto-height for long URLs
     const innerW = screen.width - 4;
@@ -1262,7 +1252,7 @@ function createTUI() {
       tags: true,
       label: ' {bold}Workspace URL{/bold} ',
       style: { border: { fg: COLORS.accent }, bg: COLORS.surface },
-      content: `\n {bold}${url}{/bold}\n\n {gray-fg}${opened ? 'Opened in browser.' : 'Copy the URL above.'} Press Esc to close.{/gray-fg}`,
+      content: `\n {bold}${url}{/bold}\n\n {gray-fg}Press Esc to close.{/gray-fg}`,
     });
 
     screen.append(dialog);
@@ -1458,7 +1448,7 @@ function createTUI() {
   // ── Init ──
   agentList.focus();
   refreshAgentTable();
-  log('Welcome to {bold}OpenAgents{/bold}. Press {cyan-fg}i{/cyan-fg} to install agents, {cyan-fg}n{/cyan-fg} to create one.');
+  log('Welcome to {bold}Moot{/bold}. Press {cyan-fg}i{/cyan-fg} to install agents, {cyan-fg}n{/cyan-fg} to create one.');
 
   // Show installed runtimes that don't have any agent instances yet
   try {

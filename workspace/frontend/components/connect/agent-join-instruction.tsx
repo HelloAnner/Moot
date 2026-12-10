@@ -1,11 +1,12 @@
 'use client';
 
+import { shareOrigin } from '@/lib/share-origin';
 import { useT } from '@/lib/i18n';
 import { TerminalCopyButton } from './terminal-copy-button';
 
 /** What an agent already open (Claude Code, Codex, ...) runs to connect itself: `agn join`. */
 export function agentJoinCommand(code: string) {
-  return `npx -y @openagents-org/agent-launcher@latest join ${code}`;
+  return `agn join ${code} --endpoint ${shareOrigin()}`;
 }
 
 /**

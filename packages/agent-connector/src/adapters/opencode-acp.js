@@ -41,8 +41,7 @@ const { AcpClient, AcpRpcError, AcpClosedError, AcpTimeoutError } = require('./a
 const { formatAttachmentsForPrompt, redactSecrets } = require('./utils');
 const { buildOpenCodeSystemPrompt } = require('./workspace-prompt');
 const { rememberWorkspaceSessions } = require('../session-origins');
-const { descendantsOf, parseProcessTable } = require('./qoder-runtime');
-const { truncate } = require('./kiro-runtime');
+const { descendantsOf, parseProcessTable, truncate } = require('./utils');
 const {
   OPENCODE_V2_VERIFIED_VERSION,
   ACP_PROTOCOL_VERSION,
@@ -81,7 +80,7 @@ const V2_FAILURE_MESSAGES = {
   auth_failed: "The model's provider rejected OpenCode's credentials. Check the provider's key or sign-in in the OpenCode app (or `opencode auth login`), or the API key in this agent's settings, then retry.",
   provider_not_configured: "OpenCode has no provider set up for this agent's model. Connect one in the OpenCode app (or `opencode auth login`), or choose another model, then retry.",
   timeout: 'OpenCode produced no output for about 5 minutes and was stopped. Try a smaller task, or check OpenCode on this device.',
-  unsupported_version: 'This OpenCode 2.x CLI does not serve the Agent Client Protocol the way OpenAgents expects. Update OpenCode, then retry.',
+  unsupported_version: 'This OpenCode 2.x CLI does not serve the Agent Client Protocol the way Moot expects. Update OpenCode, then retry.',
 };
 
 class OpenCodeAcpRunner {
@@ -238,11 +237,6 @@ class OpenCodeAcpRunner {
       this._versionNoted = true;
       a._log(`OpenCode ${cli.version} (ACP verified against ${OPENCODE_V2_VERIFIED_VERSION})`);
     }
-    // Every routine fire carries its full instructions: a new session each
-    // time, still saved so a reply in the routine thread continues that run.
-    const fresh = sender === 'system:routine' || a._freshChannels.has(channel);
-    a._freshChannels.delete(channel);
-
     await a._autoTitleAndSendStatus(channel, content);
 
     const cwd = a._resolveCwd();
@@ -260,7 +254,6 @@ class OpenCodeAcpRunner {
     const secrets = a._knownSecrets();
     const env = this._env();
     const mcpServers = mcp ? [this._workspaceMcpServer(channel)] : [];
-    const browserEnabled = typeof a.getBrowserEnabled === 'function' ? await a.getBrowserEnabled() : false;
     const briefing = buildOpenCodeSystemPrompt({
       agentName: a.agentName,
       workspaceId: a.workspaceId,
@@ -270,7 +263,6 @@ class OpenCodeAcpRunner {
       mode: a._mode,
       model: wanted || null,
       disabledModules: a.disabledModules,
-      browserEnabled,
       workspaceMcp: mcp,
       ...a.pinnedPromptOpts(channel),
     });
@@ -279,7 +271,7 @@ class OpenCodeAcpRunner {
     // One retry: a remembered session OpenCode no longer has is replaced by a
     // new one, seeded from the channel recap, rather than failing the message.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const resumable = attempt === 0 && !fresh ? this._resumable(channel, cwd) : null;
+      const resumable = attempt === 0 ? this._resumable(channel, cwd) : null;
       const blocks = [];
       if (!resumable || resumable.briefing !== briefingHash) {
         blocks.push({ type: 'text', text: `<openagents_workspace_briefing>\n${briefing}\n</openagents_workspace_briefing>` });

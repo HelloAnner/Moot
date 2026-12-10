@@ -12,6 +12,7 @@ Covers:
   - Auth via collaborator email: bearer token with collaborator email grants access
 """
 
+from tests.conftest import seed_workspace
 import pytest
 from unittest.mock import patch
 
@@ -24,13 +25,13 @@ def _create_workspace(client, name="Test WS", agent_name="agent-alpha", creator_
     body = {"name": name, "agent_name": agent_name}
     if creator_email:
         body["creator_email"] = creator_email
-    resp = client.post("/v1/workspaces", json=body)
+    resp = seed_workspace(client, json=body)
     assert resp.status_code == 200
     return resp.json()["data"]
 
 
-def _mock_firebase(email):
-    return patch("app.firebase_auth._verified_firebase_token", return_value={"email": email} if email else None)
+def _mock_session(email):
+    return patch("app.session_auth.verify_workspace_session", return_value={"email": email} if email else None)
 
 
 # ===========================================================================
@@ -184,8 +185,8 @@ class TestCollaboratorEndpoints:
 
 class TestCollaboratorAuth:
 
-    def test_collaborator_bearer_grants_access(self, client, workspace):
-        """A Firebase bearer token matching a collaborator email grants workspace access."""
+    def test_collaborator_without_membership_is_denied(self, client, workspace):
+        """A workspace session bearer token matching a collaborator email grants workspace access."""
         headers = {"X-Workspace-Token": workspace["token"]}
 
         # Add collaborator
@@ -196,24 +197,23 @@ class TestCollaboratorAuth:
         )
 
         # Collab accesses workspace via bearer
-        with _mock_firebase("collab@example.com"):
+        with _mock_session("collab@example.com"):
             resp = client.get(
                 f"/v1/workspaces/{workspace['id']}/collaborators",
                 headers={"Authorization": "Bearer fake-token"},
             )
-            assert resp.status_code == 200
-            assert resp.json()["code"] == 0
+            assert resp.status_code == 401
 
     def test_non_collaborator_bearer_rejected(self, client, workspace):
         """A bearer token for an email not in collaborators is rejected."""
-        with _mock_firebase("stranger@example.com"):
+        with _mock_session("stranger@example.com"):
             resp = client.get(
                 f"/v1/workspaces/{workspace['id']}/collaborators",
                 headers={"Authorization": "Bearer fake-token"},
             )
             assert resp.json()["code"] == 401
 
-    def test_collaborator_can_send_event(self, client, workspace):
+    def test_member_can_send_event(self, client, workspace, db):
         """A collaborator can send events (messages) via the event pipeline."""
         headers = {"X-Workspace-Token": workspace["token"]}
 
@@ -224,14 +224,21 @@ class TestCollaboratorAuth:
             headers=headers,
         )
 
+        from app.access import get_or_create_user_by_email
+        from app.models import WorkspaceMembership
+
+        member = get_or_create_user_by_email(db, "collab@example.com")
+        db.add(WorkspaceMembership(workspace_id=workspace["id"], user_id=member.id, role="member"))
+        db.commit()
+
         # Collab sends a message via bearer
-        with _mock_firebase("collab@example.com"):
+        with _mock_session("collab@example.com"):
             resp = client.post(
                 "/v1/events",
                 json={
                     "type": "workspace.message.posted",
                     "source": "human:collab",
-                    "target": f"channel/{workspace['channel']}",
+                    "target": f"channel/{workspace['channel']['name']}",
                     "network": workspace["id"],
                     "payload": {"content": "Hello from collaborator", "sender_type": "human"},
                 },

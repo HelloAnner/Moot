@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type MutableRefObject, type RefObject } fr
 import { toast } from 'sonner';
 import type { Virtualizer } from '@tanstack/react-virtual';
 import { requestedMessageId } from '@/lib/thread-link';
-import { desktopHost } from '@/lib/desktop-host';
 import { MESSAGE_TARGET_EVENT, takeMessageTarget } from '@/lib/message-target';
 import { useT } from '@/lib/i18n';
 import type { WorkspaceMessage } from '@/lib/types';
@@ -17,8 +16,7 @@ import { groupKey, type MessageGroup } from './chat-message-groups';
 export function useMessageTarget(targetSessionId?: string | null) {
   const [targetMessage, setTargetMessage] = useState(() => {
     if (typeof window === 'undefined') return null;
-    // The desktop app routes in the hash, so its message links live there.
-    return requestedMessageId(desktopHost() ? window.location.hash.slice(1) : window.location.href);
+    return requestedMessageId(window.location.href);
   });
   const [highlightedMessage, setHighlightedMessage] = useState<string | null>(null);
   const targetPendingRef = useRef(targetMessage);

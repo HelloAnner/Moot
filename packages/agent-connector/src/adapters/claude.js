@@ -535,7 +535,7 @@ class ClaudeAdapter extends BaseAdapter {
     return true;
   }
 
-  _buildClaudeCmd(prompt, channelName, { skipResume = false, browserEnabled = false, glossary = null } = {}) {
+  _buildClaudeCmd(prompt, channelName, { skipResume = false, glossary = null } = {}) {
     const claudeBin = this._findClaudeBinary();
     if (!claudeBin) {
       throw new Error('claude CLI not found. Install with: curl -fsSL https://claude.ai/install.sh | bash');
@@ -554,7 +554,6 @@ class ClaudeAdapter extends BaseAdapter {
       channelName,
       mode: runMode === 'guest' ? 'plan' : runMode,
       model: this.modelLabel(),
-      browserEnabled,
       toolMode: this.toolMode,
       glossary,
     });
@@ -569,11 +568,6 @@ class ClaudeAdapter extends BaseAdapter {
     const disallowedTools = ['AskUserQuestion', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'];
     if (runMode === 'guest') {
       disallowedTools.push(...GUEST_DISALLOWED_TOOLS);
-    } else if (browserEnabled) {
-      // Hard-ban the native WebFetch: it can't render JS and bypasses the
-      // workspace fetch chain. Prompt-level bans proved insufficient.
-      // WebSearch stays allowed (pure search, no page fetching).
-      disallowedTools.push('WebFetch');
     }
     cmd.push('--disallowedTools', ...disallowedTools);
 
@@ -688,7 +682,6 @@ class ClaudeAdapter extends BaseAdapter {
       agentName: this.agentName,
       channelName,
       disabledModules: this.disabledModules,
-      browserEnabled: this._browserEnabledCache === true,
     });
     fs.writeFileSync(skillFile, skillContent, { encoding: 'utf-8', mode: 0o600 });
     fs.chmodSync(skillFile, 0o600);
@@ -724,29 +717,15 @@ class ClaudeAdapter extends BaseAdapter {
       mcpTools.push(`${pfx}workspace_list_knowledge`, `${pfx}workspace_read_knowledge`);
       mcpWriteTools.push(`${pfx}workspace_write_knowledge`);
     }
-    if (!this.disabledModules.has('browser')) {
-      mcpTools.push(
-        `${pfx}workspace_fetch_url`,
-        `${pfx}workspace_browser_list_tabs`,
-        `${pfx}workspace_browser_snapshot`,
-        `${pfx}workspace_browser_screenshot`
-      );
-      mcpWriteTools.push(
-        `${pfx}workspace_browser_open`,
-        `${pfx}workspace_browser_navigate`,
-        `${pfx}workspace_browser_click`,
-        `${pfx}workspace_browser_type`,
-        `${pfx}workspace_browser_close`
-      );
-    }
+    mcpTools.push(`${pfx}workspace_fetch_url`);
     if (!this.disabledModules.has('tunnel')) {
       mcpTools.push(`${pfx}tunnel_list`);
       mcpWriteTools.push(`${pfx}tunnel_expose`, `${pfx}tunnel_close`);
     }
 
-    // Todos, Timers & Routines (always enabled)
-    mcpTools.push(`${pfx}workspace_get_todos`, `${pfx}workspace_list_timers`, `${pfx}workspace_list_routines`);
-    mcpWriteTools.push(`${pfx}workspace_put_todos`, `${pfx}workspace_create_timer`, `${pfx}workspace_cancel_timer`, `${pfx}workspace_create_routine`, `${pfx}workspace_update_routine`, `${pfx}workspace_cancel_routine`);
+    // Todos and Timers (always enabled)
+    mcpTools.push(`${pfx}workspace_get_todos`, `${pfx}workspace_list_timers`);
+    mcpWriteTools.push(`${pfx}workspace_put_todos`, `${pfx}workspace_create_timer`, `${pfx}workspace_cancel_timer`);
 
     if (this._effectiveMode(channelName) === 'guest') {
       // Only the guest set: the workspace tools act with the owner's
@@ -771,7 +750,6 @@ class ClaudeAdapter extends BaseAdapter {
       '--endpoint', this.endpoint,
     ];
     if (this.disabledModules.has('files')) mcpArgs.push('--disable-files');
-    if (this.disabledModules.has('browser')) mcpArgs.push('--disable-browser');
     if (this.disabledModules.has('knowledge')) mcpArgs.push('--disable-knowledge');
 
     // Resolve the MCP server entry point
@@ -1632,9 +1610,8 @@ class ClaudeAdapter extends BaseAdapter {
     const sender = msg.senderName || msg.senderType || 'user';
     this._log(`Processing message from ${sender} in ${msgChannel}: ${content.slice(0, 80)}...`);
 
-    const [glossary, initialBrowserEnabled] = await Promise.all([
+    const [glossary] = await Promise.all([
       this._fetchGlossary(msgChannel),
-      this._persistentProcs[msgChannel]?.alive ? undefined : this.getBrowserEnabled(),
       this._prepareSession(msgChannel, content),
       this.sendStatus(msgChannel, 'thinking...'),
     ]);
@@ -1765,10 +1742,8 @@ class ClaudeAdapter extends BaseAdapter {
       }
 
       try {
-        const browserEnabled = initialBrowserEnabled ?? await this.getBrowserEnabled();
         const built = this._buildClaudeCmd(effectiveContent, msgChannel, {
           skipResume: attempt > 0,
-          browserEnabled,
           glossary: glossaryOpt,
         });
         cmd = built.cmd;

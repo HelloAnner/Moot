@@ -49,7 +49,7 @@
  */
 
 const { redactSecrets } = require('./utils');
-const { contentText, truncate } = require('./kiro-runtime');
+const { contentText, truncate } = require('./utils');
 
 /** The version everything above was read off. */
 const OPENCODE_V2_VERIFIED_VERSION = '2.4.4';

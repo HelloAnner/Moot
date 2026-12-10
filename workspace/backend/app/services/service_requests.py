@@ -4,9 +4,9 @@ from copy import deepcopy
 from sqlalchemy import select
 from openagents.core.onm_events import Event
 from openagents.core.onm_mods import PipelineContext
-from app.models import ApprovalRequest, WorkspaceMember, Channel, AgentService
+from app.models import ApprovalRequest, WorkspaceMember, Channel
 from app.services import approvals
-from app.services.notify import notify, REASON_APPROVAL
+from app.services.notify import notify
 from app.services.people_notify import dm_session_id
 
 KIND = "service_request"
@@ -31,31 +31,26 @@ async def gate_requests(event, context):
     if event.target.startswith("channel/"):
         channel_row = db.execute(select(Channel).where(Channel.workspace_id == workspace.id, Channel.name == event.target[8:])).scalar_one_or_none()
     gated = []
-    if channel_row and channel_row.service_id:
-        service = db.get(AgentService, channel_row.service_id)
-        gated = [SimpleNamespace(agent_name=service.agent_name, display_name=service.name,
-                 request_approver_email=service.request_approver_email, kind=KIND)] if service and service.request_approver_email else []
-    else:
-        from app.services.thread_agent_requests import request_access, blocked_notice
-        from app.services.message_identity import human_sender_email
-        email = human_sender_email(event.payload or {}, event.metadata)
-        for member in members:
-            reviewer = member.request_approver_email
-            kind = KIND
-            if channel_row and event.source.startswith("human:") and (email or context.extra.get("bearer_token")):
-                access = request_access(db, workspace.id, channel_row, member, email)
-                if access == "no":
-                    if member.agent_name not in (event.metadata.get("blocked_agents") or []):
-                        blocked_notice(db, workspace, channel_row, member)
-                    targets = [name for name in targets if name != member.agent_name]
-                    continue
-                if access == "approval":
-                    from app.services.thread_agent_requests import issue_for_work
-                    reviewer = member.owner_email
-                    kind = ISSUE_KIND if issue_for_work(db, channel_row) else THREAD_KIND
-            if reviewer:
-                gated.append(SimpleNamespace(agent_name=member.agent_name, display_name=member.display_name,
-                             request_approver_email=reviewer, kind=kind))
+    from app.services.thread_agent_requests import request_access, blocked_notice
+    from app.services.message_identity import human_sender_email
+    email = human_sender_email(event.payload or {}, event.metadata)
+    for member in members:
+        reviewer = member.request_approver_email
+        kind = KIND
+        if channel_row and event.source.startswith("human:") and (email or context.extra.get("bearer_token")):
+            access = request_access(db, workspace.id, channel_row, member, email)
+            if access == "no":
+                if member.agent_name not in (event.metadata.get("blocked_agents") or []):
+                    blocked_notice(db, workspace, channel_row, member)
+                targets = [name for name in targets if name != member.agent_name]
+                continue
+            if access == "approval":
+                from app.services.thread_agent_requests import issue_for_work
+                reviewer = member.owner_email
+                kind = ISSUE_KIND if issue_for_work(db, channel_row) else THREAD_KIND
+        if reviewer:
+            gated.append(SimpleNamespace(agent_name=member.agent_name, display_name=member.display_name,
+                         request_approver_email=reviewer, kind=kind))
     event.metadata["target_agents"] = targets or ["__no_response__"]
     members = gated
     if not members:
@@ -82,12 +77,9 @@ async def gate_requests(event, context):
         card_context = PipelineContext(network_id=str(workspace.id), agent_address=card.source,
             db=db, workspace=workspace, token=workspace.password_hash)
         await pipeline.process(card, card_context)
-        task = approvals._linked_task(db, str(workspace.id), channel)
-        if task is not None:
-            task.status = "need_input"
         notify(db, str(workspace.id), source="system:approval", title=request.action,
             message=f"Approval from {reviewer} is required before {member.display_name or member.agent_name} starts this request.",
-            priority="high", channel_name=channel, reason=REASON_APPROVAL,
+            priority="high", channel_name=channel,
             recipient_email=reviewer, kind="approval", action_ref=request.id)
         targets = [target for target in targets if target != member.agent_name]
     event.metadata["target_agents"] = targets or ["__no_response__"]
@@ -121,14 +113,6 @@ def release_request(db, workspace, approval, actor_label):
                 or not db.get(ChannelMember, (channel_row.id, member.agent_name))
                 or request_access(db, workspace.id, channel_row, member, email) == "no"):
             raise HTTPException(403, "Agent sharing changed; this request can no longer start.")
-    if accepted and channel_row and channel_row.service_id:
-        from app.routers.agent_services import can_use_service
-        from app.services.visibility import Viewer
-        service = db.get(AgentService, channel_row.service_id)
-        email = (original.get("payload") or {}).get("sender_email")
-        if not service or not can_use_service(db, str(workspace.id), Viewer(False, email), service):
-            from fastapi import HTTPException
-            raise HTTPException(403, "Service access was revoked; request cannot start")
     payload = deepcopy(original["payload"]) if accepted else {}
     payload.update({"message_type": "chat" if accepted else "approval", "approval": approvals.serialize(approval)})
     payload["content"] = (f"Approved by {actor_label}. Task request:\n{payload.get('content', '')}"
@@ -141,7 +125,4 @@ def release_request(db, workspace, approval, actor_label):
         workspace=workspace, token=workspace.password_hash,
         approved_service_agent=approval.requested_by if accepted else None)
     asyncio.run(pipeline.process(event, context))
-    task = approvals._linked_task(db, str(workspace.id), approval.channel_name)
-    if accepted and task is not None and task.status == "need_input":
-        task.status = "in_progress"
     db.flush()

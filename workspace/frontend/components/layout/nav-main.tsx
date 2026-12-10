@@ -48,7 +48,7 @@ export function NavMain({ onNavigate }: { onNavigate?: () => void }) {
     onNavigate?.();
   };
 
-  const hasAgents = agents.filter((a) => isRecentAgent(a) && !a.builtin).length > 0;
+  const hasAgents = agents.filter((a) => isRecentAgent(a)).length > 0;
   const items: NavItem[] = [
     {
           mode: 'threads',
@@ -73,7 +73,6 @@ export function NavMain({ onNavigate }: { onNavigate?: () => void }) {
             count: unreadNotificationCount > 0 ? unreadNotificationCount : undefined,
           },
           // v1.1 M2: team specialists directory
-          { mode: 'agents', label: t('collab.viewAgents'), icon: <Bot /> },
         ] as NavItem[])
       : []),
   ];
@@ -83,7 +82,7 @@ export function NavMain({ onNavigate }: { onNavigate?: () => void }) {
       <SidebarGroupLabel>{t('nav.collaboration')}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu className="gap-0.25">
-          {items.filter((item) => item.mode !== 'agents' || workspace?.settings?.services_enabled === true).map((item) => (
+          {items.map((item) => (
             <SidebarMenuItem key={item.mode}>
               <SidebarMenuButton
                 tooltip={item.label}

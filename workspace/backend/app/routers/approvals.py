@@ -22,7 +22,7 @@ itself.
 import logging
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, APIRouter, Depends, Header, Path, Query
+from fastapi import APIRouter, Depends, Header, Path, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -227,7 +227,7 @@ def get_approval(
 # POST /v1/approvals/{id}/approve | reject
 # ---------------------------------------------------------------------------
 
-def _resolve(approval_id: str, body: ResolveApprovalRequest, approve: bool, db, token, authorization, background_tasks=None):
+def _resolve(approval_id: str, body: ResolveApprovalRequest, approve: bool, db, token, authorization):
     workspace, err = _load(db, body.network, token, authorization)
     if err:
         return err
@@ -267,27 +267,18 @@ def _resolve(approval_id: str, body: ResolveApprovalRequest, approve: bool, db, 
         note=body.note,
     )
     db.commit()
-    if background_tasks is not None and a.kind in ("service_request", "thread_agent_request", "issue_agent_request") and a.status == svc.STATUS_APPROVED:
-        from app.models import EventRecord
-        from app.services.cloud_agent import invoke_cloud_agents
-        event = db.get(EventRecord, a.resolution_event_id)
-        if event is not None:
-            background_tasks.add_task(invoke_cloud_agents, str(workspace.id), {
-                "id": event.id, "type": event.type, "source": event.source, "target": event.target,
-                "payload": event.payload, "metadata": event.metadata_, "timestamp": event.timestamp})
     return success_response(svc.serialize_with_owner(db, a))
 
 
 @router.post("/approvals/{approval_id}/approve")
 def approve_approval(
     body: ResolveApprovalRequest,
-    background_tasks: BackgroundTasks,
     approval_id: str = Path(...),
     db: Session = Depends(get_db, scope="function"),
     x_workspace_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
-    return _resolve(approval_id, body, True, db, x_workspace_token, authorization, background_tasks)
+    return _resolve(approval_id, body, True, db, x_workspace_token, authorization)
 
 
 @router.post("/approvals/{approval_id}/reject")

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { workspaceApi } from '@/lib/api';
 import type { WorkspaceMe } from '@/lib/types';
 
@@ -18,7 +18,7 @@ const inflight = new Map<string, Promise<WorkspaceMe>>();
 if (typeof window !== 'undefined') window.addEventListener('workspace-profile-updated', () => cache.clear());
 
 export function useMe(workspaceId: string | null | undefined): WorkspaceMe | null {
-  const { idToken } = useOpenAgentsAuth();
+  const { idToken } = useWorkspaceAuth();
   const cacheKey = `${workspaceId || ''}:${idToken || ''}`;
   const [identity, setIdentity] = useState(cacheKey);
   const [me, setMe] = useState<WorkspaceMe | null>(() => (workspaceId ? cache.get(cacheKey) ?? null : null));

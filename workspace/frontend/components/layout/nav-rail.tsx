@@ -32,7 +32,6 @@ useLayout,type ViewMode
 } from './layout-context';
 import { DesktopNotificationPrompt } from '@/components/threads/desktop-notification-prompt';
 import { SearchMenu } from './search-menu';
-import { DesktopAppOffer } from './desktop-app-offer';
 import { UserMenu } from './user-menu';
 import { SidebarMembers } from './sidebar-members';
 import { RailEdge } from './rail-edge';
@@ -72,9 +71,7 @@ export function NavRail() {
   };
   const t = useT();
 
-  // Yumi (built-in) still appears in the roster, but does not satisfy the
-  // "connect your first agent" call to action.
-  const hasConnectedAgents = agents.some((a) => !a.builtin);
+  const hasConnectedAgents = agents.length > 0;
 
   // Unread threads, @mentions and DMs — only what the Threads view lists.
 
@@ -100,7 +97,6 @@ export function NavRail() {
       count: unreadNotificationCount,
     },
     // v1.1 M2: team specialists directory
-    { mode: 'agents', label: t('collab.viewAgents'), icon: <Bot /> },
   ];
 
   const isConnectActive = viewMode === 'connect';
@@ -220,7 +216,7 @@ export function NavRail() {
           {showLabels && <SidebarGroupLabel className="px-2">{t('nav.collaboration')}</SidebarGroupLabel>}
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {navItems.filter((item) => item.mode !== 'agents' || workspace?.settings?.services_enabled === true).map((item) => (
+              {navItems.map((item) => (
                 <SidebarMenuItem key={item.mode} data-tour={`view-${item.mode}`}>
                   <SidebarMenuButton
                     className={cn('relative', !showLabels && 'justify-center!')}
@@ -268,11 +264,7 @@ export function NavRail() {
       {/* Notification permission stays inside the rail, above the global tools. */}
       <SidebarFooter className={cn('gap-1 px-1.5 pb-3', !showLabels && 'items-center')}>
         <DesktopNotificationPrompt hidden={!showLabels} />
-        {/* dashboard-01's footer: secondary nav (the desktop app offer, then
-            Search) above the NavUser row — avatar, name and email, opening the
-            account menu. Collapsed, all shrink to their icons. */}
         <SidebarMenu>
-          <DesktopAppOffer iconOnly={!showLabels} />
           <SearchMenu iconOnly={!showLabels} />
         </SidebarMenu>
         <UserMenu variant={showLabels ? 'row' : 'icon'} side="right" align="end" />

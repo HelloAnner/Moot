@@ -11,7 +11,7 @@ import { useThreadAccess } from '@/hooks/use-thread-access';
 import type { WorkspaceSession } from '@/lib/types';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 
-type Updates = { responseMode?: 'proactive' | 'passive'; mode?: string; workflowId?: string | null };
+type Updates = { responseMode?: 'proactive' | 'passive'; mode?: string };
 
 export function ResponseModeControl({ session, onChange }: { session: WorkspaceSession; onChange: (updates: Updates) => Promise<void> }) {
   const t = useT();
@@ -46,7 +46,7 @@ export function ResponseModeControl({ session, onChange }: { session: WorkspaceS
             {(['proactive', 'passive'] as const).map(option => {
               const OptionIcon = option === 'proactive' ? Sparkles : AtSign;
               return (
-                <DropdownMenuRadioItem key={option} value={option} disabled={saving} onSelect={() => void change({ responseMode: option, mode: 'dynamic', workflowId: '' })} className="items-start gap-2 py-2">
+                <DropdownMenuRadioItem key={option} value={option} disabled={saving} onSelect={() => void change({ responseMode: option })} className="items-start gap-2 py-2">
                   <OptionIcon className="mt-0.5" />
                   <div className="flex flex-1 flex-col gap-0.5">
                     <span>{t(`responseMode.${option}`)}</span>

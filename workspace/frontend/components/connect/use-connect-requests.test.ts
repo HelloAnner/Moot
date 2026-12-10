@@ -29,7 +29,7 @@ const openEditor = vi.fn();
 const openGallery = vi.fn();
 
 function Harness({ nodes, onRefresh }: { nodes: WorkspaceNode[]; onRefresh: () => Promise<void> }) {
-  useConnectRequests({ nodes, loaded: true, localNodeId: null, onRefresh, openGallery, openEditor });
+  useConnectRequests({ nodes, loaded: true, onRefresh, openGallery, openEditor });
   return null;
 }
 

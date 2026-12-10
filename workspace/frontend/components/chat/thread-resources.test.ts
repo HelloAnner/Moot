@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ routine: vi.fn(), instruct: vi.fn().mockResolvedValue({}), profile: vi.fn(), canEdit: { value: true }, workspace: {
-  routines: [] as import('@/lib/types').RoutineItem[], currentSessionId: 'one', sessions: [{ sessionId: 'one', participants: ['scout'] }],
+  currentSessionId: 'one', sessions: [{ sessionId: 'one', participants: ['scout'] }],
   agents: [{ agentName: 'scout', description: 'Research and verify sources', status: 'online' }, { agentName: 'other', description: 'Elsewhere' }],
   files: [{ id: 'image', filename: 'people/me/photo.png', contentType: 'image/png', size: 30, channelName: 'one' }, { id: 'hidden', filename: 'private.pdf', channelName: 'two' }],
   browserTabs: [{ id: 'live', title: 'XE', url: 'https://www.xe.com', status: 'active', artifactChannels: ['one'], activity: null }],

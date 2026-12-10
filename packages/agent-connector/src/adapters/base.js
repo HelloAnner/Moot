@@ -53,7 +53,6 @@ const {
 } = require('./health-status');
 const { FailureStreak, isTransientNetworkError, formatDuration } = require('./failure-streak');
 
-const DEFAULT_ENDPOINT = 'https://workspace-endpoint.openagents.org';
 
 // ── Presence detail (v1.1 M3) ──
 // A busy↔idle flip is sent as an immediate heartbeat (debounced) so the
@@ -206,7 +205,6 @@ class BaseAdapter {
     this.channelName = channelName;
     this.token = token;
     this.agentName = agentName;
-    this.endpoint = endpoint || DEFAULT_ENDPOINT;
     this.agentEnv = agentEnv || process.env;
     this.agentType = agentType;
     this.workingDir = workingDir || undefined;
@@ -230,7 +228,8 @@ class BaseAdapter {
     // clean stop is never mislabeled as an error.
     this._stopRequested = false;
     // Acts for this one agent: X-Agent-Name on every request (permission model v1.1).
-    this.client = new WorkspaceClient(this.endpoint, { agentName: this.agentName });
+    this.client = new WorkspaceClient(endpoint, { agentName: this.agentName });
+    this.endpoint = this.client.endpoint;
     this._lastEventId = null;
     this._cursorFile = this._cursorFilePath();
     this._lastPersistedCursor = null;
@@ -286,11 +285,6 @@ class BaseAdapter {
     // Channels being torn down by a stop. Adapters read it from their exit
     // handlers to tell a user stop from a crash.
     this._stoppingChannels = new Set();
-    // Cached workspace.browser_enabled. Populated lazily on first read so we
-    // don't pay an HTTP roundtrip per message — adapters that toggle the
-    // workspace flag must reconnect/restart to pick up the change (matches
-    // the Python adapter behavior in workspace_prompt.py).
-    this._browserEnabledCache = null;
     // ── Knowledge pinning (glossary) ──
     // Entry-id caches make the steady state a single GET per pinned entry;
     // reads happen on EVERY message, so they get a hard short deadline
@@ -1073,8 +1067,6 @@ class BaseAdapter {
       await this._handleUserStop((payload && payload.channel) || null);
     } else if (action === 'status') {
       await this._postStatusReport(payload);
-    } else if (action === 'routines') {
-      await this._postRoutinesReport(payload);
     } else if (action === 'skill.install') {
       await this._handleSkillInstall(payload);
     } else if (action === 'skill.uninstall') {
@@ -1132,7 +1124,6 @@ class BaseAdapter {
     const installer = require('../skill-installer');
     const skill = (payload && payload.skill) || null;
     const skillId = skill && (skill.id || skill.skill_id);
-    const reportSkillId = skill && (skill.registry_skill_id || skill.registrySkillId) || skillId;
     const versionId = skill && (skill.version_id || skill.versionId);
     if (!skillId) {
       this._log('skill.install: missing skill metadata in payload — ignoring');
@@ -1144,7 +1135,7 @@ class BaseAdapter {
     // initial DB write from the request hasn't propagated to this client.
     try {
       await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-        skillId: reportSkillId, state: 'installing', versionId,
+        skillId, state: 'installing', versionId,
       });
     } catch (e) {
       this._log(`skill.install: could not report 'installing' (non-fatal): ${e && e.message ? e.message : e}`, 'warn');
@@ -1168,22 +1159,6 @@ class BaseAdapter {
           workingDir: this.workingDir,
           log: (m) => this._log(`skill.install: ${m}`),
         });
-      } else if (sourceType === 'registry') {
-        if (!versionId) throw new Error('registry skill is missing version_id');
-        this._log(`skill.install: downloading registry version ${versionId}`);
-        const buffer = await this.client.readRegistryVersion(versionId, this.token);
-        if (!buffer || buffer.length === 0) throw new Error('registry artifact is empty');
-        const expected = skill.content_sha256 || skill.contentSha256;
-        const actual = crypto.createHash('sha256').update(buffer).digest('hex');
-        if (!expected || actual !== expected) {
-          throw new Error(`registry artifact sha256 mismatch (expected ${expected || 'missing'}, got ${actual})`);
-        }
-        result = installer.installUploadedSkill({
-          skill, buffer,
-          agentType: this.agentType,
-          workingDir: this.workingDir,
-          log: (m) => this._log(`skill.install: ${m}`),
-        });
       } else {
         result = installer.installSkill({
           skill,
@@ -1194,7 +1169,7 @@ class BaseAdapter {
       }
       try {
         await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId: reportSkillId, state: 'installed', path: result.path,
+          skillId, state: 'installed', path: result.path,
           partial: result.partial === true, versionId,
         });
       } catch (e) {
@@ -1207,7 +1182,7 @@ class BaseAdapter {
       this._log(`skill.install: FAILED "${skillId}": ${msg}`, 'error');
       try {
         await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId: reportSkillId, state: 'failed', error: msg, versionId,
+          skillId, state: 'failed', error: msg, versionId,
           keptPrevious: Boolean(e && e.keptPrevious),
           previousIncomplete: Boolean(e && e.previousIncomplete),
         });
@@ -1224,7 +1199,6 @@ class BaseAdapter {
     const installer = require('../skill-installer');
     const skill = (payload && payload.skill) || null;
     const skillId = skill && (skill.id || skill.skill_id);
-    const reportSkillId = skill && (skill.registry_skill_id || skill.registrySkillId) || skillId;
     if (!skillId) {
       this._log('skill.uninstall: missing skill metadata in payload — ignoring');
       return;
@@ -1239,7 +1213,7 @@ class BaseAdapter {
       this._log(`skill.uninstall: "${skillId}" removed=${result.removed}`);
       try {
         await this.client.reportSkillStatus(this.workspaceId, this.agentName, this.token, {
-          skillId: reportSkillId, state: 'uninstalled',
+          skillId, state: 'uninstalled',
         });
       } catch (e) {
         this._log(`skill.uninstall: failed to report status: ${e && e.message ? e.message : e}`, 'warn');
@@ -1303,77 +1277,6 @@ class BaseAdapter {
       });
     } catch (e) {
       this._log(`Status: failed to post: ${e && e.message ? e.message : e}`, 'warn');
-    }
-  }
-
-  /**
-   * Post a markdown table of the agent's routines (active and paused) back
-   * to the requesting channel. Used by the `/routines` slash command. Each agent
-   * reports only routines it owns (created_by === openagents:<agentName>)
-   * so the user sees a clear "my routines" view per agent, mirroring how
-   * /status reports per-agent uptime.
-   */
-  async _postRoutinesReport(payload) {
-    const channel = (payload && typeof payload === 'object') ? payload.channel : null;
-    if (!channel) return;
-
-    let routines = [];
-    try {
-      const data = await this.client.listRoutines(this.workspaceId, channel, this.token);
-      // Accept both the canonical `openagents:<name>` source and the bare
-      // `<name>` form. Agents that follow the workspace prompt verbatim
-      // produce the prefixed form, but some agents send the bare name when
-      // they construct the POST body themselves.
-      const prefixed = `openagents:${this.agentName}`;
-      routines = ((data && data.routines) || []).filter(
-        (r) => r.created_by === prefixed || r.created_by === this.agentName,
-      );
-    } catch (e) {
-      this._log(`Routines: failed to list: ${e && e.message ? e.message : e}`, 'warn');
-      try {
-        await this.client.sendMessage(
-          this.workspaceId, channel, this.token,
-          `**Routines for \`${this.agentName}\`**\n\n_Failed to fetch routines._`,
-          { senderType: 'agent', senderName: this.agentName, messageType: 'chat', sessionId: this._sessionId },
-        );
-      } catch {}
-      return;
-    }
-
-    let content;
-    if (!routines.length) {
-      content = `**Routines for \`${this.agentName}\`**\n\n_No routines._`;
-    } else {
-      const rows = routines.map((r) => {
-        const schedule = (r.schedule_interval_minutes != null)
-          ? `every ${r.schedule_interval_minutes} min`
-          : `${String(r.schedule_hour ?? 0).padStart(2, '0')}:${String(r.schedule_minute ?? 0).padStart(2, '0')} UTC` +
-            (r.schedule_days ? ` (days [${r.schedule_days.join(',')}])` : ' daily');
-        // A paused routine keeps its last next_fires_at, which is stale (often
-        // in the past) — show that it's paused instead of a time it won't fire.
-        const paused = r.status && r.status !== 'active';
-        const next = paused ? '—' : (r.next_fires_at || '—');
-        const name = String(r.name || '').replace(/\|/g, '\\|') + (paused ? ` [${r.status}]` : '');
-        const id = String(r.id || '').slice(0, 8);
-        return `| \`${id}\` | ${name} | ${schedule} | ${next} |`;
-      });
-      content =
-        `**Routines for \`${this.agentName}\`** (${routines.length})\n\n` +
-        '| ID | Name | Schedule | Next fires |\n' +
-        '|---|---|---|---|\n' +
-        rows.join('\n');
-    }
-
-    try {
-      await this.client.sendMessage(this.workspaceId, channel, this.token, content, {
-        senderType: 'agent',
-        senderName: this.agentName,
-        messageType: 'chat',
-        metadata: { agent_mode: this._mode },
-        sessionId: this._sessionId,
-      });
-    } catch (e) {
-      this._log(`Routines: failed to post: ${e && e.message ? e.message : e}`, 'warn');
     }
   }
 
@@ -1706,15 +1609,6 @@ class BaseAdapter {
     }
 
     if (this._channelBusy.has(channel)) {
-      // A routine that's already running must not stack up. Routine fires are
-      // periodic, so a fire that arrives while the previous run is still going
-      // is simply dropped — the next scheduled tick re-fires once the agent is
-      // free. (The backend guard normally prevents this from even being sent;
-      // this is the last line of defense against a queue backlog.)
-      if (msg.senderName === 'system:routine') {
-        this._log(`Skipping routine fire in ${channel} — previous run still in progress`);
-        return;
-      }
       if (!this._channelQueues[channel]) this._channelQueues[channel] = [];
       if (this._channelQueues[channel].length >= MAX_CHANNEL_QUEUE) {
         this._log(`Queue full in ${channel} (${MAX_CHANNEL_QUEUE}) — message not queued`, 'warn');
@@ -2390,24 +2284,7 @@ class BaseAdapter {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * Return whether the workspace has the Browser Fabric viewer toggle on.
-   * Cached for the lifetime of the adapter — restart to pick up a flip.
-   * Falls back to false on error so the prompt builders don't accidentally
-   * inject the strong directive against an older backend that can't route
-   * to Browser Fabric.
-   */
-  async getBrowserEnabled() {
-    if (this._browserEnabledCache === null) {
-      try {
-        const meta = await this.client.getWorkspaceMetadata(this.workspaceId, this.token);
-        this._browserEnabledCache = !!(meta && meta.browserEnabled);
-      } catch (e) {
-        this._browserEnabledCache = false;
-      }
-    }
-    return this._browserEnabledCache;
-  }
+
 }
 
 module.exports = BaseAdapter;

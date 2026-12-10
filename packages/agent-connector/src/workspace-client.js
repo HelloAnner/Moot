@@ -3,7 +3,27 @@
 const https = require('https');
 const http = require('http');
 
-const DEFAULT_ENDPOINT = 'https://workspace-endpoint.openagents.org';
+function workspaceEndpoint(value = process.env.OPENAGENTS_ENDPOINT) {
+  if (!value || !value.trim()) return '';
+  try {
+    const url = new URL(value.trim());
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) {
+      return url.href.replace(/\/+$/, '');
+    }
+  } catch {}
+  throw new Error('Use an HTTP or HTTPS Moot address without credentials, query parameters, or a fragment.');
+}
+
+function requireWorkspaceEndpoint(value) {
+  const endpoint = workspaceEndpoint(value || undefined);
+  if (!endpoint) throw new Error('Moot address required. Set OPENAGENTS_ENDPOINT or pass --endpoint <url>.');
+  return endpoint;
+}
+
+function workspaceWebUrl(slug, endpoint) {
+  const address = workspaceEndpoint(endpoint);
+  return address ? `${address}/${encodeURIComponent(slug)}` : '';
+}
 // Agent progress noise that never belongs in a conversation transcript.
 const RECENT_MESSAGES_EXCLUDED_TYPES = 'status,thinking,todos,loading';
 
@@ -84,7 +104,7 @@ class WorkspaceClient {
    *   pass nothing and send no agent identity.
    */
   constructor(endpoint, { agentName } = {}) {
-    this.endpoint = (endpoint || DEFAULT_ENDPOINT).replace(/\/$/, '');
+    this.endpoint = workspaceEndpoint(endpoint);
     this.agentName = typeof agentName === 'string' && agentName.trim() ? agentName.trim() : null;
   }
 
@@ -133,16 +153,12 @@ class WorkspaceClient {
     const data = await this._post('/v1/workspaces', payload);
     const result = data.data || data;
 
-    const frontendUrl = this.endpoint
-      .replace('workspace-endpoint', 'workspace')
-      .replace('/v1', '');
-
     return {
       workspaceId: result.workspaceId,
       slug: result.slug || result.workspaceId,
       name: result.name,
       token: result.token,
-      url: `${frontendUrl}/${result.slug || result.workspaceId}?token=${result.token}`,
+      url: workspaceWebUrl(result.slug || result.workspaceId, this.endpoint),
       channelName: (result.channel || {}).name || '',
     };
   }
@@ -384,7 +400,7 @@ class WorkspaceClient {
    */
   openAgentStream(workspaceId, agentName, token, { onOpen, onWake, idleMs = 45000, connectMs = 15000 } = {}) {
     const params = new URLSearchParams({ network: workspaceId, agent: agentName });
-    const fullUrl = `${this.endpoint}/v1/events/agent-stream?${params}`;
+    const fullUrl = `${requireWorkspaceEndpoint(this.endpoint)}/v1/events/agent-stream?${params}`;
     const headers = this._withAgent({ ...this._wsHeaders(token), Accept: 'text/event-stream' });
     delete headers['Content-Type'];
     let req = null;
@@ -713,7 +729,7 @@ class WorkspaceClient {
    * Get the workspace's top-level metadata via GET /v1/workspaces/{id}.
    *
    * Returns the full data block from the backend — adapters care about
-   * `browserEnabled` today, but more keys may be surfaced over time. On
+   * The response includes workspace settings. On
    * error, returns null so callers can fall back to defaults rather than
    * crashing.
    */
@@ -846,24 +862,6 @@ class WorkspaceClient {
   /**
    * Upload a file via POST /v1/files/base64.
    */
-  async publishWebProject(workspaceId, token, project, projectId) {
-    const body = { ...project, network: workspaceId };
-    const route = '/v1/web-projects' + (projectId ? '/' + encodeURIComponent(projectId) : '');
-    const data = projectId
-      ? await this._put(route, body, this._wsHeaders(token), 60000)
-      : await this._post(route, body, this._wsHeaders(token), 60000);
-    return data.data || data;
-  }
-
-  async shareLivePreview(workspaceId, token, preview, previewId) {
-    const body = { ...preview, network: workspaceId };
-    const route = '/v1/live-previews' + (previewId ? '/' + encodeURIComponent(previewId) : '');
-    const data = previewId
-      ? await this._put(route, body, this._wsHeaders(token), 30000)
-      : await this._post(route, body, this._wsHeaders(token), 30000);
-    return data.data || data;
-  }
-
   async uploadFile(workspaceId, token, filename, contentBase64, {
     contentType = 'application/octet-stream', source = 'human:user', channelName, visibility,
   } = {}) {
@@ -940,16 +938,6 @@ class WorkspaceClient {
     return this._getRaw(`/v1/files/${fileId}?${params}`, this._wsHeaders(token), 60000);
   }
 
-  /** Download an immutable public registry version. */
-  async readRegistryVersion(versionId, token) {
-    if (!versionId) throw new Error('registry version id is required');
-    return this._getRaw(
-      `/v1/registry/versions/${encodeURIComponent(versionId)}/download`,
-      this._wsHeaders(token),
-      60000,
-    );
-  }
-
   /**
    * Delete a file via DELETE /v1/files/{fileId}.
    */
@@ -961,94 +949,8 @@ class WorkspaceClient {
   // ── Browser methods ──
 
   /**
-   * Open a new browser tab via POST /v1/browser/tabs.
-   */
-  async browserOpenTab(workspaceId, token, { url = 'about:blank', source = 'human:user', context_id, channel } = {}) {
-    const body = { url, network: workspaceId, source, channel };
-    if (context_id) body.context_id = context_id;
-    const data = await this._post('/v1/browser/tabs', body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * List browser tabs via GET /v1/browser/tabs.
-   */
-  async browserListTabs(workspaceId, token) {
-    const params = new URLSearchParams({ network: workspaceId });
-    const data = await this._get(`/v1/browser/tabs?${params}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Navigate a browser tab via POST /v1/browser/tabs/{tabId}/navigate.
-   */
-  async browserNavigate(workspaceId, token, tabId, url, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/navigate`, { url, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Click an element via POST /v1/browser/tabs/{tabId}/click.
-   */
-  async browserClick(workspaceId, token, tabId, selector, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/click`, { selector, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Type text via POST /v1/browser/tabs/{tabId}/type.
-   */
-  async browserType(workspaceId, token, tabId, selector, text, { source, channel } = {}) {
-    const data = await this._post(`/v1/browser/tabs/${tabId}/type`, { selector, text, source, channel }, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Get screenshot via GET /v1/browser/tabs/{tabId}/screenshot.
-   * @returns {Buffer}
-   */
-  /**
-   * Attach files to a file input via POST /v1/browser/tabs/{tabId}/upload.
-   * @param {Array<{file_id?: string, name?: string, mime_type?: string, data_base64?: string}>} files
-   */
-  async browserUpload(workspaceId, token, tabId, files, { selector = 'input[type=file]', frame_selector, source, channel } = {}) {
-    const body = { selector, files, source, channel };
-    if (frame_selector) body.frame_selector = frame_selector;
-    const data = await this._post(`/v1/browser/tabs/${tabId}/upload`, body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  async browserScreenshot(workspaceId, token, tabId, { source, channel } = {}) {
-    const query = new URLSearchParams();
-    if (source) query.set('source', source);
-    if (channel) query.set('channel', channel);
-    return this._getRaw(`/v1/browser/tabs/${tabId}/screenshot?${query}`, this._wsHeaders(token), 30000);
-  }
-
-  /**
-   * Get accessibility snapshot via GET /v1/browser/tabs/{tabId}/snapshot.
-   * @returns {string}
-   */
-  async browserSnapshot(workspaceId, token, tabId, { source, channel } = {}) {
-    const query = new URLSearchParams();
-    if (source) query.set('source', source);
-    if (channel) query.set('channel', channel);
-    const buf = await this._getRaw(`/v1/browser/tabs/${tabId}/snapshot?${query}`, this._wsHeaders(token));
-    return buf.toString('utf-8');
-  }
-
-  /**
-   * Close a browser tab via DELETE /v1/browser/tabs/{tabId}.
-   */
-  async browserCloseTab(workspaceId, token, tabId) {
-    const data = await this._delete(`/v1/browser/tabs/${tabId}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
    * Server-side fetch chain via POST /v1/fetch — reads a page WITHOUT
-   * holding a shared browser tab. Static HTTP first; JS-heavy pages are
-   * rendered in an ephemeral browser session that is closed immediately.
+   * running a browser.
    */
   async fetchUrl(workspaceId, token, url, { mode = 'auto', maxChars, source } = {}) {
     const body = { url, network: workspaceId, mode };
@@ -1058,14 +960,7 @@ class WorkspaceClient {
     return data.data || data;
   }
 
-  /**
-   * List persistent browser contexts via GET /v1/browser/contexts.
-   */
-  async browserListContexts(workspaceId, token) {
-    const params = new URLSearchParams({ network: workspaceId });
-    const data = await this._get(`/v1/browser/contexts?${params}`, this._wsHeaders(token));
-    return data.data || data;
-  }
+
 
   // ── Todos & Timers ──
 
@@ -1112,65 +1007,6 @@ class WorkspaceClient {
   async cancelTimer(workspaceId, token, timerId, network) {
     const params = network ? `?network=${network}` : '';
     const data = await this._delete(`/v1/timers/${timerId}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  // ── Routines ──
-
-  async createRoutine(workspaceId, channelName, token, { name, message, context, hour, minute, days, interval_minutes, source } = {}) {
-    const body = {
-      name,
-      message,
-      context: context || '',
-      network: workspaceId,
-      channel: channelName,
-      source_channel: channelName && !/^routines?:/.test(channelName) ? channelName : undefined,
-      source: source || 'openagents:unknown',
-    };
-    if (interval_minutes != null) {
-      body.interval_minutes = interval_minutes;
-    } else {
-      body.hour = hour;
-      body.minute = minute;
-      if (days) body.days = days;
-    }
-    const data = await this._post('/v1/routines', body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  async listRoutines(workspaceId, channelName, token) {
-    const params = new URLSearchParams({ network: workspaceId });
-    if (channelName) params.set('channel', channelName);
-    const data = await this._get(`/v1/routines?${params}`, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  /**
-   * Edit a routine in place. Only the fields passed are changed; the schedule
-   * keeps the same either/or rule as creation (`interval_minutes`, or
-   * `hour`/`minute`/`days`). `status` is 'active' | 'paused' — cancelling
-   * still goes through `cancelRoutine`.
-   */
-  async updateRoutine(workspaceId, token, routineId, { name, message, context, hour, minute, days, interval_minutes, source, status } = {}) {
-    const body = { network: workspaceId };
-    if (name != null) body.name = name;
-    if (message != null) body.message = message;
-    if (context != null) body.context = context;
-    if (source != null) body.source = source;
-    if (status != null) body.status = status;
-    if (interval_minutes != null) {
-      body.interval_minutes = interval_minutes;
-    } else {
-      if (hour != null) body.hour = hour;
-      if (minute != null) body.minute = minute;
-      if (days != null) body.days = days;
-    }
-    const data = await this._patch(`/v1/routines/${routineId}`, body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
-  async cancelRoutine(workspaceId, token, routineId) {
-    const data = await this._delete(`/v1/routines/${routineId}`, this._wsHeaders(token));
     return data.data || data;
   }
 
@@ -1324,27 +1160,6 @@ class WorkspaceClient {
     return data.data || data;
   }
 
-  /** Ask for a public "anyone with the link" link to an artifact (POST
-   * /v1/public-shares/requests). Nothing is published: the workspace files
-   * an approval in the thread, and a person who can manage the artifact
-   * decides. Returns the approval record (status "pending"). */
-  async requestPublicShare(workspaceId, token, {
-    channel, kind, id, expires_at, reason, source, requester_email,
-  } = {}) {
-    const body = {
-      network: workspaceId,
-      channel,
-      kind: kind || 'file',
-      id,
-      source: source || 'openagents:unknown',
-    };
-    if (expires_at) body.expires_at = expires_at;
-    if (reason) body.reason = String(reason).slice(0, 500);
-    if (requester_email) body.requester_email = requester_email;
-    const data = await this._post('/v1/public-shares/requests', body, this._wsHeaders(token));
-    return data.data || data;
-  }
-
   async getApproval(workspaceId, token, approvalId) {
     const params = new URLSearchParams({ network: workspaceId });
     const data = await this._get(`/v1/approvals/${encodeURIComponent(approvalId)}?${params}`, this._wsHeaders(token));
@@ -1386,7 +1201,7 @@ class WorkspaceClient {
 
   _get(urlPath, headers = {}, timeout = 15000) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1437,7 +1252,7 @@ class WorkspaceClient {
 
   _getRaw(urlPath, headers = {}, timeout = 15000) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1472,7 +1287,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1527,7 +1342,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1572,7 +1387,7 @@ class WorkspaceClient {
     headers = this._withAgent(headers);
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const jsonBody = JSON.stringify(body);
-    const fullUrl = this.endpoint + urlPath;
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath;
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1610,7 +1425,7 @@ class WorkspaceClient {
 
   _delete(urlPath, headers = {}, network) {
     headers = this._withAgent(headers);
-    const fullUrl = this.endpoint + urlPath + (network ? `?network=${network}` : '');
+    const fullUrl = requireWorkspaceEndpoint(this.endpoint) + urlPath + (network ? `?network=${network}` : '');
 
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(fullUrl);
@@ -1654,4 +1469,4 @@ class WorkspaceClient {
   }
 }
 
-module.exports = { WorkspaceClient, SessionRevokedError };
+module.exports = { WorkspaceClient, SessionRevokedError, requireWorkspaceEndpoint, workspaceWebUrl, workspaceEndpoint };

@@ -38,7 +38,6 @@ async function open({ editAgent, agents = [] }: { editAgent?: NodeAgent; agents?
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue(codexDetail as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([]),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd1' }),
   } as unknown as AgentSetupApi;
   const node = {

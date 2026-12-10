@@ -1,7 +1,7 @@
 """Personal navigation never grants access or changes other people's preferences."""
 from sqlalchemy import select
 from app.models import Channel, DirectThreadPreference, EventRecord
-from tests.test_visibility import _bearer, _create_thread, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, _create_thread, people  # noqa: F401
 from tests.test_thread_links import link
 
 

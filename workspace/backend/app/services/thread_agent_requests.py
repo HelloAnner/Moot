@@ -13,14 +13,11 @@ def sharing_mode(setting):
 def request_access(db, workspace_id, channel, member, email):
     if not member or member.status == "removed" or not email:
         return "no"
-    from app.services.personal_assistant import is_yumi, is_personal_channel
-    if is_yumi(db, workspace_id, member.agent_name):
-        return "yes" if channel and is_personal_channel(db, channel) and email.lower() == (channel.owner_email or "").lower() else "no"
     # Explicit agent grants remain independent of this thread-only setting.
     principal = Principal("human", email=email, workspace_id=str(workspace_id))
     if explain(db, principal, resource_for_agent(member), "act", str(workspace_id), include_thread_sharing=False).allowed:
         return "yes"
-    if not channel or channel.service_id:
+    if not channel:
         return "no"
     owner = (member.owner_email or "").strip().lower()
     people = channel_participant_emails(db, channel)
@@ -63,7 +60,7 @@ def shared_agent_names(db, workspace_id):
         .join(ChannelAgentSharing, ChannelAgentSharing.channel_id == Channel.id)
         .join(ChannelHumanMember, ChannelHumanMember.channel_id == Channel.id)
         .where(WorkspaceMember.workspace_id == str(workspace_id), Channel.workspace_id == str(workspace_id),
-               WorkspaceMember.status != "removed", Channel.service_id.is_(None),
+               WorkspaceMember.status != "removed",
                ChannelAgentSharing.owner_email == func.lower(WorkspaceMember.owner_email),
                ChannelHumanMember.user_email == ChannelAgentSharing.owner_email,
                or_(ChannelAgentSharing.enabled.is_(True), ChannelAgentSharing.mode == "approval"))
@@ -87,12 +84,6 @@ def issue_for_work(db, channel):
     from app.models import Issue, IssueThread
     if not channel:
         return None
-    if channel.name.startswith("task:"):
-        from app.models import KanbanTask
-        return db.execute(select(Issue).join(KanbanTask, KanbanTask.issue_id == Issue.id)
-            .where(KanbanTask.channel_name == channel.name,
-                   KanbanTask.workspace_id == channel.workspace_id,
-                   Issue.workspace_id == channel.workspace_id)).scalars().first()
     if not channel.name.startswith("issue-work-"):
         return None
     return db.execute(select(Issue).join(IssueThread, IssueThread.issue_id == Issue.id)
@@ -102,9 +93,6 @@ def issue_for_work(db, channel):
 def issue_request_access(db, workspace_id, issue, member, email):
     from app.models import IssueAgentSharing
     from app.routers.issues import _participants, _linked_channels
-    from app.services.personal_assistant import is_yumi
-    if member and is_yumi(db, workspace_id, member.agent_name):
-        return "no"
     if not member or member.status == "removed" or not email:
         return "no"
     if explain(db, Principal("human", email=email, workspace_id=str(workspace_id)),

@@ -1,7 +1,7 @@
 """Channel designation is a shared label, never a privacy/routing conversion."""
 from sqlalchemy import select
 from app.models import Channel, ChannelHumanMember
-from tests.test_visibility import people, no_push, _create_thread, _bearer, _post
+from tests.test_visibility import people, _create_thread, _bearer, _post
 
 
 def label(client, ws, name, user, value):
@@ -20,7 +20,7 @@ def test_channel_label_is_shared_reversible_and_preserves_thread(client, workspa
     assert _post(client, workspace, channel="ongoing", by="mia", content="Keep this history").status_code == 200
     channel = db.execute(select(Channel).where(Channel.name == "ongoing")).scalar_one()
     fields = ('id', 'visibility', 'owner_email', 'director_email', 'response_mode',
-              'orchestration_mode', 'workflow_id', 'status', 'last_event_at', 'starred')
+              'status', 'last_event_at', 'starred')
     original = {field: getattr(channel, field) for field in fields}
     members = list(db.execute(select(ChannelHumanMember.user_email).where(ChannelHumanMember.channel_id == channel.id)).scalars())
     assert discover(client, workspace, "mia")["channel/ongoing"]["is_channel"] is False

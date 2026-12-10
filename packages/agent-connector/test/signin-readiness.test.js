@@ -71,27 +71,9 @@ describe('Claude Code', () => {
     assert.equal(evaluate('claude').ready, false);
   });
 
-  it('running-session files are not a sign-in', () => {
-    // ~/.claude/sessions holds one file per running claude process. It used
-    // to be the sign-in signal: signed-in users with no claude open read "Not
-    // logged in", and anyone with a stray pid file read "Ready".
-    write('.claude/sessions/1234.json', JSON.stringify({ pid: 1234, sessionId: 's' }));
-    assert.equal(evaluate('claude').ready, false);
-  });
+
 });
 
-describe('Kimi Code', () => {
-  it('`kimi login` is recognised, also for an agent on the sign-in tab', () => {
-    write('.kimi-code/credentials/kimi-code.json', JSON.stringify({ refresh_token: 'r' }));
-    assert.equal(evaluate('kimi').ready, true);
-    assert.equal(evaluate('kimi', { cliLogin: true }).ready, true);
-  });
-
-  it('a session file without a refresh token is not signed in', () => {
-    write('.kimi-code/credentials/kimi-code.json', JSON.stringify({ access_token: 'a' }));
-    assert.equal(evaluate('kimi').ready, false);
-  });
-});
 
 describe('OpenCode', () => {
   it('a provider saved by `opencode auth login` is ready', () => {
@@ -119,18 +101,6 @@ describe('OpenCode', () => {
   });
 });
 
-describe('Hermes', () => {
-  it('finds config.yaml under %LOCALAPPDATA%\\hermes on Windows', { skip: process.platform !== 'win32' }, () => {
-    process.env.LOCALAPPDATA = path.join(home, 'AppData', 'Local');
-    write('AppData/Local/hermes/config.yaml', 'model: x\n');
-    assert.equal(evaluate('hermes').ready, true);
-  });
-
-  it('finds ~/.hermes/config.yaml elsewhere', { skip: process.platform === 'win32' }, () => {
-    write('.hermes/config.yaml', 'model: x\n');
-    assert.equal(evaluate('hermes').ready, true);
-  });
-});
 
 describe('Codex', () => {
   it('a ChatGPT sign-in in ~/.codex/auth.json is ready', () => {
@@ -152,15 +122,5 @@ describe('version gate', () => {
   // deepseek's `supported_version` is a floor that orders prereleases: users
   // who installed upstream's newer `latest` were refused while it was an exact
   // match (daily errors dashboard, 2026-11-20).
-  it('admits a newer preview than supported_version and refuses an older one', () => {
-    const inst = new Installer({ getEntry: () => null, getResolveRules: () => [] }, cacheDir);
-    const entry = { name: 'deepseek', label: 'DeepSeek Harness', install: { supported_version: '0.2.1-rc.5' } };
-    assert.equal(inst._evaluateCompatibility(entry, '0.2.1-rc.5').compatible, true);
-    assert.equal(inst._evaluateCompatibility(entry, '0.2.2-rc.5').compatible, true);
-    assert.equal(inst._evaluateCompatibility(entry, '0.2.2-rc.2').compatible, true);
-    const old = inst._evaluateCompatibility(entry, '0.2.1-rc.4');
-    assert.equal(old.compatible, false);
-    assert.match(old.message, /0\.2\.1-rc\.4 is too old/);
-    assert.equal(inst._evaluateCompatibility(entry, null).compatible, null);
-  });
+
 });

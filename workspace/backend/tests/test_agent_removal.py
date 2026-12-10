@@ -131,33 +131,3 @@ class TestStickyAgentRemoval:
         db.commit()
 
         assert "openagents:agent-beta" in _discover_agents(client, workspace)
-
-
-class TestReaddCloudAgent:
-    """A cloud agent removed via /v1/remove can be re-added (reactivated)."""
-
-    def _add_cloud_agent(self, client, workspace, name="cloud-bot"):
-        return client.post(
-            "/v1/cloud-agents",
-            json={
-                "network": workspace["id"],
-                "agent_name": name,
-                "provider": "openai",
-                "model": "gpt-4o-mini",
-                "api_key": "sk-test-435",
-            },
-            headers={"X-Workspace-Token": workspace["token"]},
-        )
-
-    def test_readd_reactivates_removed_cloud_agent(self, client, workspace):
-        add_resp = self._add_cloud_agent(client, workspace)
-        assert add_resp.status_code == 200, add_resp.text
-        assert "openagents:cloud-bot" in _discover_agents(client, workspace)
-
-        _remove(client, workspace, "cloud-bot")
-        assert "openagents:cloud-bot" not in _discover_agents(client, workspace)
-
-        # Re-adding must reactivate (not 400 "already exists").
-        readd_resp = self._add_cloud_agent(client, workspace)
-        assert readd_resp.status_code == 200, readd_resp.text
-        assert "openagents:cloud-bot" in _discover_agents(client, workspace)

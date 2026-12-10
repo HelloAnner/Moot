@@ -17,29 +17,11 @@ from app.models import (
     ChannelHumanMember,
     EventRecord,
     FileRecord,
-    KanbanTask,
     User,
     WorkspaceInvite,
     WorkspaceMembership,
 )
 from sqlalchemy import select
-
-
-@pytest.fixture(autouse=True)
-def no_push(monkeypatch):
-    import app.services.notify as notify_mod
-    import app.services.push as push_mod
-    monkeypatch.setattr(notify_mod, "_dispatch", lambda snapshot: None)
-    monkeypatch.setattr(push_mod, "fanout_for_event", lambda *a, **k: None)
-    import app.routers.events as events_mod
-    import app.services.cloud_agent as cloud_mod
-    import app.services.integrations as integ_mod
-    import app.services.watches as watches_mod
-    noop = lambda *a, **k: None  # noqa: E731
-    for mod, name in ((events_mod, "invoke_cloud_agents"), (cloud_mod, "invoke_cloud_agents"),
-                      (integ_mod, "relay_for_event"), (watches_mod, "notify_watchers")):
-        if hasattr(mod, name):
-            monkeypatch.setattr(mod, name, noop)
 
 
 def _claims(email, name=None):
@@ -276,7 +258,6 @@ class TestSharePreview:
         assert d["message_count"] == 2
         assert [f["filename"] for f in d["files"]] == ["plan.md"]
         assert d["knowledge_refs"] == ["deploy-runbook", "hyperpod-quotas"]
-        assert d["snapshot_available"] is True
         assert client.get(f"/v1/channels/sp-1/share-preview?network={workspace['id']}", headers=_bearer("adam", workspace)).status_code == 403
 
 
@@ -581,22 +562,9 @@ class TestTargetedInvites:
         _, nina_ag = _discover(client, workspace, _bearer("nina"))
         assert "deploy-bot" in nina_ag
 
-    def test_task_target_lands_on_its_thread(self, client, workspace, people, db):
-        _create_thread(client, workspace, name="task:t1", by="mia")
-        db.add(KanbanTask(id="t1", workspace_id=workspace["id"], title="Ship v1.1", created_by="human:mia", channel_name="task:t1"))
-        db.commit()
-        r = _create_invite(client, workspace, _tok(workspace), email="zoe@acme.test", target_kind="task", target_id="t1")
-        assert r.status_code == 200, r.text
-        token = r.json()["data"]["url"].rsplit("/", 1)[1]
-        assert client.get(f"/v1/invites/{token}").json()["data"]["target_title"] == "Ship v1.1"
-        r = client.post(f"/v1/invites/{token}/accept", headers=_bearer("zoe"))
-        assert r.status_code == 200, r.text
-        assert r.json()["data"]["redirect"] == "#?thread=task:t1"
-        zoe_ch, _ = _discover(client, workspace, _bearer("zoe"))
-        assert "task:t1" in zoe_ch
 
-    def test_open_invite_without_target_is_unchanged(self, client, workspace, people):
-        r = _create_invite(client, workspace, _bearer("adam", workspace), role="viewer")
+    def test_email_invite_without_target_lands_on_workspace(self, client, workspace, people):
+        r = _create_invite(client, workspace, _bearer("adam", workspace), role="viewer", email="zoe@acme.test")
         token = r.json()["data"]["url"].rsplit("/", 1)[1]
         peek = client.get(f"/v1/invites/{token}").json()["data"]
         assert peek["target_kind"] is None and peek["target_title"] is None
@@ -607,6 +575,5 @@ class TestTargetedInvites:
         h = _bearer("adam", workspace)
         assert _create_invite(client, workspace, h, target_kind="channel", target_id="nope").status_code == 404
         assert _create_invite(client, workspace, h, target_kind="agent", target_id="nope").status_code == 404
-        assert _create_invite(client, workspace, h, target_kind="task", target_id="nope").status_code == 404
         assert _create_invite(client, workspace, h, target_kind="channel").status_code == 400
         assert _create_invite(client, workspace, h, target_kind="bogus", target_id="x").status_code == 422

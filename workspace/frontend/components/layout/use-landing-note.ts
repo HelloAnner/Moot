@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { usePrompt } from '@/components/ui/dialogs-provider';
-import { desktopHost } from '@/lib/desktop-host';
 import { takeLandingNote } from '@/lib/first-workspace';
 import { useT } from '@/lib/i18n';
 import { useWorkspace } from '@/lib/workspace-context';
@@ -28,7 +27,7 @@ export function useLandingNote() {
   const shownRef = useRef(false);
 
   useEffect(() => {
-    if (loading || !workspace || shownRef.current || desktopHost()) return;
+    if (loading || !workspace || shownRef.current) return;
     const note = takeLandingNote(workspace.slug) ?? takeLandingNote(workspace.workspaceId);
     if (!note) return;
     shownRef.current = true;

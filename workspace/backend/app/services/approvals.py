@@ -12,9 +12,8 @@ production, spend money, email customers, delete data…) calls
   * ``block``  → auto-rejected; the agent is told not to do it.
   * ``any`` / ``admin`` / ``owner`` → the request pauses. It is posted into the
                  thread as an ``approval`` message with Approve / Reject
-                 buttons, filed in the inbox (push reason ``approval``), and —
-                 when the thread is a Kanban task thread — the card is parked
-                 in Need Input. A person with at least that role resolves it.
+                 buttons and filed in the inbox. A person with at least that
+                 role resolves it.
 
 Resolution posts a normal human message back into the thread, @mentioning the
 agent, so the decision reaches the agent through the same routing every other
@@ -35,8 +34,8 @@ from typing import Iterable, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ApprovalPolicy, ApprovalRequest, KanbanTask, Workspace, WorkspaceMember, WorkspaceMembership, User
-from app.services.notify import REASON_APPROVAL, notify
+from app.models import ApprovalPolicy, ApprovalRequest, Workspace, WorkspaceMember, WorkspaceMembership, User
+from app.services.notify import notify
 from openagents.core.onm_events import Event
 
 logger = logging.getLogger(__name__)
@@ -80,7 +79,6 @@ WORKSPACE_SCOPE = "*"
 _REQUIRED_MIN_ROLE = {POLICY_ANY: "member", POLICY_ADMIN: "admin", POLICY_OWNER: "owner"}
 _ROLE_RANK = {"guest": 0, "viewer": 1, "member": 2, "admin": 3, "owner": 4}
 
-TASK_CHANNEL_PREFIX = "task:"
 
 
 def _now() -> datetime:
@@ -410,17 +408,6 @@ def _emit(db: Session, workspace: Workspace, event: Event, *, approved_agent=Non
         _emit_event_blocking(event, workspace, db, token=workspace.password_hash)
 
 
-def _linked_task(db: Session, workspace_id: str, channel_name: str) -> Optional[KanbanTask]:
-    if not channel_name.startswith(TASK_CHANNEL_PREFIX):
-        return None
-    return db.execute(
-        select(KanbanTask).where(
-            KanbanTask.workspace_id == workspace_id,
-            KanbanTask.channel_name == channel_name,
-        )
-    ).scalar_one_or_none()
-
-
 def _who_label(a: ApprovalRequest) -> str:
     requirements = a.policy_requirements or {}
     if requirements.get("members"):
@@ -560,9 +547,6 @@ def create_request(
     _emit(db, workspace, event)
 
     if a.status == STATUS_PENDING:
-        task = _linked_task(db, ws_id, channel_name)
-        if task is not None and task.status != "need_input":
-            task.status = "need_input"
         title, message = _notification_copy(a, requester_email)
         # Owner routing: an owned agent pages its owner (or whoever the request
         # names); an unowned agent pages the whole workspace, as before.
@@ -581,7 +565,7 @@ def create_request(
                 message=message,
                 priority="high",
                 channel_name=channel_name,
-                reason=REASON_APPROVAL,
+
                 recipient_email=recipient,
                 kind=kind_class(kind),
                 action_ref=a.id,
@@ -643,10 +627,6 @@ def resolve(
         resolve_request(db, workspace, approval, actor_id, actor_label)
         return approval
 
-    if approval.kind == "public_share_request":
-        from app.services.public_shares import resolve_request as resolve_public_share
-        resolve_public_share(db, workspace, approval, actor_id, actor_label)
-        return approval
 
     if approval.kind in ("service_request", "thread_agent_request", "issue_agent_request"):
         from app.services.service_requests import release_request
@@ -675,11 +655,6 @@ def resolve(
     approval.resolution_event_id = event.id
     _emit(db, workspace, event, approved_agent=approval.requested_by)
 
-    # The card was parked while the person decided; either answer unblocks the
-    # agent, so back to In Progress.
-    task = _linked_task(db, ws_id, approval.channel_name)
-    if task is not None and task.status == "need_input":
-        task.status = "in_progress"
     db.flush()
     return approval
 
@@ -703,8 +678,7 @@ def expire_stale(db: Session, now: Optional[datetime] = None) -> list:
     """Mark pending requests whose ``expires_at`` has passed as expired.
 
     Returns the ids that flipped. Nothing schedules this yet — call it from a
-    sweep when one exists. Does NOT commit; parked Kanban cards are left as
-    they are (the agent still has no answer).
+    sweep when one exists. The caller commits the updates.
     """
     now = now or _now()
     rows = db.execute(

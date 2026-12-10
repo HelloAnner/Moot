@@ -22,7 +22,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.access import (
@@ -46,9 +46,7 @@ router = APIRouter(prefix="/v1/nodes", tags=["Nodes"])
 # Permission model v1.1: "node" is called a "device" in the product. Every
 # handler below is registered on BOTH prefixes (same function, no duplicated
 # logic) so /v1/devices/... is a strict alias of /v1/nodes/... and responses
-# carry `device_id` next to the legacy `nodeId`. main.py includes
-# `devices_router` AFTER routers/devices.py (push registration, which owns the
-# literal /v1/devices/register + /test-push paths) so those keep winning.
+# carry `device_id` next to the legacy `nodeId`.
 devices_router = APIRouter(prefix="/v1/devices", tags=["Devices"])
 
 
@@ -102,7 +100,7 @@ def _machine_token_ok(db: Session, token, workspace, node) -> bool:
     if not (node.owner_email or workspace.legacy_machine_access):
         return False
     if node.token and token == node.token:
-        return not config.LOCAL_AUTH or db.scalar(select(Node.id).where(
+        return db.scalar(select(Node.id).where(
             Node.id == node.id, Node.token == token, node_owner_allows_token(),
         )) is not None
     return bool(node.legacy_workspace_token and workspace.password_hash and token == workspace.password_hash)
@@ -417,9 +415,7 @@ def list_nodes(
         return json_response(ResponseCode.UNAUTHORIZED, "Invalid workspace credentials")
 
     user = resolve_current_user(db, authorization) if authorization else None
-    # Provider-hosted connections (Acenta) are listed with their agents, not as devices.
-    query = select(Node).where(Node.workspace_id == workspace.id, Node.owner_email.isnot(None),
-                               or_(Node.device_type.is_(None), Node.device_type != "hosted"))
+    query = select(Node).where(Node.workspace_id == workspace.id, Node.owner_email.isnot(None))
     if user:
         query = query.where(Node.owner_email == user.email.strip().lower())
     elif not authorization and x_workspace_token:
@@ -493,7 +489,7 @@ def enqueue_command(
 
     args = dict(body.args or {})
     if "encryptedCredentials" in args:
-        if action not in {"create_agent", "configure_agent", "login_input", "list_models"} or any(k in args for k in ("apiKey", "config", "modelAccessId")):
+        if action not in {"create_agent", "configure_agent", "login_input", "list_models"} or any(k in args for k in ("apiKey", "config")):
             return json_response(ResponseCode.BAD_REQUEST, "Encrypted credentials cannot be mixed with server-managed credentials")
         envelope = args["encryptedCredentials"]
         if not isinstance(envelope, dict) or envelope.get("algorithm") != "RSA-OAEP-256+A256GCM":
@@ -537,59 +533,6 @@ def enqueue_command(
         member = db.get(WorkspaceMember, (str(workspace.id), args["name"].strip()))
         if member and (member.node_id != node.id or member.owner_email != node.owner_email):
             return json_response(ResponseCode.FORBIDDEN, "This agent belongs to a different connection")
-
-    # A saved Model access entry can stand in for raw credentials: the browser
-    # sends its id and the key/base URL are resolved here, server-side.
-    access_id = (args.pop("modelAccessId", "") or "").strip()
-    if access_id:
-        from app.models import ModelAccess
-        entry = db.execute(
-            select(ModelAccess).where(
-                ModelAccess.id == access_id,
-                ModelAccess.workspace_id == str(workspace.id),
-            )
-        ).scalar_one_or_none()
-        if not entry:
-            return json_response(ResponseCode.NOT_FOUND, "Model access not found")
-        args.setdefault("apiKey", entry.api_key)
-        # The base URL to hand the daemon depends on the AGENT's wire protocol,
-        # not just the provider: Claude-family CLIs speak the Anthropic
-        # protocol natively, everything else is OpenAI-compatible.
-        from app.services import agent_registry
-        agent_type = (args.get("type") or "").strip()
-        detail = agent_registry.get_agent(agent_type) if agent_type else None
-        protocol = (detail or {}).get("protocol") or "openai"
-
-        base_url = entry.base_url
-        if protocol == "anthropic":
-            # Native Anthropic key → no override (the CLI's default endpoint);
-            # a relay entry carries its own base_url and passes through as-is.
-            if entry.provider == "tokenpay":
-                from app.services.tokenpay import ANTHROPIC_BASE_URL
-                base_url = ANTHROPIC_BASE_URL
-            elif entry.provider not in ("anthropic", "custom", "custom-anthropic"):
-                return json_response(
-                    ResponseCode.BAD_REQUEST,
-                    f"'{entry.label}' ({entry.provider}) can't drive a {agent_type} agent — "
-                    "use an Anthropic key or an Anthropic-compatible endpoint",
-                )
-        elif entry.provider == "custom-anthropic":
-            # Anthropic wire format can't drive an OpenAI-protocol agent.
-            return json_response(
-                ResponseCode.BAD_REQUEST,
-                f"'{entry.label}' is an Anthropic-compatible endpoint and can't drive "
-                f"a {agent_type} agent — pick an OpenAI-compatible access instead",
-            )
-        elif not base_url:
-            if entry.provider == "anthropic":
-                # Route Anthropic keys through Anthropic's OpenAI-compat endpoint.
-                base_url = "https://api.anthropic.com/v1/"
-            else:
-                from app.services.cloud_providers import PROVIDERS
-                prov = PROVIDERS.get(entry.provider)
-                base_url = prov.base_url if prov else None  # None → provider SDK default (OpenAI)
-        if base_url:
-            args.setdefault("baseUrl", base_url)
 
     creator = resolve_current_user(db, authorization)
     cmd = NodeCommand(

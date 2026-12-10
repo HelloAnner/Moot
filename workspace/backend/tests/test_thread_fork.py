@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 
 from app.models import Channel, ChannelHumanMember, ChannelMember, EventRecord
-from tests.test_visibility import _bearer, _create_thread, _post, people, no_push  # noqa: F401
+from tests.test_visibility import _bearer, _create_thread, _post, people  # noqa: F401
 
 
 def _add_event(db, ws, channel, *, source, content, message_type="chat", metadata=None):

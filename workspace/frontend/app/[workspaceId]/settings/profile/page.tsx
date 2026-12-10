@@ -8,16 +8,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { SectionHeader } from '@/components/settings/section-chrome';
-import { PublicProfileCard } from '@/components/settings/public-profile-card';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { SaveButton } from '@/components/settings/save-button';
 import {
   getAccountProfile, updateAccountProfile, type AccountProfile,
 } from '@/lib/account-api';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { LOCAL_AUTH } from '@/lib/auth-mode';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { LocalAuthError, saveWorkspaceSession, submitLocalAuth, workspaceSessionFromResponse } from '@/lib/workspace-session';
-import { goToCentralLogin } from '@/lib/auth-redirects';
+import { redirectToLogin } from '@/lib/auth-redirects';
 import { useT } from '@/lib/i18n';
 
 const AVATAR_SIZE = 256;
@@ -52,7 +50,7 @@ type Part = 'avatar' | 'name';
 
 function ChangePasswordCard({ idToken }: { idToken: string }) {
   const t = useT();
-  const { adoptWorkspaceSession } = useOpenAgentsAuth();
+  const { adoptWorkspaceSession } = useWorkspaceAuth();
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -104,7 +102,7 @@ function ChangePasswordCard({ idToken }: { idToken: string }) {
 
 export default function ProfileSettingsPage() {
   const t = useT();
-  const { user, idToken, loading: authLoading, signIn } = useOpenAgentsAuth();
+  const { user, idToken, loading: authLoading } = useWorkspaceAuth();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [profile, setProfile] = useState<AccountProfile | null>(null);
@@ -143,7 +141,7 @@ export default function ProfileSettingsPage() {
           title={t('userMenu.signIn')}
           description={t('profile.signInPrompt')}
           footer={(
-            <Button size="sm" onClick={() => goToCentralLogin(signIn)}>
+            <Button size="sm" onClick={redirectToLogin}>
               <LogIn data-icon="inline-start" />
               {t('userMenu.signIn')}
             </Button>
@@ -161,7 +159,7 @@ export default function ProfileSettingsPage() {
     );
   }
 
-  // Custom avatar wins; the provider photo (Google) is the passive default.
+  // Use the account avatar when no custom picture is set.
   const shownAvatar =
     avatarDraft !== null
       ? (avatarDraft || null)
@@ -268,8 +266,7 @@ export default function ProfileSettingsPage() {
       <SettingsCard title={t('profile.emailTitle')} description={t('profile.emailHint')}>
         <Input aria-label={t('profile.emailTitle')} value={profile.email} readOnly disabled className="max-w-sm" />
       </SettingsCard>
-      {LOCAL_AUTH && idToken && <ChangePasswordCard idToken={idToken} />}
-      {idToken && <PublicProfileCard key={profile.email} idToken={idToken} displayName={profile.displayName ?? ''} />}
+      {idToken && <ChangePasswordCard idToken={idToken} />}
     </div>
   );
 }

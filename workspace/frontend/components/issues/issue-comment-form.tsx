@@ -3,7 +3,7 @@
 import { Send, X } from 'lucide-react';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { AttachmentPicker } from '@/components/tasks/attachment-picker';
+import { AttachmentPicker } from '@/components/files/attachment-picker';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -114,7 +114,7 @@ export function IssueCommentForm({ id, busy, busyRef, mutate, identity, userName
                 aria-keyshortcuts="Meta+Enter Control+Enter"
                 disabled={busy || !canPost}
               >
-                {t(uploading ? 'tasks.attachUploading' : 'issues.postComment')}
+                {t(uploading ? 'fileUpload.attachUploading' : 'issues.postComment')}
                 <Send data-icon="inline-end" />
               </Button></WithTooltip>
         </div>

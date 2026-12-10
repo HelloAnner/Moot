@@ -28,7 +28,7 @@ vi.mock('@/hooks/use-composing-signal', () => ({
   useComposingSignal: () => ({ notifyFocus: () => {}, notifyBlur: () => {}, notifyTyping: () => {} }),
 }));
 vi.mock('@/components/layout/layout-context', () => ({
-  useLayout: () => ({ openView: h.openView, isMobile: false, viewMode: 'threads', splitBrowser: false, showBrowserPreview: false }),
+  useLayout: () => ({ openView: h.openView, isMobile: false, viewMode: 'threads', splitBrowser: false, showArtifactPreview: false }),
 }));
 vi.mock('@/lib/api', () => ({
   workspaceApi: {
@@ -294,24 +294,4 @@ it('shows an archived thread as active again once the server unarchives it on se
   await act(async () => { await h.send!('Back to this'); });
   expect(unarchived).toHaveBeenCalledWith('thread-a');
   spy.mockRestore();
-});
-
-it('keeps Yumi setup available after the welcome message and retires it once an agent is added', async () => {
-  h.ws.agents = [{ agentName: 'yumi', builtin: true, status: 'online' }];
-  h.ws.sessions = [{ sessionId: 'welcome', title: 'Welcome', status: 'active', participants: ['yumi'] }];
-  h.threads.welcome = [msg('welcome-greeting', 'welcome', {
-    senderName: 'yumi', senderType: 'agent', metadata: { onboarding: 'agent_location' },
-  })];
-  await open('welcome');
-  expect(container.querySelector('[data-yumi-guide]')).toBeNull();
-
-  await act(async () => deliver('welcome', msg('setup-question', 'welcome')));
-  expect(container.querySelector('[data-yumi-guide="true"]')).not.toBeNull();
-
-  h.ws.agents = [
-    { agentName: 'yumi', builtin: true, status: 'online' },
-    { agentName: 'codex', builtin: false, status: 'offline' },
-  ];
-  await open('welcome');
-  expect(container.querySelector('[data-yumi-guide="false"]')).not.toBeNull();
 });

@@ -3,7 +3,6 @@
  * The Share button at the top right of the artifact panel. Pick what to
  * share — the open artifact, or any file or document of the thread — then
  * copy its workspace link for members, or publish a public link to a
- * snapshot of it, optionally expiring (PublicLinkSection). "Manage access"
  * opens the full people / visibility dialog.
  */
 import { useEffect, useState } from 'react';
@@ -12,16 +11,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SelectGroup, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArtifactShareDialog, isWebPage } from '@/components/sharing/artifact-share';
-import { PublicLinkSection, prefetchPublicShare } from '@/components/sharing/public-link-section';
-import { LIVE_PREVIEW_TYPE } from '@/lib/live-previews';
+import { ArtifactShareDialog } from '@/components/sharing/artifact-share';
 import { basename } from '@/components/files/file-utils';
 import { workspaceApi } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { resourcePath } from '@/lib/resource-link';
 import { shareOrigin } from '@/lib/share-origin';
 import { sameArtifact, type ArtifactReference } from '@/lib/thread-artifacts';
-import { projectDisplayName } from '@/lib/web-projects';
 import { useWorkspace } from '@/lib/workspace-context';
 
 export type ShareableArtifact = { ref: ArtifactReference & { kind: 'file' | 'knowledge' }; title: string };
@@ -39,27 +35,22 @@ export function ArtifactShareButton({ choices, selected }: { choices: ShareableA
   const options = opened && !choices.some(c => sameArtifact(c.ref, opened))
     ? [{ ref: opened as ShareableArtifact['ref'], title: '' }, ...choices]
     : choices;
+  const first = opened ?? options[0]?.ref;
   const [pick, setPick] = useState<string | null>(null);
-  const first = opened || options[0]?.ref || null;
   // Opening the menu starts on whatever is open in the panel, set with the
   // open itself so the first frame already shows its sections.
   const openMenu = (next: boolean) => {
     if (next) setPick(first ? key(first) : null);
     setOpen(next);
   };
-  // Its public link state is read ahead (the panel opening it, a hover on
-  // Share), so the menu opens complete instead of on "Loading…".
-  const warm = () => { if (first && first.kind !== 'browser') prefetchPublicShare(first.kind, first.id); };
-  useEffect(() => { if (opened && opened.kind !== 'browser') prefetchPublicShare(opened.kind, opened.id); }, [opened?.kind, opened?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const current = options.find(o => key(o.ref) === pick) || null;
   const file = current?.ref.kind === 'file' ? files.find(f => f.id === current.ref.id) : undefined;
   const entry = current?.ref.kind === 'knowledge' ? knowledge.find(k => k.id === current.ref.id) : undefined;
-  const name = file ? projectDisplayName(basename(file.filename), file.contentType) : entry ? entry.title : current?.title || '';
+  const name = file ? basename(file.filename) : entry ? entry.title : current?.title || '';
   const label = (o: ShareableArtifact) => {
     if (o.title) return o.title;
     const f = o.ref.kind === 'file' ? files.find(x => x.id === o.ref.id) : undefined;
-    if (f) return projectDisplayName(basename(f.filename), f.contentType);
+    if (f) return basename(f.filename);
     return knowledge.find(x => x.id === o.ref.id)?.title || o.ref.id;
   };
 
@@ -77,7 +68,7 @@ export function ArtifactShareButton({ choices, selected }: { choices: ShareableA
   return <>
     <Popover open={open} onOpenChange={openMenu}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={t('artifactPanel.share')} data-testid="artifact-share-button" onPointerEnter={warm} onFocus={warm}>
+        <Button variant="outline" size="sm" aria-label={t('artifactPanel.share')} data-testid="artifact-share-button">
           <Share2 className="size-3.5" />
           <span className="hidden sm:inline">{t('artifactPanel.share')}</span>
         </Button>
@@ -102,7 +93,6 @@ export function ArtifactShareButton({ choices, selected }: { choices: ShareableA
                 <Link className="size-3.5" />{t('artifactPanel.copyWorkspaceLink')}
               </Button>
             </section>
-            {file?.contentType !== LIVE_PREVIEW_TYPE && <PublicLinkSection key={key(current.ref)} kind={current.ref.kind} id={current.ref.id} webPage={isWebPage(file?.contentType, name)} />}
             {(file || entry) && (
               <Button size="sm" variant="ghost" className="w-full text-muted-foreground" onClick={() => { setOpen(false); setManage(true); }}>
                 <Users className="size-3.5" />{t('artifactPanel.manageAccess')}
@@ -122,7 +112,6 @@ export function ArtifactShareButton({ choices, selected }: { choices: ShareableA
       effectiveVisibility={file.effectiveVisibility}
       canManage={file.canManage}
       canInherit={!!file.channelName}
-      contentType={file.contentType}
       onVisibilityChange={async (v) => { await workspaceApi.updateFileVisibility(file.id, v); await refreshFiles(); }}
     />}
     {entry && <ArtifactShareDialog

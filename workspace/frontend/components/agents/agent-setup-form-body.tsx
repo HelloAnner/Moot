@@ -16,7 +16,7 @@ import type { AgentSetupForm } from './use-agent-setup-form';
 export function AgentSetupFormBody({ form, props }: { form: AgentSetupForm; props: AgentSetupProps }) {
   const t = useT();
   const { node, api, extensions, editAgent, onManageAgent, onChanged } = props;
-  const { isEdit, selected, selectedEntry, selectedStatus, detail, byok, byokState, nativeCreds, baseUrl, creds, canRename, busy } = form;
+  const { isEdit, selected, selectedEntry, selectedStatus, detail, byok, nativeCreds, baseUrl, creds, canRename, busy } = form;
   const configured = !!extensions?.configuration;
   const sameType = node.agents.filter((agent) => agent.type === selected);
   const { pickerModels } = creds;
@@ -29,7 +29,7 @@ export function AgentSetupFormBody({ form, props }: { form: AgentSetupForm; prop
       {/* Config card — drawn with the Card surface (bg-card, hairline ring,
           rounded-xl) so it matches every other card; a real <fieldset> is
           kept so `disabled` covers all fields while busy. */}
-      <fieldset disabled={busy} className={extensions?.compact ? 'flex min-w-0 flex-col gap-5' : 'flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10'}>
+      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10">
         {!configured && <AgentStatusHint form={form} node={node} />}
 
         {detail?.provider_locked && selectedStatus !== 'ready' && <ProviderLockedHow form={form} />}
@@ -59,13 +59,12 @@ export function AgentSetupFormBody({ form, props }: { form: AgentSetupForm; prop
           </Alert>
         )}
 
-        {byok && <ByokSection form={form} node={node} editAgent={editAgent} extensions={extensions} />}
+        {byok && <ByokSection form={form} node={node} editAgent={editAgent} />}
 
         {creds.customCodex && <CodexModeField form={form} />}
 
-        {/* Model — curated dropdown; hidden while a saved model access is
-            driving the list (its live models replace the curated set). */}
-        {!configured && pickerModels && !(byok && byokState.accessId) && !baseUrl.trim() && !(creds.keepCurrent && byok) && (
+        {/* The curated list applies to the default endpoint. */}
+        {!configured && pickerModels && !baseUrl.trim() && !(creds.keepCurrent && byok) && (
           <CuratedModelField form={form} pickerModels={pickerModels} />
         )}
 
@@ -74,9 +73,9 @@ export function AgentSetupFormBody({ form, props }: { form: AgentSetupForm; prop
         {!extensions?.inlineWorkingDirectory && <WorkingDirectoryField form={form} api={api} node={node} extensions={extensions} />}
 
         {/* Credentials — optional (BYOK agents configure them above instead) */}
-        {!configured && !byok && (nativeCreds.length > 0
+        {!configured && (nativeCreds.length > 0
           ? <NativeCredentialFields form={form} />
-          : <OptionalCredentialFields form={form} editAgent={editAgent} />)}
+          : !byok && <OptionalCredentialFields form={form} editAgent={editAgent} />)}
       </fieldset>
     </>
   );

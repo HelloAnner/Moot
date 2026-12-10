@@ -51,8 +51,6 @@ export function runtimeStatus(rt: import('@/lib/types').NodeRuntime | undefined,
 }
 
 // ── Marketplace building blocks (Add-agent gallery) ─────────────────────────
-// Shared by the gallery (agent-setup-market) and the desktop app's compact
-// picker (agent-setup-compact).
 
 export type GalleryStatus = ReturnType<typeof runtimeStatus>;
 

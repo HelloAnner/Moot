@@ -18,7 +18,7 @@ const {
 } = require('../src/adapters/decision-log');
 const {
   buildClaudeSystemPrompt,
-  buildOpenclawSystemPrompt,
+  buildWorkspaceSystemPrompt,
   buildOpenCodeSystemPrompt,
   buildClaudeSkillMd,
 } = require('../src/adapters/workspace-prompt');
@@ -194,7 +194,7 @@ describe('no decision log in any system prompt', () => {
   for (const [name, build, opts] of [
     ['buildClaudeSystemPrompt (mcp)', buildClaudeSystemPrompt, { ...BASE, toolMode: 'mcp' }],
     ['buildClaudeSystemPrompt (skills)', buildClaudeSystemPrompt, { ...BASE, toolMode: 'skills' }],
-    ['buildOpenclawSystemPrompt', buildOpenclawSystemPrompt, SKILLS],
+    ['buildWorkspaceSystemPrompt', buildWorkspaceSystemPrompt, SKILLS],
     ['buildOpenCodeSystemPrompt', buildOpenCodeSystemPrompt, SKILLS],
   ]) {
     it(`${name} never asks the agent to create or update a decision log`, () => {

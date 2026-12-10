@@ -5,7 +5,7 @@
  *
  * Meant to be pasted into an agent a person already has open (Claude Code,
  * Codex, ...), which runs it with npx. In one step it:
- *   1. puts the launcher somewhere lasting (npx's cache is not),
+ *   1. puts the connector somewhere lasting (npx's cache is not),
  *   2. pairs this device with the workspace the code belongs to,
  *   3. creates a workspace agent of the same kind as the host, signed in the
  *      way the host is, and — for Claude Code — starting each new workspace
@@ -18,6 +18,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { requireWorkspaceEndpoint, workspaceWebUrl } = require('./workspace-client');
 const nodeCfg = require('./node-config');
 const { AUTH_MODE_KEY, CLI_LOGIN } = require('./env');
 const { defaultAgentWorkdir } = require('./paths');
@@ -99,19 +100,6 @@ function saveOpencodeTranscript(configDir, name, exported) {
   } catch {
     return null;
   }
-}
-
-/**
- * Browser URL of a workspace, matching the TUI's convention: a localhost/dev
- * endpoint serves its own web app; everything else lives on the hosted
- * dashboard.
- */
-function workspaceWebUrl(slug, endpoint) {
-  const ep = String(endpoint || '');
-  const isLocal = ep.includes('localhost') || ep.includes('127.0.0.1');
-  return isLocal
-    ? `${ep.replace(/\/+$/, '')}/${slug}`
-    : `https://workspace.openagents.org/${slug}`;
 }
 
 /**
@@ -199,12 +187,14 @@ async function join({ code, flags = {}, connector, env = process.env, print, dep
     return 1;
   }
 
+  requireWorkspaceEndpoint(connector.workspace.endpoint);
+
   // 1. Which agent is this? Decided before the code is used, so a refusal
   //    leaves it valid for another try.
   const detected = detectHostAgent(env);
   const type = flags.type || (detected && detected.type);
   if (!type) {
-    print("Could not tell which agent this is running in: no Claude Code, Codex, CodeBuddy, Gemini CLI, OpenCode or Cursor session variables are set.");
+    print("Could not tell which agent this is running in: no Claude Code, Codex or OpenCode session variables are set.");
     print('Run this from inside that agent, or name its type: agn join <code> --type <type>');
     print('To connect this machine without an agent, use: agn device connect <code>');
     return 1;
@@ -221,13 +211,13 @@ async function join({ code, flags = {}, connector, env = process.env, print, dep
     return 1;
   }
 
-  // 2. A lasting copy of the launcher, for the daemon and the login service.
+  // 2. A lasting copy of the connector, for the daemon and the login service.
   let durable = null;
   try {
     durable = ensureDurable({ nodeBin: process.execPath });
   } catch (e) {
-    print(`Warning: could not install the launcher under ~/.openagents (${e.message}).`);
-    print('The agent will run until this machine restarts; install it for good with: curl -fsSL https://openagents.org/install.sh | bash');
+    print(`Warning: could not install the connector under ~/.openagents (${e.message}).`);
+    print('Run npm install -g ./packages/agent-connector from your Moot checkout to install the connector.');
   }
 
   // 3. Pair this device, under a name for the agent that is free here.
@@ -313,7 +303,7 @@ async function join({ code, flags = {}, connector, env = process.env, print, dep
   if (flags.autostart === false) {
     autostartNote = 'off (--no-autostart): after a restart, run `agn up` to bring it back';
   } else if (!durable) {
-    autostartNote = 'off: the launcher is not installed for good (see the warning above)';
+    autostartNote = 'off: the connector is not installed for good (see the warning above)';
   } else {
     try {
       const { env: serviceVars, skipped } = autostart.serviceEnv(hostFreeEnv(env));

@@ -10,7 +10,7 @@ const w = require('../src/adapters/workspace-prompt');
 const args = { endpoint: 'https://ws.example', workspaceId: 'ws-1', token: 'tok', agentName: 'ccbot',
   channelName: 'channel-thread-a', disabledModules: new Set() };
 
-for (const name of ['buildClaudeSkillMd', 'buildCursorSkillMd', 'buildOpenCodeSkillMd', 'buildCommandCodeSkillMd', 'buildOpenclawSkillMd']) {
+for (const name of ['buildClaudeSkillMd', 'buildOpenCodeSkillMd']) {
   test(`${name} names no channel and says where to find it`, () => {
     const md = w[name](args);
     assert.ok(!md.includes('channel-thread-a'), 'the spawning thread\'s channel must not be baked in');

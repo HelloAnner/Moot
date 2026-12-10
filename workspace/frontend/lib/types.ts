@@ -8,7 +8,6 @@ export interface Workspace {
   creatorEmail: string | null;
   requireLogin: boolean;
   settings: Record<string, unknown>;
-  browserfabricApiKey: string | null;
   status: string;
   createdAt: string | null;
   lastActivityAt: string | null;
@@ -182,25 +181,6 @@ export interface PairingCode {
   expiresInSeconds: number;
 }
 
-/** A connected chat-platform bot (Slack app / Telegram bot) bridging
- * external conversations into workspace channels. */
-export interface IntegrationBinding {
-  id: string;
-  platform: 'telegram' | 'slack' | 'lark';
-  name: string | null;
-  botTokenMasked: string | null;
-  defaultAgent: string | null;
-  config: Record<string, unknown>;
-  status: 'active' | 'disabled';
-  lastError: string | null;
-  lastEventAt: string | null;
-  createdAt: string | null;
-  /** Custom Slack apps only: the Events API request URL to paste into the app. */
-  slackEventsUrl: string | null;
-  /** Lark/Feishu only: the event-subscription request URL to paste into the app. */
-  larkEventsUrl: string | null;
-}
-
 export interface WorkspaceAgent {
   agentName: string;
   /** User-set label (any script, incl. CJK). Falls back to agentName when null. */
@@ -208,7 +188,7 @@ export interface WorkspaceAgent {
   role: string;
   agentType: string | null;
   serverHost: string | null;
-  /** Device (node) the agent runs on; null for cloud agents. */
+  /** Device (node) the agent runs on; null for a manual-token join. */
   nodeId?: string | null;
   workingDir: string | null;
   description: string | null;
@@ -220,8 +200,6 @@ export interface WorkspaceAgent {
   status: string;
   lastHeartbeatAt: string | null;
   joinedAt: string | null;
-  /** True only for the built-in Yumi assistant; false/absent for all others. */
-  builtin?: boolean;
 }
 
 /** Per-skill install status stored under enabledSkills.skill_status[skillId]. */
@@ -271,19 +249,7 @@ export interface WorkspaceCustomSkill {
   workspaceSkillId?: string;
   version?: string;
   versionId?: string;
-  registrySkillId?: string;
-  forkedFromVersionId?: string;
   unavailable?: boolean;
-  /** Public listing state of this skill's registry counterpart, if published. */
-  publicVisibility?: 'public' | 'unlisted';
-}
-
-/** A ranked row on a rolling leaderboard — a public skill plus its window score. */
-export interface RegistryLeaderboardEntry extends RegistrySkill {
-  rank: number;
-  windowInstalls: number;
-  windowForks: number;
-  score: number;
 }
 
 /** One immutable version of a workspace-private skill. */
@@ -296,43 +262,6 @@ export interface WorkspaceSkillVersion {
   fileId: string;
   createdBy?: string;
   createdAt?: string;
-}
-
-export interface RegistrySkillVersion {
-  id: string;
-  version: string;
-  versionSeq: number;
-  status: 'published' | 'yanked';
-  sourceMode: 'mirrored' | 'upstream_pointer';
-  sourceRepo?: string | null;
-  sourcePath?: string | null;
-  contentSha256?: string | null;
-  packageType: 'md' | 'zip';
-  license: string;
-  attribution: Record<string, unknown>;
-  capabilities: Record<string, unknown>;
-  scanResult: Record<string, unknown>;
-  changelog?: string;
-  publishedAt?: string | null;
-}
-
-export interface RegistrySkill {
-  id: string;
-  slug: string;
-  namespace: string;
-  namespaceName: string;
-  name: string;
-  summary: string;
-  description: string;
-  category: string;
-  tags: string[];
-  visibility: 'public' | 'unlisted';
-  status: 'active';
-  forkedFromVersionId?: string | null;
-  installCount: number;
-  latestVersion?: RegistrySkillVersion | null;
-  versions?: RegistrySkillVersion[];
-  createdAt?: string | null;
 }
 
 export interface WorkspaceSession {
@@ -352,12 +281,9 @@ export interface WorkspaceSession {
   participants: string[];
   master: string | null;
   // Multi-agent collaboration mode: 'dynamic' | 'master' | 'workflow'
-  orchestrationMode: string;
   responseMode?: 'proactive' | 'passive';
   // Legacy free-text collaboration plan (superseded by structured workflows)
   orchestrationInstruction: string | null;
-  // Structured workflow driving this thread (when orchestrationMode === 'workflow')
-  workflowId: string | null;
   createdAt: string | null;
   lastEventAt: number | null; // unix ms timestamp of last message
 }
@@ -479,71 +405,6 @@ export interface KnowledgeEntry {
   canManage: boolean;
 }
 
-/**
- * The two kinds of shared-browser tab. A *permanent* tab is backed by a saved
- * BrowserFabric context: its login state survives, it stays in the tab strip
- * while its session sleeps, and it counts against the persistent quota. A
- * *temporary* tab is a plain session: it counts against the (smaller)
- * temporary quota and is closed by the backend after a period of inactivity.
- */
-export type BrowserTabKind = 'permanent' | 'temporary';
-
-/** What an agent last did in a tab — a short-lived signal (seconds), not history. */
-export interface BrowserTabActivity {
-  action: string;
-  actor: string;
-  at: string;
-  /** Thread or DM the action was explicitly made for, verified by the backend.
-   * Absent for unattributed (legacy) calls, which never open a preview on their own. */
-  channel?: string | null;
-}
-
-export interface BrowserTab {
-  artifactChannels?: string[];
-  id: string;
-  url: string;
-  title: string | null;
-  status: string;
-  createdBy: string;
-  sharedWith: string[];
-  liveUrl: string | null;
-  sessionId: string | null;
-  contextId: string | null;
-  contextName: string | null;
-  kind: BrowserTabKind;
-  activity: BrowserTabActivity | null;
-  createdAt: string | null;
-  lastActiveAt: string | null;
-  /** BrowserFabric has put this tab to sleep (idle); it wakes on the next action. */
-  asleep?: boolean;
-  connectionStatus?: 'alive' | 'dead' | 'unknown';
-}
-
-/** Live-tab quota, as enforced by BrowserFabric for the workspace's key. */
-export interface BrowserTabLimits {
-  /** The one real limit: tabs currently AWAKE vs the per-key cap. */
-  concurrent: { used: number; max: number };
-  /** Idle tabs sleep (permanent) or close (temporary) after this many minutes. */
-  idleMinutes: number;
-  /** @deprecated per-kind counts; `max` equals the concurrent cap. */
-  permanent: { used: number; max: number };
-  /** @deprecated per-kind counts; `max` equals the concurrent cap. */
-  temporary: { used: number; max: number };
-  /** @deprecated same value as idleMinutes. */
-  temporaryIdleMinutes: number;
-}
-
-export interface BrowserPersistentContext {
-  id: string;
-  name: string;
-  domain: string | null;
-  status: string;
-  createdBy: string;
-  sharedWith: string[];
-  createdAt: string | null;
-  lastUsedAt: string | null;
-}
-
 // ---------------------------------------------------------------------------
 // Shared conversation snapshots
 // ---------------------------------------------------------------------------
@@ -563,16 +424,6 @@ export interface SharedSnapshot {
   createdAt: string | null;
 }
 
-export interface ShareSummary {
-  id: string;
-  workspaceId: string;
-  channelName: string;
-  title: string | null;
-  shareToken: string;
-  messageCount: number;
-  status: string;
-  createdAt: string | null;
-}
 
 // ---------------------------------------------------------------------------
 // Todos / Tasks (agent planning)
@@ -601,139 +452,6 @@ export interface TimerItem {
   channelName: string;
   createdAt: string | null;
 }
-
-/**
- * The fields a routine is created or edited with. Shared by the dialog, the
- * workspace context and the API client so the three can't drift apart.
- * Schedule is either/or: `interval_minutes`, or `hour`/`minute`/`days`.
- */
-export interface RoutineDraft {
-  source_channel?: string;
-  name: string;
-  message: string;
-  source: string;
-  hour?: number;
-  minute?: number;
-  days?: number[];
-  interval_minutes?: number;
-  conversation_history?: string;
-}
-
-export interface RoutineRun {
-  id: string;
-  started_at: number;
-  status: 'waiting' | 'responded' | 'failed' | 'unanswered';
-  summary: string | null;
-  channel_name: string;
-}
-
-export interface RoutineItem {
-  sourceChannelName?: string | null;
-  latestRun?: RoutineRun | null;
-  id: string;
-  name: string;
-  message: string;
-  context: string | null;
-  scheduleHour: number;
-  scheduleMinute: number;
-  scheduleDays: number[] | null;
-  scheduleIntervalMinutes: number | null;
-  timezone: string;
-  nextFiresAt: string;
-  lastFiredAt: string | null;
-  /** `paused` routines stay listed but never fire; `cancelled` is terminal. */
-  status: 'active' | 'paused' | 'cancelled';
-  createdBy: string;
-  channelName: string;
-  createdAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Kanban board tasks (workspace-wide, GitHub-issue-like)
-// ---------------------------------------------------------------------------
-
-export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'need_input' | 'done';
-
-/** Live summary of a task's workflow run (which step, who's on it). */
-export interface TaskRunInfo {
-  status: 'running' | 'paused' | 'done' | 'stalled' | 'cancelled';
-  stepIndex: number;            // -1 when done/cancelled
-  stepCount: number;
-  stepName: string | null;
-  stepAssignee: string | null;
-  stepAssigneeKind: 'agent' | 'human' | null;
-  iterations: number;
-  maxIterations: number;
-}
-
-export interface KanbanTask {
-  issueId?: string | null;
-  id: string;
-  title: string;
-  description: string;
-  status: TaskStatus;
-  assignee: string | null;      // bare agent name; null = unassigned
-  workflowId: string | null;    // run via a workflow instead of a single agent
-  /** Knowledge-base entries attached as context; kickoff cites them as @knowledge:<slug>. */
-  knowledgeIds: string[];
-  /** Workspace files attached; delivered as attachments on the kickoff. */
-  fileIds: string[];
-  createdBy: string;
-  channelName: string | null;   // the hidden `task:<id>` working thread, once assigned
-  position: number;
-  /** Present on workflow tasks with a run — drives the card's progress line. */
-  run: TaskRunInfo | null;
-  /** Latest chat message in the thread; populated for need_input cards. */
-  lastMessage: string | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Workflows — reusable multi-agent collaboration templates
-// ---------------------------------------------------------------------------
-
-export interface WorkflowStepAssignee {
-  kind: 'agent' | 'human';
-  agent?: string | null;
-  human?: string | null;
-}
-
-/** "go to `target` step if `condition`" — target can point back (loop) or forward (skip). */
-export interface WorkflowStepGate {
-  condition: string;
-  target: string;   // a step id
-}
-
-export interface WorkflowStep {
-  id: string;
-  name: string;
-  instruction: string;
-  assignee: WorkflowStepAssignee;
-  gate?: WorkflowStepGate;
-  /** One shared-knowledge entry attached as this step's context (wire-format
-   * key — steps are stored verbatim; delivered as @knowledge:<slug>). */
-  knowledge_id?: string;
-}
-
-export interface Workflow {
-  id: string;
-  name: string;
-  description: string;
-  steps: WorkflowStep[];
-  maxIterations: number;
-  createdBy: string;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Inbox / Notifications
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Approvals — agents act, humans approve where it matters
-// ---------------------------------------------------------------------------
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type ApprovalKind =
@@ -855,6 +573,7 @@ export interface AgentCatalogDetail extends AgentCatalogEntry {
   /** Provider the model list comes from when the registry references one
    * (claude → anthropic); null for a list the agent's own vendor curates. */
   models_provider?: string | null;
+  models_provider_base_url?: string | null;
   /** The adapter applies a model picked in the workspace (WorkspaceMember.model). */
   workspace_model?: boolean | null;
   install?: Record<string, string>;
@@ -877,160 +596,6 @@ export interface AgentCatalogDetail extends AgentCatalogEntry {
     /** Models that need no key or sign-in at all (OpenCode Zen's `opencode/…`). */
     keyless_model_prefixes?: string[];
   } | null;
-}
-
-// ---------------------------------------------------------------------------
-// Cloud agents
-// ---------------------------------------------------------------------------
-
-export interface CloudAgentProvider {
-  name: string;
-  label: string;
-  /** OpenAI-compatible endpoint, or null for the provider's SDK default. */
-  base_url?: string | null;
-  models: CloudAgentModel[];
-  /** One-line picker summary (English) and its Chinese variant. */
-  description?: string | null;
-  description_zh?: string | null;
-  /** Where to create an API key for this provider. */
-  key_url?: string | null;
-}
-
-/** A saved inference credential (provider + key), managed in settings. */
-export interface ModelAccessEntry {
-  id: string;
-  label: string;
-  provider: string;
-  baseUrl: string | null;
-  apiKeyMasked: string;
-  createdBy: string | null;
-  status: string;
-  createdAt: string | null;
-}
-
-/** Result of POST /v1/model-probe — list mode or validate mode. */
-export interface ModelProbeResult {
-  // list mode
-  models?: CloudAgentModel[];
-  source?: 'live' | 'catalog';
-  keyOk?: boolean | null;
-  // validate mode
-  ok?: boolean;
-  latencyMs?: number;
-  reply?: string;
-  // both
-  error?: string;
-}
-
-export interface CloudAgentModel {
-  id: string;
-  category: 'chat' | 'image' | 'audio';
-  label: string;
-  supportedProtocols?: string[];
-}
-
-/** A provider that hosts agent runtimes for the workspace (Acenta). */
-export interface HostedAgentProvider {
-  name: string;
-  label: string;
-  /** False until the server is configured to reach the provider. */
-  available: boolean;
-  harness: string;
-  url: string;
-}
-
-/** One of the signed-in user's Acenta agents, as seen from this workspace. */
-export interface AcentaAgent {
-  id: string;
-  name: string;
-  agentName: string;
-  state: string;
-  tier: string | null;
-  url: string;
-  /** Acenta's launch page while the agent waits for sign-in or payment. */
-  launchUrl: string | null;
-  inThisWorkspace: boolean;
-  workspaces: number;
-  workspaceLimit: number;
-}
-
-export interface AcentaAccount {
-  /** False until the user has an Acenta account (same OpenAgents sign-in or email). */
-  hasAccount: boolean;
-  agents: AcentaAgent[];
-  agentLimit: number;
-}
-
-/** How one Acenta agent is paid for. */
-export interface AcentaAgentUsage {
-  id: string;
-  /** included: no charge for this account; usage: from the balance; pass: monthly pass; subscription: monthly card plan. */
-  mode: 'included' | 'usage' | 'pass' | 'subscription';
-  tier: string | null;
-  status: string | null;
-  spentThisMonthCents: number;
-  /** When a monthly pass ends. */
-  renewalAt: string | null;
-}
-
-/** The signed-in user's Acenta balance and this month's spend. */
-export interface AcentaUsage {
-  hasAccount: boolean;
-  billingEnabled: boolean;
-  balanceEnabled: boolean;
-  balanceCents: number;
-  spentThisMonthCents: number;
-  autoTopup: boolean;
-  agents: AcentaAgentUsage[];
-  /** Acenta's dashboard, where the balance is topped up and plans are changed. */
-  manageUrl: string | null;
-  /** A time-limited Acenta offer (e.g. Black Friday) while it runs. */
-  offer?: AcentaOffer | null;
-}
-
-/** A time-limited Acenta offer for new customers' first monthly agent. */
-export interface AcentaOffer {
-  name: string;
-  percentOff: number;
-  months: number;
-  tiers: string[] | null;
-  endsAt: string;
-  /** False once this user has had a monthly agent (the offer is for new customers). */
-  eligible: boolean;
-  url: string | null;
-  monthlyPrices?: Record<string, { price_cents: number; offer_cents: number }>;
-}
-
-/** An agent whose runtime a provider hosts; it joins like any other agent. */
-export interface HostedAgent {
-  agentName: string;
-  displayName: string;
-  provider: string;
-  status: 'launching' | 'setup' | 'active' | 'terminating' | 'linked' | 'starting' | 'attention' | 'offline';
-  /** Added here from the owner's Acenta account; removing only disconnects it. */
-  linked?: boolean;
-  externalId?: string | null;
-  /** Acenta launch page (sign-in and payment) while status is "setup". */
-  setupUrl: string | null;
-  /** From the agent's own heartbeats. */
-  presence: 'online' | 'offline';
-  ownerEmail: string;
-  createdAt: string | null;
-}
-
-export interface CloudAgentConfig {
-  agentName: string;
-  provider: string;
-  model: string;
-  category: 'chat' | 'image' | 'audio';
-  apiKeyMasked: string;
-  baseUrl: string | null;
-  systemPrompt: string | null;
-  maxTokens: number | null;
-  status: string;
-  /** Server-managed built-in (Yumi): model + credentials are fixed by the server. */
-  managed?: boolean;
-  createdAt: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1062,7 +627,7 @@ export interface NetworkAgent {
   status: string;
   agent_type: string | null;
   server_host: string | null;
-  /** Device (node) the agent runs on; null for cloud agents. */
+  /** Device (node) the agent runs on; null for a manual-token join. */
   node_id?: string | null;
   working_dir: string | null;
   description: string | null;
@@ -1071,8 +636,6 @@ export interface NetworkAgent {
   model?: string | null;
   last_heartbeat_at: string | null;
   joined_at: string | null;
-  /** True only for the built-in Yumi assistant; false/absent for all others. */
-  builtin?: boolean;
 }
 
 export interface NetworkChannel {
@@ -1084,10 +647,8 @@ export interface NetworkChannel {
   address: string;
   title: string | null;
   master: string | null;
-  orchestration_mode?: string;
   response_mode?: 'proactive' | 'passive';
   orchestration_instruction?: string | null;
-  workflow_id?: string | null;
   participants: string[];
   created_at: number | null;
   last_event_at: number | null;
@@ -1202,7 +763,6 @@ export function networkAgentToWorkspaceAgent(agent: NetworkAgent): WorkspaceAgen
     status: agent.status,
     lastHeartbeatAt: agent.last_heartbeat_at || null,
     joinedAt: agent.joined_at || null,
-    builtin: agent.builtin ?? false,
     ...collabAgentFields(agent),  // v1.1 M1: ownership / visibility / runtime
   };
 }
@@ -1233,10 +793,8 @@ export function networkChannelToSession(ch: NetworkChannel, workspaceId: string)
     isChannel: ch.is_channel || false,
     participants: ch.participants,
     master: ch.master,
-    orchestrationMode: ch.orchestration_mode || 'dynamic',
     responseMode: ch.response_mode || 'proactive',
     orchestrationInstruction: ch.orchestration_instruction ?? null,
-    workflowId: ch.workflow_id ?? null,
     createdAt: ch.created_at ? new Date(ch.created_at).toISOString() : null,
     lastEventAt: ch.last_event_at,
     unreadCount: ch.unread_count,
@@ -1277,7 +835,7 @@ export type AgentVisibility = 'team' | 'personal';
 export type ChannelVisibility = 'workspace' | 'private' | 'public';
 /** Whose credits a shared request burns. Null = not declared (treated as owner). */
 export type CostOwner = 'owner' | 'workspace' | 'requester';
-/** Derived from the agent's node: null for cloud agents / unknown. */
+/** Derived from the agent's node: null when unknown. */
 export type AgentRuntimeStatus = 'online' | 'offline' | null;
 
 export interface NetworkAgent {
@@ -1378,7 +936,6 @@ export interface SharePreview {
   message_count: number;
   files: { id: string; filename: string }[];
   knowledge_refs: string[];
-  snapshot_available: boolean;
 }
 
 /** One card in GET /v1/agents/directory. */
@@ -1433,7 +990,7 @@ export interface AgentProfileUpdate {
   cost_owner?: CostOwner;
 }
 
-export type InviteTargetKind = 'agent' | 'channel' | 'task';
+export type InviteTargetKind = 'agent' | 'channel';
 
 // ── v1.1 permission model — security groups, grants, thread access ───────────
 // Spec: workspace/docs/permission-model-v1.md §4/§5. Wire shapes are snake_case
@@ -1482,47 +1039,11 @@ export interface GroupDeleteImpact {
   members: number;
 }
 
-export type ResourceKind = 'service' | 'channel' | 'agent' | 'file' | 'knowledge' | 'browser_context';
+export type ResourceKind = 'service' | 'channel' | 'agent' | 'file' | 'knowledge';
 export type GrantRight = 'read' | 'act' | 'share';
 
 /** GET/POST/DELETE /v1/files/{id}/public-link — an "anyone with the link"
  *  view link. `token` is only returned to people who can manage the file. */
-/** What a public link can point at: a workspace file (web projects too) or
- *  a knowledge document. */
-export type PublicShareKind = 'file' | 'knowledge';
-
-/** GET /v1/public-shares */
-export interface PublicShareState {
-  link: {
-    active: true;
-    created_at: string | null;
-    /** When the copy the link serves was taken. */
-    snapshot_at: string | null;
-    expires_at: string | null;
-    token?: string;
-    url?: string;
-    created_by?: string;
-  } | null;
-  can_manage: boolean;
-}
-
-/** GET /v1/public/shares/{token} — no auth. */
-export interface PublicShareInfo {
-  kind: PublicShareKind;
-  title: string;
-  filename: string;
-  content_type: string;
-  size: number;
-  /** When the copy was taken. */
-  shared_at: string | null;
-  expires_at: string | null;
-  web_project: boolean;
-  /** Where an HTML page or web project renders, on the separate share
-   *  domain; null when none is configured. */
-  render_url: string | null;
-  /** Where the link lives: the share domain's own page when there is one. */
-  public_url?: string;
-}
 
 /** GET /v1/grants */
 export interface ResourceGrant {
@@ -1710,13 +1231,6 @@ export interface IssueDetail extends WorkspaceIssue {
   threads: IssueThread[];
   participants: { source: string; name: string; owner_email?: string | null; owner_name?: string | null; request_access?: 'yes' | 'approval' | 'no' }[];
 }
-
-export interface AgentService {
-  id: string; agent_name: string; owner_email: string; name: string; description: string;
-  instructions?: string; example_requests: string[]; required_inputs: string | null;
-  request_approver_email: string | null; can_manage: boolean;
-}
-export type AgentServiceInput = Pick<AgentService, 'agent_name' | 'name' | 'description' | 'example_requests' | 'required_inputs' | 'request_approver_email'> & { instructions: string };
 
 export type MessageReaction = { emoji: string; count: number; mine: boolean };
 

@@ -2,8 +2,8 @@
 
 import { use, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { ArrowLeft, KeyRound, Lock, LogIn } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { ArrowLeft, KeyRound, Lock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
@@ -12,12 +12,10 @@ import { AdminSettingsContext, canAdminister, canAccessSettingsSection, type Adm
 import { SettingsNav } from '@/components/settings/settings-nav';
 import { workspaceApi } from '@/lib/api';
 import type { Workspace, WorkspaceMe } from '@/lib/types';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
-import { LOCAL_AUTH } from '@/lib/auth-mode';
-import { goToCentralLogin, redirectToLogin } from '@/lib/auth-redirects';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
+import { redirectToLogin } from '@/lib/auth-redirects';
 import { roleLabel } from '@/lib/roles';
 import { useT } from '@/lib/i18n';
-import { readWorkspaceCookie } from '@/lib/workspace-cookie';
 
 /** A whole-screen message (sign in, no access, failed or still loading). */
 function FullPageState({ children }: { children: React.ReactNode }) {
@@ -31,19 +29,10 @@ function FullPageState({ children }: { children: React.ReactNode }) {
 function SettingsShell({ workspaceId, children }: { workspaceId: string; children: React.ReactNode }) {
   const t = useT();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const { user, idToken, loading: authLoading, isOpenAgentsDomain, signIn } = useOpenAgentsAuth();
+  const { idToken, loading: authLoading } = useWorkspaceAuth();
 
-  const urlToken = LOCAL_AUTH ? null : searchParams.get('token');
-  const query = urlToken ? `?token=${encodeURIComponent(urlToken)}` : '';
-
-  // ── Credential resolution: ?token= → oa_workspace cookie → account lookup ──
-  // null = still resolving; '' = no workspace token (bearer-only or anonymous).
   const [token, setToken] = useState<string | null>(null);
   useEffect(() => {
-    if (urlToken) { setToken(urlToken); return; }
-    const fromCookie = LOCAL_AUTH ? null : readWorkspaceCookie(workspaceId)?.token;
-    if (fromCookie) { setToken(fromCookie); return; }
     if (authLoading) return;
     if (idToken) {
       let cancelled = false;
@@ -58,7 +47,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
       return () => { cancelled = true; };
     }
     setToken('');
-  }, [urlToken, workspaceId, idToken, authLoading]);
+  }, [workspaceId, idToken, authLoading]);
 
   // ── Load workspace + caller role once credentials are settled ──
   const credentialKey = `${workspaceId}:${idToken || ''}:${token ?? ''}`;
@@ -68,7 +57,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
   const [error, setError] = useState<'denied' | 'load' | null>(null);
 
   useEffect(() => {
-    if (token === null || authLoading || (isOpenAgentsDomain && (!user || !idToken))) return;
+    if (token === null || authLoading || !idToken) return;
     workspaceApi.configure(workspaceId, token, idToken || undefined);
     let cancelled = false;
     Promise.all([workspaceApi.getWorkspace(), workspaceApi.getMe()])
@@ -85,7 +74,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
         setError(msg.includes('API 401') || msg.includes('API 403') ? 'denied' : 'load');
       });
     return () => { cancelled = true; };
-  }, [token, workspaceId, idToken, authLoading, isOpenAgentsDomain, user, credentialKey]);
+  }, [token, workspaceId, idToken, authLoading, credentialKey]);
 
   const refreshWorkspace = useCallback(async () => {
     setWorkspace(await workspaceApi.getWorkspace());
@@ -93,33 +82,15 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
 
   const ctxValue = useMemo<AdminSettingsValue | null>(() => {
     if (!workspace || !me || loadedFor !== credentialKey) return null;
-    return { workspaceId, workspace, me, token: token || '', refreshWorkspace, query };
-  }, [workspaceId, workspace, me, token, refreshWorkspace, query, loadedFor, credentialKey]);
+    return { workspaceId, workspace, me, token: token || '', refreshWorkspace, query: '' };
+  }, [workspaceId, workspace, me, token, refreshWorkspace, loadedFor, credentialKey]);
 
   useEffect(() => {
-    if (!authLoading && isOpenAgentsDomain && (!user || !idToken)) redirectToLogin();
-  }, [authLoading, isOpenAgentsDomain, user, idToken]);
-  if (authLoading || (isOpenAgentsDomain && (!user || !idToken))) return null;
+    if (!authLoading && !idToken) redirectToLogin();
+  }, [authLoading, idToken]);
+  if (authLoading || !idToken) return null;
 
   if (error === 'denied') {
-    // A signed-out visitor on the hosted domain may simply need to log in.
-    if (isOpenAgentsDomain && !user && !authLoading) {
-      return (
-        <FullPageState>
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><LogIn /></EmptyMedia>
-            <EmptyTitle>{t('workspaceGate.signInTitle')}</EmptyTitle>
-            <EmptyDescription>{t('workspaceGate.signInBody')}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="lg" onClick={() => goToCentralLogin(signIn)}>
-              <LogIn data-icon="inline-start" />
-              {t('workspaceGate.logIn')}
-            </Button>
-          </EmptyContent>
-        </FullPageState>
-      );
-    }
     return (
       <FullPageState>
         <EmptyHeader>
@@ -129,7 +100,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" asChild>
-            <Link href={`/${workspaceId}${query}`}>{t('admin.backToWorkspace')}</Link>
+            <Link href={`/${workspaceId}`}>{t('admin.backToWorkspace')}</Link>
           </Button>
         </EmptyContent>
       </FullPageState>
@@ -173,7 +144,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
         <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur-sm">
           <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
             <Button variant="ghost" size="sm" asChild className="text-muted-foreground">
-              <Link href={`/${workspaceId}${query}`} aria-label={t('admin.backToWorkspace')}>
+              <Link href={`/${workspaceId}`} aria-label={t('admin.backToWorkspace')}>
                 <ArrowLeft data-icon="inline-start" />
                 <span className="hidden sm:inline">{t('admin.backToWorkspace')}</span>
               </Link>
@@ -194,7 +165,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
         </header>
 
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6 md:flex-row md:gap-10">
-          <SettingsNav workspaceId={workspaceId} me={ctxValue.me} pathname={pathname} query={query} />
+          <SettingsNav workspaceId={workspaceId} me={ctxValue.me} pathname={pathname} query="" />
           <main className="min-w-0 flex-1 pb-16">{sectionAllowed ? children : (
             <Empty className="border">
               <EmptyHeader>
@@ -203,7 +174,7 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
                 <EmptyDescription>{t('admin.adminRequired')}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button variant="outline" asChild><Link href={`/${workspaceId}/settings/profile${query}`}>{t('userMenu.personalSettings')}</Link></Button>
+                <Button variant="outline" asChild><Link href={`/${workspaceId}/settings/profile`}>{t('userMenu.personalSettings')}</Link></Button>
               </EmptyContent>
             </Empty>
           )}</main>

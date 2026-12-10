@@ -6,13 +6,13 @@ import Page from '../app/[workspaceId]/page';
 import { clearWorkspaceSnapshots } from './workspace-snapshot';
 const mocks = vi.hoisted(() => ({ token: 'A', list: vi.fn() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
-vi.mock('@/lib/openagents-auth-context', () => ({ useOpenAgentsAuth: () => ({ user:{email:'test@example.test'}, idToken:mocks.token, loading:false, isOpenAgentsDomain:true }) }));
+vi.mock('@/lib/workspace-auth-context', () => ({ useWorkspaceAuth: () => ({ user:{email:'test@example.test'}, idToken:mocks.token, loading:false }) }));
 vi.mock('@/lib/account-api', () => ({ listAccountWorkspaces: (...args: unknown[]) => mocks.list(...args) }));
 vi.mock('@/lib/workspace-context', () => ({ WorkspaceProvider: ({children}:React.PropsWithChildren) => children, useWorkspace: () => ({currentUser:{name:'Test'},setUserName:vi.fn()}) }));
 vi.mock('@/components/layout/layout-context', () => ({ LayoutProvider: ({children}:React.PropsWithChildren) => children }));
 vi.mock('@/components/layout/wrapper', () => ({ Wrapper: () => React.createElement('div', null, 'Workspace opened') }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key:string) => key }));
-vi.mock('@/lib/auth-redirects', () => ({ redirectToLogin:vi.fn(),goToCentralLogin:vi.fn() }));
+vi.mock('@/lib/auth-redirects', () => ({ redirectToLogin:vi.fn() }));
 const roster = [{slug:'test',workspaceId:'test',token:'workspace-key',role:'owner'}];
 it('opens normally with a stable login token', async () => {
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true}); clearWorkspaceSnapshots(); mocks.token='A'; mocks.list.mockResolvedValue(roster);

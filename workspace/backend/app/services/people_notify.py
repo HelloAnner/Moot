@@ -1,21 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-Slack-like notifications for people: direct messages and @mentions.
+Workspace notifications for people: direct messages and @mentions.
 
 Called from `POST /v1/events` right after a `workspace.message.posted` commit.
-Two cases produce an inbox notification addressed to one person (and, through
-`notify()`, a push scoped to that person's devices):
+Two cases produce an inbox notification addressed to one person:
 
   * **DM to a person** — `visibility=direct`, target `human:<email>`. The
     notification's `channel_name` is the DM session id the frontend uses:
     ``"dm:" + ",".join(sorted([source, target]))``. Bursts collapse: another
     message from the same sender while an earlier DM notification is still
-    unread (and under 10 minutes old) refreshes that row instead of adding one,
-    and does not buzz the phone again.
+    unread (and under 10 minutes old) refreshes that row instead of adding one.
   * **Mention in a thread** — target `channel/<name>`. Recipients are the
     union of `payload.mentioned_humans` (emails from the web composer),
     `@<email>` tokens and `@<key>` tokens (display-name slug / email local
-    part, see `push._workspace_human_keys`). Only people who can view the
+    part). Only people who can view the
     thread are notified — a private thread never leaks to a non-participant.
     A standalone @all adds only joined human participants, excluding the sender.
 
@@ -236,8 +234,6 @@ def _notify_dm(db: Session, workspace: Workspace, event: dict) -> int:
         channel_name=session,
         title=title,
         message=message,
-        reason="mention",
-        push=True,
     )
     return 1
 
@@ -246,9 +242,66 @@ def _notify_dm(db: Session, workspace: Workspace, event: dict) -> int:
 # Mentions in threads
 # ---------------------------------------------------------------------------
 
+def _extract_mentions(content: str, handles) -> set[str]:
+    """Match known handles using ASCII boundaries, including next to CJK text."""
+    if not content:
+        return set()
+    names = sorted({h for h in handles if h}, key=len, reverse=True)
+    if not names:
+        return set()
+    alt = "|".join(re.escape(n) for n in names)
+    pattern = rf"(?<![a-zA-Z0-9_@.+-])@({alt})(?![a-zA-Z0-9_@+-]|\.[a-zA-Z0-9_])"
+    return {m.lower() for m in re.findall(pattern, content, re.IGNORECASE)}
+
+
+def _workspace_human_keys(db, workspace_id: str) -> dict[str, str]:
+    """Build the mention-resolution table for humans in this workspace.
+
+    Maps every plausible thing a person might type after `@` to that
+    human's email. Two keys are generated per collaborator:
+
+      • `email-local-part` — e.g. `bary@peakmojo.com` → "bary".
+      • `display_name_slug` — e.g. "Bary Huang" → "bary-huang",
+        falling back to "bary" (the first word lowercased) so the most
+        common shorthand also resolves.
+
+    """
+    keys: dict[str, str] = {}
+    # v1.1 members (membership rows → users) first, then legacy collaborator
+    # rows, so a collaborator's roster display name wins on collisions.
+    from app.models import User, WorkspaceMembership
+    rows = list(db.execute(
+        select(User.email, User.display_name)
+        .join(WorkspaceMembership, WorkspaceMembership.user_id == User.id)
+        .where(WorkspaceMembership.workspace_id == workspace_id)
+    ).all())
+    rows += list(db.execute(
+        select(WorkspaceCollaborator.email, WorkspaceCollaborator.display_name)
+        .where(WorkspaceCollaborator.workspace_id == workspace_id)
+    ).all())
+    for email, display_name in rows:
+        if not email:
+            continue
+        email_l = email.strip().lower()
+        local = email_l.split("@", 1)[0]
+        if local:
+            keys[local] = email_l
+        if display_name:
+            cleaned = display_name.strip().lower()
+            if cleaned:
+                # Whole-name slug (spaces → hyphens, drop non-word/hyphen)
+                slug = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
+                if slug:
+                    keys[slug] = email_l
+                # First word — most common shorthand ("@bary" for "Bary Huang")
+                first = cleaned.split()[0]
+                if first:
+                    keys[first] = email_l
+    return keys
+
+
 def mentioned_people(db: Session, workspace_id: str, payload: dict) -> Set[str]:
     """Emails of people a message mentions (not yet filtered by access)."""
-    from app.services.push import _extract_mentions, _workspace_human_keys
 
     out: Set[str] = set()
     raw = payload.get("mentioned_humans")
@@ -311,8 +364,6 @@ def _notify_mentions(db: Session, workspace: Workspace, event: dict) -> int:
             channel_name=channel_name,
             title=f"{name} mentioned you in {thread_title}",
             message=message,
-            reason="mention",
-            push=True,
         )
         count += 1
     return count

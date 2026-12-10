@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { workspaceApi } from '@/lib/api';
-import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
+import { useWorkspaceAuth } from '@/lib/workspace-auth-context';
 import { createFileThumbnail } from './file-thumbnail';
 
 /**
@@ -114,7 +114,7 @@ function snapshot(key: string) {
  * but still returns a URL that's already cached.
  */
 export function useFileObjectUrl(fileId?: string, { enabled = true, thumbnail = false }: { enabled?: boolean; thumbnail?: boolean } = {}) {
-  const { user, idToken } = useOpenAgentsAuth();
+  const { user, idToken } = useWorkspaceAuth();
   // Keyed by who is looking, not by their sign-in token: that token is
   // refreshed every hour, and keying on it emptied the cache (every
   // thumbnail flickered and downloaded again) each time.

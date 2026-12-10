@@ -15,7 +15,7 @@ def notify_issue_completion(db, workspace_id: str, event: dict) -> bool:
     Lock the event to serialize duplicate deliveries, without a schema change.
     Returns True for a linked issue completion even when no recipient remains.
     """
-    from app.services.push import _COMPLETED_STATUS_KINDS, _is_intermediate_step, _structured_status_kind
+    from app.services.status_messages import COMPLETED_STATUS_KINDS, is_intermediate_step, structured_status_kind
 
     if event.get('type') != 'workspace.message.posted' or not str(event.get('source', '')).startswith('openagents:'):
         return False
@@ -25,9 +25,9 @@ def notify_issue_completion(db, workspace_id: str, event: dict) -> bool:
         return False
     payload = record.payload or {}
     content = str(payload.get('content') or '').strip()
-    kind = _structured_status_kind({'payload': payload, 'metadata': record.metadata_})
-    if (payload.get('message_type', 'chat') != 'chat' or not content or _is_intermediate_step(content)
-            or (kind and kind not in _COMPLETED_STATUS_KINDS)):
+    kind = structured_status_kind({'payload': payload, 'metadata': record.metadata_})
+    if (payload.get('message_type', 'chat') != 'chat' or not content or is_intermediate_step(content)
+            or (kind and kind not in COMPLETED_STATUS_KINDS)):
         return False
     if not record.target.startswith('channel/'):
         return False

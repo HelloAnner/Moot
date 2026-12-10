@@ -159,15 +159,10 @@ it('runs the sign-in bridge through a real pseudo-terminal', { skip: !['linux', 
   } finally { manager.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-it('relays Cursor and OpenCode sign-ins with the exact login each CLI needs', () => {
-  assert.deepEqual(BROWSER_LOGIN_TYPES, ['claude', 'codex', 'cursor', 'opencode']);
+it('relays OpenCode sign-ins with the exact login each CLI needs', () => {
+  assert.deepEqual(BROWSER_LOGIN_TYPES, ['claude', 'codex', 'opencode']);
   assert.deepEqual(loginMethods('opencode', 'linux'), ['chatgpt', 'copilot']);
   assert.deepEqual(loginMethods('deepseek'), []);
-  // Captured from cursor-agent 2026.11.22: a link only, the CLI polls by itself.
-  const cursorOut = 'Open a browser and navigate to this link: https://cursor.com/loginDeepControl?challenge=abc&uuid=1&mode=login&redirectTarget=cli\r\n';
-  assert.deepEqual(loginDetails('cursor', cursorOut), { url: 'https://cursor.com/loginDeepControl?challenge=abc&uuid=1&mode=login&redirectTarget=cli', code: undefined });
-  assert.equal(loginDetails('cursor', 'https://cursor.com.evil.example/loginDeepControl?x').url, undefined);
-  assert.equal(loginDetails('cursor', 'https://cursor.com/settings').url, undefined);
   // Captured from opencode 1.17.11/1.19.6 (clack prompts with box drawing).
   assert.deepEqual(loginDetails('opencode', '●  Go to: https://auth.openai.com/codex/device\n│\n●  Enter code: X51S-2VSP5\n', 'chatgpt'),
     { url: 'https://auth.openai.com/codex/device', code: 'X51S-2VSP5' });
@@ -179,8 +174,6 @@ it('relays Cursor and OpenCode sign-ins with the exact login each CLI needs', ()
 
   const { manager, proc, args } = setup();
   try {
-    manager.start('owner', 'cursor', '/bin/cursor-agent', {}, 'linux');
-    assert.match(args()[1][3], /'\/bin\/cursor-agent' 'login'$/);
     const s = manager.start('owner', 'opencode', '/bin/opencode', {}, 'linux', 'copilot');
     assert.match(args()[1][3], /'\/bin\/opencode' 'auth' 'login' '-p' 'github-copilot'$/);
     assert.equal(manager.read('owner', s.sessionId).method, 'copilot');

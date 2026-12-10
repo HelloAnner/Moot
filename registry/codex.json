@@ -85,9 +85,28 @@
       "required": false
     }
   ],
-  "models": {
-    "provider": "openai"
-  },
+  "models": [
+    {
+      "id": "gpt-5.6-sol",
+      "category": "chat",
+      "label": "GPT-5.6 Sol"
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "category": "chat",
+      "label": "GPT-5.6 Terra"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "category": "chat",
+      "label": "GPT-5.6 Luna"
+    },
+    {
+      "id": "gpt-image-2",
+      "category": "image",
+      "label": "GPT Image 2"
+    }
+  ],
   "workspace_model": true,
   "resolve_env": {
     "rules": [
@@ -106,5 +125,6 @@
     ]
   },
   "vendor": "OpenAI",
-  "tagline": "GPT-6 powered engineering from OpenAI."
+  "tagline": "GPT-6 powered engineering from OpenAI.",
+  "models_provider": "openai"
 }

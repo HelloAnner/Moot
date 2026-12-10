@@ -54,29 +54,6 @@ function envWithoutTokens(extra = {}) {
 }
 
 describe('CLI', () => {
-  it('keeps native OpenClaw test side effects inside the temporary home', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-native-home-'));
-    const hostHome = path.join(root, 'host');
-    const nativeConfig = path.join(hostHome, '.openclaw', 'openclaw.json');
-    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    fs.mkdirSync(path.dirname(nativeConfig), { recursive: true });
-    const original = { agents: { defaults: { model: { primary: 'custom/personal-model' } } } };
-    fs.writeFileSync(nativeConfig, JSON.stringify(original));
-    process.env.HOME = hostHome;
-    process.env.USERPROFILE = hostHome;
-    try {
-      runWithConfig(path.join(root, 'connector'), 'env', 'openclaw', '--set', 'LLM_API_KEY=sk-fixture');
-      assert.deepEqual(JSON.parse(fs.readFileSync(nativeConfig, 'utf8')), original);
-    } finally {
-      for (const [key, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-      assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
-      assert.ok(path.basename(root).startsWith('ac-cli-native-home-'));
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
 
   it('help', () => {
     const out = run('help');
@@ -101,14 +78,14 @@ describe('CLI', () => {
 
   it('search returns catalog entries', () => {
     const out = run('search');
-    assert.ok(out.includes('openclaw'));
+    assert.ok(out.includes('codex'));
     assert.ok(out.includes('claude'));
   });
 
   it('search with filter', () => {
     const out = run('search', 'anthropic');
     assert.ok(out.includes('claude'));
-    assert.ok(!out.includes('openclaw'));
+    assert.ok(!out.includes('codex'));
   });
 
   it('unknown command exits with error', () => {
@@ -161,9 +138,9 @@ describe('CLI', () => {
   it('env set and get', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      runWithConfig(tmpDir, 'env', 'openclaw', '--set', 'LLM_API_KEY=sk-test');
-      const out = runWithConfig(tmpDir, 'env', 'openclaw');
-      assert.ok(out.includes('LLM_API_KEY'));
+      runWithConfig(tmpDir, 'env', 'codex', '--set', 'OPENAI_API_KEY=sk-test');
+      const out = runWithConfig(tmpDir, 'env', 'codex');
+      assert.ok(out.includes('OPENAI_API_KEY'));
       assert.ok(out.includes('***')); // password field masked
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -173,15 +150,13 @@ describe('CLI', () => {
   it('env --set can be repeated and saves every pair', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      const saved = runWithConfig(tmpDir, 'env', 'deepseek',
-        '--set', 'DEEPSEEK_API_KEY=sk-test',
-        '--set', 'DEEPSEEK_BASE_URL=https://relay.example.com/v1',
-        '--set', 'DEEPSEEK_MODEL=deepseek-v4.1-flash');
-      assert.match(saved, /DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL/);
-      const out = runWithConfig(tmpDir, 'env', 'deepseek');
-      assert.match(out, /DEEPSEEK_API_KEY: \*\*\*/);
-      assert.match(out, /DEEPSEEK_BASE_URL: https:\/\/relay\.example\.com\/v1/);
-      assert.match(out, /DEEPSEEK_MODEL: deepseek-v4\.1-flash/);
+      const saved = runWithConfig(tmpDir, 'env', 'codex',
+        '--set', 'OPENAI_API_KEY=sk-test',
+        '--set', 'OPENAI_BASE_URL=https://relay.example.com/v1');
+      assert.match(saved, /OPENAI_API_KEY, OPENAI_BASE_URL/);
+      const out = runWithConfig(tmpDir, 'env', 'codex');
+      assert.match(out, /OPENAI_API_KEY: \*\*\*/);
+      assert.match(out, /OPENAI_BASE_URL: https:\/\/relay\.example\.com\/v1/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -190,10 +165,10 @@ describe('CLI', () => {
   it('env --set saves nothing when any pair is malformed', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      const out = runWithConfig(tmpDir, 'env', 'deepseek',
-        '--set', 'DEEPSEEK_MODEL=deepseek-v4.1-flash', '--set', 'oops');
+      const out = runWithConfig(tmpDir, 'env', 'codex',
+        '--set', 'OPENAI_BASE_URL=https://relay.example.com/v1', '--set', 'oops');
       assert.match(out, /Usage: --set KEY=VALUE/);
-      assert.match(runWithConfig(tmpDir, 'env', 'deepseek'), /DEEPSEEK_MODEL: \(not set\)/);
+      assert.match(runWithConfig(tmpDir, 'env', 'codex'), /OPENAI_BASE_URL: \(not set\)/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -232,19 +207,19 @@ describe('CLI', () => {
 
   it('runtimes --json judges a type with its agents\' env (OA-038)', { skip: process.platform === 'win32' }, () => {
     // The workspace saves a key on the agent, not in <type>.env; judged on the
-    // type alone a working Kimi agent was reported "Needs login".
+    // type alone a working Codex agent was reported "Needs login".
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
       const bin = path.join(tmpDir, 'bin');
       fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'kimi'), '#!/bin/sh\necho "kimi, version 1.0.0"\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\necho "codex-cli 0.120.0"\n', { mode: 0o755 });
       const env = {
         ...process.env, HOME: tmpDir, USERPROFILE: tmpDir,
         PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-        KIMI_API_KEY: '', MOONSHOT_API_KEY: '', LLM_API_KEY: '',
+        OPENAI_API_KEY: '', LLM_API_KEY: '',
       };
       const detect = () => JSON.parse(execFileSync(process.execPath,
-        [CLI, 'runtimes', '--json', '--types', 'kimi', '--config', tmpDir],
+        [CLI, 'runtimes', '--json', '--types', 'codex', '--config', tmpDir],
         { encoding: 'utf-8', timeout: 20000, env }).trim())[0];
 
       const before = detect();
@@ -252,7 +227,7 @@ describe('CLI', () => {
       assert.equal(before.ready, false);
 
       fs.writeFileSync(path.join(tmpDir, 'daemon.yaml'),
-        'version: 2\nagents:\n- name: kimi-bot\n  type: kimi\n  env: {"LLM_API_KEY":"sk-test-agent-key-1234"}\nnetworks: []\n');
+        'version: 2\nagents:\n- name: codex-bot\n  type: codex\n  env: {"LLM_API_KEY":"sk-test-agent-key-1234","LLM_BASE_URL":"https://relay.example/v1"}\nnetworks: []\n');
       const after = detect();
       assert.equal(after.ready, true);
       assert.equal(after.auth.mode, 'api_key');
@@ -263,20 +238,20 @@ describe('CLI', () => {
   });
 
   it('runtimes --json: typeReady does not count a key one agent holds', { skip: process.platform === 'win32' }, () => {
-    // A device with one DeepSeek agent on its own key reported the type ready,
+    // A device with one Codex agent on its own key reported the type ready,
     // the add form said "Ready", and the agent added next had no key at all.
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
       const bin = path.join(tmpDir, 'bin');
       fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'dsh'), '#!/bin/sh\necho "0.2.1-rc.5"\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\necho "codex-cli 0.120.0"\n', { mode: 0o755 });
       const env = {
         ...process.env, HOME: tmpDir, USERPROFILE: tmpDir,
         PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-        DEEPSEEK_API_KEY: '', LLM_API_KEY: '',
+        OPENAI_API_KEY: '', LLM_API_KEY: '',
       };
       const detect = () => JSON.parse(execFileSync(process.execPath,
-        [CLI, 'runtimes', '--json', '--types', 'deepseek', '--config', tmpDir],
+        [CLI, 'runtimes', '--json', '--types', 'codex', '--config', tmpDir],
         { encoding: 'utf-8', timeout: 20000, env }).trim())[0];
 
       const none = detect();
@@ -285,18 +260,18 @@ describe('CLI', () => {
       assert.equal(none.typeReady, false);
 
       fs.writeFileSync(path.join(tmpDir, 'daemon.yaml'),
-        'version: 2\nagents:\n- name: deepseek-keyed\n  type: deepseek\n  env: {"LLM_API_KEY":"sk-test-agent-key-1234"}\n- name: deepseek\n  type: deepseek\nnetworks: []\n');
+        'version: 2\nagents:\n- name: codex-keyed\n  type: codex\n  env: {"LLM_API_KEY":"sk-test-agent-key-1234","LLM_BASE_URL":"https://relay.example/v1"}\n- name: codex\n  type: codex\nnetworks: []\n');
       const agentKey = detect();
       assert.equal(agentKey.ready, true, 'the type still works on this device');
       assert.equal(agentKey.typeReady, false, 'a new agent does not get that key');
 
       // A key saved for the type is one every agent without its own runs on.
       fs.mkdirSync(path.join(tmpDir, 'env'));
-      fs.writeFileSync(path.join(tmpDir, 'env', 'deepseek.env'), 'DEEPSEEK_API_KEY=sk-test-type-key-5678\n');
+      fs.writeFileSync(path.join(tmpDir, 'env', 'codex.env'), 'OPENAI_API_KEY=sk-test-type-key-5678\nOPENAI_BASE_URL=https://relay.example/v1\n');
       const typeKey = detect();
       assert.equal(typeKey.ready, true);
       assert.equal(typeKey.typeReady, true);
-      assert.equal(typeKey.signedIn, null, 'DeepSeek has no sign-in to report');
+      assert.equal(typeKey.signedIn, false, 'a key is not a sign-in');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -309,25 +284,25 @@ describe('CLI', () => {
     try {
       const bin = path.join(tmpDir, 'bin');
       fs.mkdirSync(bin);
-      fs.writeFileSync(path.join(bin, 'kimi'), '#!/bin/sh\necho "kimi, version 1.0.0"\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\necho "codex-cli 0.120.0"\n', { mode: 0o755 });
       const env = {
         ...process.env, HOME: tmpDir, USERPROFILE: tmpDir,
         PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-        KIMI_API_KEY: '', MOONSHOT_API_KEY: '', LLM_API_KEY: '',
+        OPENAI_API_KEY: '', LLM_API_KEY: '',
       };
       const detect = () => JSON.parse(execFileSync(process.execPath,
-        [CLI, 'runtimes', '--json', '--types', 'kimi', '--config', tmpDir],
+        [CLI, 'runtimes', '--json', '--types', 'codex', '--config', tmpDir],
         { encoding: 'utf-8', timeout: 20000, env }).trim())[0];
       const signIn = () => {
-        const dir = path.join(tmpDir, '.kimi-code', 'credentials');
+        const dir = path.join(tmpDir, '.codex');
         fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, 'kimi-code.json'), '{"refresh_token":"rt-test-1234"}');
+        fs.writeFileSync(path.join(dir, 'auth.json'), '{"tokens":{"refresh_token":"rt-test-1234","access_token":"at-test-1234"}}');
       };
 
       assert.equal(detect().signedIn, false);
 
       fs.mkdirSync(path.join(tmpDir, 'env'));
-      fs.writeFileSync(path.join(tmpDir, 'env', 'kimi.env'), 'KIMI_API_KEY=sk-test-type-key-5678\n');
+      fs.writeFileSync(path.join(tmpDir, 'env', 'codex.env'), 'OPENAI_API_KEY=sk-test-type-key-5678\nOPENAI_BASE_URL=https://relay.example/v1\n');
       const keyOnly = detect();
       assert.equal(keyOnly.ready, true);
       assert.equal(keyOnly.signedIn, false, 'a key is not a sign-in');
@@ -337,7 +312,7 @@ describe('CLI', () => {
       assert.equal(both.auth.mode, 'api_key', 'the key still answers for the type');
       assert.equal(both.signedIn, true);
 
-      fs.rmSync(path.join(tmpDir, 'env', 'kimi.env'));
+      fs.rmSync(path.join(tmpDir, 'env', 'codex.env'));
       assert.equal(detect().signedIn, true);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -358,10 +333,10 @@ describe('CLI', () => {
   it('create prints local-only Dashboard warning when not connected', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      const out = runWithConfig(tmpDir, 'create', 'local-agent', '--type', 'kimi');
+      const out = runWithConfig(tmpDir, 'create', 'local-agent', '--type', 'codex');
       assert.ok(out.includes('Created local agent: local-agent'));
       assert.ok(out.includes('local-only'));
-      assert.ok(out.includes('Workspace Dashboard'));
+      assert.ok(out.includes('Moot workspace'));
       // Points the user at the next command, scoped to the new agent name.
       assert.ok(out.includes('agn connect local-agent'));
     } finally {
@@ -372,7 +347,7 @@ describe('CLI', () => {
   it('connect with explicit token is accepted (backward compatible)', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      runWithConfig(tmpDir, 'create', 'conn-agent', '--type', 'kimi');
+      runWithConfig(tmpDir, 'create', 'conn-agent', '--type', 'codex');
       const { stdout } = runCapture(
         { env: envWithoutTokens() },
         'connect', 'conn-agent', 'tok-explicit-123', '--config', tmpDir,
@@ -391,7 +366,7 @@ describe('CLI', () => {
   it('connect reads OPENAGENTS_WORKSPACE_TOKEN from env', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      runWithConfig(tmpDir, 'create', 'env-agent', '--type', 'kimi');
+      runWithConfig(tmpDir, 'create', 'env-agent', '--type', 'codex');
       const { stdout } = runCapture(
         { env: envWithoutTokens({ OPENAGENTS_WORKSPACE_TOKEN: 'tok-from-env-456' }) },
         'connect', 'env-agent', '--config', tmpDir,
@@ -408,7 +383,7 @@ describe('CLI', () => {
   it('connect without token in non-interactive mode errors and does not hang', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-cli-'));
     try {
-      runWithConfig(tmpDir, 'create', 'noenv-agent', '--type', 'kimi');
+      runWithConfig(tmpDir, 'create', 'noenv-agent', '--type', 'codex');
       // Short timeout proves the command returns immediately (never prompts).
       const { code, stdout } = runCapture(
         { env: envWithoutTokens(), timeout: 10000 },
@@ -416,7 +391,7 @@ describe('CLI', () => {
       );
       assert.equal(code, 1);
       assert.ok(stdout.includes('Workspace token is required.'));
-      assert.ok(stdout.includes('Workspace Dashboard'));
+      assert.ok(stdout.includes('Moot workspace'));
       assert.ok(stdout.includes('agn connect noenv-agent <workspace-token>'));
       // It must not have started resolving (no token was available).
       assert.ok(!stdout.includes('Resolving workspace token'));

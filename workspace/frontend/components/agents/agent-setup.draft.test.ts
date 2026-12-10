@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { messages } from '@/lib/i18n/messages/en-US';
 import { translate } from '@/lib/i18n/translate';
-import type { AgentCatalogDetail, AgentCatalogEntry, ModelAccessEntry, WorkspaceNode } from '@/lib/types';
+import type { AgentCatalogDetail, AgentCatalogEntry, WorkspaceNode } from '@/lib/types';
 import { AgentSetup, type AgentDraft, type AgentSetupApi } from './agent-setup';
 
 const t = (key: string, params?: Record<string, string | number>) => translate(messages, messages, 'en-US', key, params);
@@ -28,9 +28,8 @@ let root: Root;
 let host: HTMLDivElement;
 afterEach(async () => { if (root) await act(async () => root.unmount()); host?.remove(); });
 
-const access = { id: 'acc1', label: 'OpenAgents credits', provider: 'openai', apiKeyMasked: 'sk-d...gJn4' } as ModelAccessEntry;
 
-const deepseekDetail = { name: 'deepseek', models: [], resolve_env: { rules: [{ from: 'LLM_MODEL', to: 'DEEPSEEK_MODEL' }] } };
+const deepseekDetail = { name: 'deepseek', models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat' }], resolve_env: { rules: [{ from: 'LLM_MODEL', to: 'DEEPSEEK_MODEL' }] } };
 
 async function open({ draft, draftFailure, agents = [], detail = deepseekDetail, ready = true }: {
   draft: AgentDraft; draftFailure?: string; agents?: { name: string; type: string }[]; detail?: object; ready?: boolean;
@@ -38,17 +37,15 @@ async function open({ draft, draftFailure, agents = [], detail = deepseekDetail,
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue(detail as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([access]),
-    probeModelAccess: vi.fn().mockResolvedValue({ keyOk: true, source: 'live', models: [{ id: 'deepseek-chat', label: 'deepseek-chat' }, { id: 'deepseek-reasoner', label: 'deepseek-reasoner' }] }),
     enqueueNodeCommand: vi.fn().mockResolvedValue({ commandId: 'cmd2' }),
   } as unknown as AgentSetupApi;
   const onQueued = vi.fn();
   const node = { nodeId: 'n1', name: 'LAPTOP', launcherVersion: '0.2.198', agents, runtimes: [{ type: draft.type, installed: true, ready }] } as unknown as WorkspaceNode;
   await act(async () => root.render(createElement(AgentSetup, {
     node, catalog: [{ name: draft.type, label: draft.type } as AgentCatalogEntry], api,
-    draft, draftFailure, onBack: () => {}, onChanged: () => {}, onQueued,
+    draft, draftFailure, extensions: { local: true }, onBack: () => {}, onChanged: () => {}, onQueued,
   })));
-  // Let the catalog detail, the saved accesses and the key's models land.
+  // Let the catalog detail land.
   for (let i = 0; i < 3; i++) await act(async () => {});
   return { api, onQueued };
 }
@@ -58,7 +55,7 @@ const addButton = () => [...host.querySelectorAll('button')].find((b) => b.textC
 const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((e) => e.textContent);
 
 it('reopens a failed add as it was submitted and retries it under a new name', async () => {
-  const draft = { name: 'deepseek', type: 'deepseek', modelAccessId: 'acc1', model: 'deepseek-chat' };
+  const draft = { name: 'deepseek', type: 'deepseek', apiKey: 'sample-key', model: 'deepseek-chat' };
   const { api, onQueued } = await open({ draft, draftFailure: "Error: Agent 'deepseek' already exists\n" });
 
   expect(nameInput().value).toBe('deepseek');
@@ -79,22 +76,12 @@ it('reopens a failed add as it was submitted and retries it under a new name', a
 
   await act(async () => addButton().click());
   expect(api.enqueueNodeCommand).toHaveBeenCalledWith('n1', 'create_agent', expect.objectContaining({
-    name: 'deepseek1020', type: 'deepseek', model: 'deepseek-chat', modelAccessId: 'acc1',
+    name: 'deepseek1020', type: 'deepseek', model: 'deepseek-chat',
   }));
   expect(onQueued).toHaveBeenCalledWith(expect.objectContaining({
     name: 'deepseek1020', commandId: 'cmd2',
-    draft: expect.objectContaining({ name: 'deepseek1020', model: 'deepseek-chat', modelAccessId: 'acc1' }),
+    draft: expect.objectContaining({ name: 'deepseek1020', model: 'deepseek-chat' }),
   }));
-});
-
-it('marks the model required above the picker and says so there when it is skipped', async () => {
-  const { api } = await open({ draft: { name: 'deepseek1020', type: 'deepseek', modelAccessId: 'acc1' } });
-
-  expect(host.textContent).toContain(`${messages.connect.byokModelLabel} * ${messages.connect.requiredMark}`);
-  await act(async () => addButton().click());
-  expect(api.enqueueNodeCommand).not.toHaveBeenCalled();
-  // Under the picker only; the footer stays clear.
-  expect(alerts().filter((a) => a === messages.connect.byokModelRequired)).toHaveLength(1);
 });
 
 it('says a name is taken while it is typed', async () => {
@@ -122,7 +109,7 @@ it('reopens a failed add with the agent’s own credentials it was submitted wit
 });
 
 it('says Hermes and OpenClaw agents on a device share one key, endpoint and model', async () => {
-  const hermesDetail = { name: 'hermes', models: [], resolve_env: { rules: [{ from: 'LLM_API_KEY', to: 'OPENAI_API_KEY' }] } };
+  const hermesDetail = { name: 'hermes', models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat' }], resolve_env: { rules: [{ from: 'LLM_API_KEY', to: 'OPENAI_API_KEY' }] } };
   await open({ draft: { name: 'hermes2', type: 'hermes' }, detail: hermesDetail });
   expect(host.querySelector('[data-testid="agent-setup-shared-config"]')?.textContent).toBe(t('connect.agentSharedConfigHint', { label: 'hermes' }));
   await act(async () => root.unmount()); host.remove();

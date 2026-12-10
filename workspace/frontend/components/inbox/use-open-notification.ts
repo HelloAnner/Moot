@@ -63,11 +63,6 @@ export function useOpenNotification() {
         openView('issues');
         openMobileDetail();
         return;
-      case 'task':
-        // Task threads are hidden from the Threads list, so open the chat
-        // directly instead of looking the thread up there.
-        showThread(dest.channel, threadFilter);
-        return;
       case 'dm':
         showThread(dest.channel, 'dms');
         return;

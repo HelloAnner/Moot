@@ -1,15 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
-import { ProjectPreview } from '@/components/artifacts/project-preview';
-import { LivePreview } from '@/components/artifacts/live-preview';
-import { LIVE_PREVIEW_TYPE } from '@/lib/live-previews';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { Spinner } from '@/components/ui/spinner';
 import { useT } from '@/lib/i18n';
 import type { WorkspaceFile } from '@/lib/types';
 import { useWorkspace } from '@/lib/workspace-context';
-import { WEB_PROJECT_TYPE, projectDisplayName } from '@/lib/web-projects';
 import { DocxStage } from './docx-stage';
 import { basename, dirname, getFileKind, type FileKind } from './file-utils';
 import { ImageStage } from './image-stage';
@@ -66,8 +62,6 @@ export function FilePreviewBody({
       .sort((a, b) => basename(a.filename).localeCompare(basename(b.filename)));
   }, [files, kind, filename]);
 
-  if (contentType === WEB_PROJECT_TYPE) return <ProjectPreview id={file.id} />;
-  if (contentType === LIVE_PREVIEW_TYPE) return <LivePreview id={file.id} />;
   if (loading || (strategy === 'url' && !media.url && !media.failed)) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -149,7 +143,7 @@ export function FilePreviewBody({
 
     case 'pdf':
       return blobUrl ? (
-        <iframe src={blobUrl} title={projectDisplayName(basename(filename),contentType)} className="h-full w-full border-0" />
+        <iframe src={blobUrl} title={basename(filename)} className="h-full w-full border-0" />
       ) : null;
 
     case 'web':
@@ -157,7 +151,7 @@ export function FilePreviewBody({
         return (
           <iframe
             src={sourceUrl}
-            title={projectDisplayName(basename(filename),contentType)}
+            title={basename(filename)}
             className="h-full w-full border-0 bg-white"
             sandbox="allow-scripts allow-same-origin"
           />

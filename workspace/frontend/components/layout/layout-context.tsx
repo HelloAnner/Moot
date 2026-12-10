@@ -12,14 +12,14 @@ import {
   useTransition
 } from 'react';
 import { useWorkspace } from '@/lib/workspace-context';
-import { useThreadViewState, type BrowserView } from './use-thread-view-state';
+import { useThreadViewState } from './use-thread-view-state';
 import type { ArtifactReference } from '@/lib/thread-artifacts';
 import { requestedResource, requestedView, withoutRequestedView } from '@/lib/resource-link';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { FileSortKey, FileTypeFilter } from '@/components/files/file-utils';
 
-export type ViewMode = 'threads' | 'files' | 'issues' | 'inbox' | 'connect' | 'agents';
+export type ViewMode = 'threads' | 'files' | 'issues' | 'inbox' | 'connect';
 
 /** The Files view has two halves the folder panel switches between. */
 export type FilesSection = 'folders' | 'trash';
@@ -120,8 +120,8 @@ export const RAIL_WIDTH_EXPANDED = 208;
 
 /** On mobile, which pane is showing: the list or the detail */
 export type MobilePane = 'list' | 'detail';
-export type DeviceSetupMethod = 'desktop' | 'terminal' | 'agent';
-export type ConnectSetupRequest = { method: DeviceSetupMethod | 'cloud' };
+export type DeviceSetupMethod = 'terminal' | 'agent';
+export type ConnectSetupRequest = { method: DeviceSetupMethod };
 
 /** Which device agent's full settings to open, and the device it is on. */
 export interface EditAgentRequest {
@@ -130,12 +130,6 @@ export interface EditAgentRequest {
 }
 
 interface LayoutState {
-  selectedBrowser: ArtifactReference | null;
-  browserView: BrowserView | null;
-  browserWatchOnly: boolean;
-  /** `browser: null` clears the selection; `watchOnly` marks a preview that
-   * opened on its own and stays bound to the thread's activity. */
-  setBrowserView: (view: BrowserView, browser?: ArtifactReference | null, watchOnly?: boolean) => void;
   hasSavedThreadView: boolean;
   applyThreadArtifactDefault: (artifact: ArtifactReference | null, unavailable?: boolean) => void;
   conversationWidth: number;
@@ -157,12 +151,6 @@ interface LayoutState {
   openView: (mode: ViewMode) => void;
   openConnectSetup: (method: ConnectSetupRequest['method']) => void;
   connectSetupRequest: ConnectSetupRequest | null;
-  /** Open Connect Agents on its Cloud Agents tab. */
-  openCloudAgents: () => void;
-  /** Set by `openCloudAgents` until the connect view acts on it. */
-  cloudAgentsPending: boolean;
-  /** The connect view calls this once it has switched to Cloud Agents. */
-  consumeCloudAgents: () => void;
   /** Open Connect Agents straight on the add-agent gallery of a device. */
   openAddAgent: () => void;
   /** Set by `openAddAgent` until the connect view acts on it. */
@@ -191,19 +179,14 @@ interface LayoutState {
   isDetailExpanded: boolean;
   toggleDetailExpanded: () => void;
   /** Whether the current view has a list panel at all */
-  selectedRoutineId: string | null;
-  setSelectedRoutineId: (id: string | null) => void;
   hasListPanel: boolean;
   /** Whether the icon rail is widened to show its labels */
   isRailExpanded: boolean;
   toggleRail: () => void;
   setRailExpanded: (expanded: boolean) => void;
-  /** Show an artifact side-by-side with chat */
-  splitBrowser: boolean;
-  setSplitBrowser: (v: boolean) => void;
   /** Whether the artifact preview panel is currently showing */
-  showBrowserPreview: boolean;
-  setShowBrowserPreview: (v: boolean) => void;
+  showArtifactPreview: boolean;
+  setShowArtifactPreview: (v: boolean) => void;
   /** Whether the New Thread dialog (agent picker) is open */
   newThreadOpen: boolean;
   setNewThreadOpen: (v: boolean) => void;
@@ -237,10 +220,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   const { workspace, currentUser, currentSessionId } = useWorkspace();
   const threadView = useThreadViewState(workspace?.workspaceId || '', currentUser.id, currentSessionId || '');
-  const { selectedArtifact, selectedBrowser, browserView, browserWatchOnly, previewOpen: showBrowserPreview, conversationWidth } = threadView.state;
+  const { selectedArtifact, previewOpen: showArtifactPreview, conversationWidth } = threadView.state;
   const setSelectedArtifact = useCallback((artifact: ArtifactReference | null) => threadView.update({ selectedArtifact: artifact }), [threadView.update]);
-  const setShowBrowserPreview = useCallback((open: boolean) => threadView.update({ previewOpen: open }), [threadView.update]);
-  const setBrowserView = useCallback((view: BrowserView, browser?: ArtifactReference | null, watchOnly = false) => threadView.update({ browserView: view, browserWatchOnly: watchOnly, ...(view === 'closed' || browser === null ? { selectedBrowser: null } : browser ? { selectedBrowser: browser } : {}) }), [threadView.update]);
+  const setShowArtifactPreview = useCallback((open: boolean) => threadView.update({ previewOpen: open }), [threadView.update]);
   const setConversationWidth = useCallback((width: number) => threadView.update({ conversationWidth: width }), [threadView.update]);
   const [threadFilter, setThreadFilter] = useState<'all' | 'channels' | 'starred' | 'archived' | 'dms'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('threads');
@@ -267,12 +249,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (requestedResource(window.location.href)?.id || /\/threads\//.test(window.location.pathname) || new URLSearchParams(window.location.search).has('thread')) setMobilePane('detail');
   }, []);
-  const splitBrowser = true;
-  const handleSetSplitBrowser = (v: boolean) => { if (!v) setShowBrowserPreview(false); };
   const [isRailExpanded, setIsRailExpanded] = useState(false);
   const openArtifact = useCallback((artifact: ArtifactReference) => {
-    if (artifact.kind === 'browser') threadView.update({ selectedBrowser: artifact, browserView: 'compact', browserWatchOnly: false });
-    else threadView.update({ selectedArtifact: artifact, previewOpen: true });
+    threadView.update({ selectedArtifact: artifact, previewOpen: true });
     setMobilePane('detail');
   }, [threadView.update]);
   const [newThreadOpen, setNewThreadOpen] = useState(false);
@@ -305,7 +284,6 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
 
   // In the app-shell-4 layout the list lives *inside* the sidebar, so
   // "expand the detail pane" and "collapse the sidebar" are the same gesture.
-  const [selectedRoutineId, setSelectedRoutineId] = useState<string | null>(null);
   const hasListPanel = VIEWS_WITH_LIST.has(viewMode);
   // Default to open the first time a view is used; after that the user's own
   // choice for that view wins.
@@ -348,13 +326,6 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     setConnectSetupRequest({ method });
     openView('connect');
   };
-
-  const [cloudAgentsPending, setCloudAgentsPending] = useState(false);
-  const openCloudAgents = () => {
-    setCloudAgentsPending(true);
-    openView('connect');
-  };
-  const consumeCloudAgents = useCallback(() => setCloudAgentsPending(false), []);
 
   const [addAgentPending, setAddAgentPending] = useState(false);
   const openAddAgent = () => {
@@ -415,9 +386,6 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       openView,
       openConnectSetup,
       connectSetupRequest,
-      openCloudAgents,
-      cloudAgentsPending,
-      consumeCloudAgents,
       openAddAgent,
       addAgentPending,
       consumeAddAgent,
@@ -435,19 +403,15 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       isDetailExpanded,
       toggleDetailExpanded,
       hasListPanel,
-      selectedRoutineId, setSelectedRoutineId,
       isRailExpanded,
       toggleRail,
       setRailExpanded,
-      splitBrowser,
-      setSplitBrowser: handleSetSplitBrowser,
       selectedArtifact, setSelectedArtifact, openArtifact,
-      selectedBrowser, browserView, browserWatchOnly, setBrowserView,
       hasSavedThreadView: threadView.hasSavedView,
       applyThreadArtifactDefault: threadView.applyDefault,
       conversationWidth, setConversationWidth,
-      showBrowserPreview,
-      setShowBrowserPreview,
+      showArtifactPreview,
+      setShowArtifactPreview,
       newThreadOpen,
       setNewThreadOpen,
       openNewThread,

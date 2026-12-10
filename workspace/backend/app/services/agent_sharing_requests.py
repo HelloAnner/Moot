@@ -5,7 +5,7 @@ from openagents.core.onm_events import Event
 from app.models import ApprovalRequest, Channel, ChannelMember, WorkspaceMember
 from app.services import approvals
 from app.services.access_model import channel_participant_emails, create_grant
-from app.services.notify import notify, REASON_APPROVAL
+from app.services.notify import notify
 
 KIND = "agent_sharing_request"
 THREAD_KIND = "thread_agent_access_request"
@@ -49,7 +49,7 @@ def create_request(db, workspace, channel, member, requester, requester_label, *
     approvals._emit(db, workspace, card)
     notify(db, str(workspace.id), source="system:approval", title=request.action,
         message=f"{requester_label} requested access to {agent}.", priority="high",
-        channel_name=channel.name, reason=REASON_APPROVAL, recipient_email=owner,
+        channel_name=channel.name, recipient_email=owner,
         kind="approval", action_ref=request.id)
     return request
 

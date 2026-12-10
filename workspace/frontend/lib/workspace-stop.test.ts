@@ -17,7 +17,7 @@ vi.mock('./api', async (importOriginal) => ({
 }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key }));
 const auth = vi.hoisted(() => ({ user: null as { email: string; displayName: string } | null }));
-vi.mock('./openagents-auth-context', () => ({ useOpenAgentsAuth: () => ({ user: auth.user }) }));
+vi.mock('./workspace-auth-context', () => ({ useWorkspaceAuth: () => ({ user: auth.user }) }));
 vi.mock('@/hooks/use-me', () => ({ useMe: () => null }));
 vi.mock('./identity', () => ({
   getStoredIdentity: () => ({ id: '', name: '' }),

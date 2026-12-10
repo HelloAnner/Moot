@@ -4,12 +4,9 @@ import { ArtifactPanel } from '@/components/artifacts/artifact-panel';
 import { useThreadArtifactPreview } from '@/components/artifacts/thread-artifact-controller';
 import { resourcePath } from '@/lib/resource-link';
 import { threadPath, messagePath, requestedThreadId, requestedMessageId } from '@/lib/thread-link';
-import { desktopHost } from '@/lib/desktop-host';
 import { Activity, useEffect, useRef } from 'react';
-import { useDesktopWorkspaceState } from './use-desktop-workspace-state';
 import { useSignalNotifications } from './use-signal-notifications';
 import { useLandingNote } from './use-landing-note';
-import { useDesktopThreadLinks } from './use-desktop-thread-links';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from './app-sidebar';
 import { ArtifactSplitView } from './artifact-split-view';
@@ -26,7 +23,6 @@ import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
 import { MonitorGrid } from '@/components/monitor/monitor-grid';
 import { IssuesView } from '@/components/issues/issues-view';
 import { InboxView } from '@/components/inbox/inbox-view';
-import { AgentDirectoryView } from '@/components/agents/agent-directory-view';
  // v1.1 M2
 import { useWorkspace } from '@/lib/workspace-context';
 import { dmCounterpart, myAddress } from '@/lib/dm';
@@ -34,32 +30,23 @@ import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host
 import { WorkspaceLoadError } from './workspace-load-error';
 import { WorkspaceLoadingScreen } from './workspace-loading-screen';
 
-/** Narrowest the workspace shell lays out at — the desktop app's minimum window width. */
+/** Minimum width of the workspace shell. */
 export const WORKSPACE_MIN_WIDTH = 960;
 
 export function Wrapper() {
   useThreadArtifactPreview();
-  useDesktopWorkspaceState();
   useSignalNotifications();
-  useDesktopThreadLinks();
   useLandingNote();
   const {
     isMobile, viewMode, isAgentPanelOpen, isSidebarOpen, setSidebarOpen,
-    hasListPanel, splitBrowser, showBrowserPreview, isRailExpanded, conversationWidth, setConversationWidth,
+    hasListPanel, showArtifactPreview, isRailExpanded, conversationWidth, setConversationWidth,
     filesSection, selectedAgentName, setSelectedAgentName, openView,
   } = useLayout();
 
-  // v1.1 M2: `#?agent=<name>` (where an agent invite lands) opens the agent
-  // directory; the directory itself picks the agent out of the hash.
-  useEffect(() => {
-    const hash = window.location.hash;
-    const q = hash.indexOf('?');
-    if (q >= 0 && new URLSearchParams(hash.slice(q + 1)).has('agent')) openView('agents');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspaceLoadError, retryWorkspace, monitorMode, loading, currentSessionId, currentUser, selectedFileId } = useWorkspace();
   // Resolve a stable identity before writing the URL; never expose DM participants.
   useEffect(() => {
-    if (loading || workspaceLoadError || desktopHost()) return;
+    if (loading || workspaceLoadError) return;
     let active = true;
     const update = async () => {
       const url = new URL(window.location.href);
@@ -156,7 +143,7 @@ export function Wrapper() {
               <MonitorGrid />
               {isAgentPanelOpen && <AgentProfilePanel />}
             </div>
-          ) : viewMode === 'threads' && splitBrowser && showBrowserPreview ? (
+          ) : viewMode === 'threads' && showArtifactPreview ? (
             /* Split view: conversation + artifact side by side */
             <ArtifactSplitView width={conversationWidth} onResize={setConversationWidth} conversation={
               <>
@@ -186,7 +173,6 @@ export function Wrapper() {
               {visitedViews.current.has('connect') && <Activity mode={viewMode === 'connect' ? 'visible' : 'hidden'}><ConnectAgentView /></Activity>}
               {visitedViews.current.has('issues') && <Activity mode={viewMode === 'issues' ? 'visible' : 'hidden'}><IssuesView /></Activity>}
               {visitedViews.current.has('inbox') && <Activity mode={viewMode === 'inbox' ? 'visible' : 'hidden'}><InboxView /></Activity>}
-              {visitedViews.current.has('agents') && <Activity mode={viewMode === 'agents' ? 'visible' : 'hidden'}><AgentDirectoryView /></Activity>}
 
               {/* Agent profile slide-over (non-chat views keep the overlay) */}
               {isAgentPanelOpen && viewMode !== 'threads' && <AgentProfilePanel />}

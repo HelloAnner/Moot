@@ -27,7 +27,7 @@ async function open(version: string) {
   const agent = { name: 'coder', type: 'codex', status: 'running', model: 'test-model', baseUrlHost: 'relay.example', codexWireApi: 'chat' as const };
   const api = {
     getAgentCatalogDetail: vi.fn().mockResolvedValue({ name: 'codex', models: [], resolve_env: { rules: [{ from: 'LLM_MODEL', to: 'CODEX_MODEL' }] } } as unknown as AgentCatalogDetail),
-    listModelAccess: vi.fn().mockResolvedValue([]), enqueueNodeCommand: vi.fn().mockResolvedValue({}),
+    enqueueNodeCommand: vi.fn().mockResolvedValue({}),
   } as unknown as AgentSetupApi;
   await act(async () => root.render(createElement(AgentSetup, { node: { nodeId: 'n1', launcherVersion: version, agents: [agent], runtimes: [] } as unknown as WorkspaceNode, catalog: [{ name: "codex", label: "Codex" } as AgentCatalogEntry], api, editAgent: agent, onBack: () => {}, onChanged: () => {} })));
   const select = [...host.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'responses'))!;

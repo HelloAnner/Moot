@@ -10,11 +10,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
-vi.mock('@/lib/auth-mode', () => ({ LOCAL_AUTH: true }));
-vi.mock('@/lib/auth-redirects', () => ({ goToCentralLogin: mocks.redirect, goToCentralLogout: vi.fn() }));
+vi.mock('@/lib/auth-redirects', () => ({ redirectToLogin: mocks.redirect, signOutAndRedirect: vi.fn() }));
 vi.mock('@/lib/i18n', () => ({ useT: () => (key: string) => key }));
-vi.mock('@/lib/openagents-auth-context', () => ({
-  useOpenAgentsAuth: () => ({ user: null, idToken: null, loading: false }),
+vi.mock('@/lib/workspace-auth-context', () => ({
+  useWorkspaceAuth: () => ({ user: null, idToken: null, loading: false }),
 }));
 vi.mock('@/lib/invite-api', () => ({ getInvitePeek: mocks.peek }));
 

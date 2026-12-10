@@ -43,10 +43,9 @@ function GranteeIcon({ kind }: { kind: GranteeKind }) {
 }
 
 export function AgentAccessSection({
-  agentName, displayName, canManage = true, onChanged, resourceKind = 'agent',
+  agentName, displayName, canManage = true, onChanged,
 }: {
   agentName: string;
-  resourceKind?: 'agent' | 'service';
   displayName?: string;
   canManage?: boolean;
   onChanged?: () => void;
@@ -63,7 +62,7 @@ export function AgentAccessSection({
     try {
       const [gs, gr] = await Promise.all([
         workspaceApi.listGroups().catch(() => [] as SecurityGroup[]),
-        workspaceApi.listGrants(resourceKind, agentName),
+        workspaceApi.listGrants('agent', agentName),
       ]);
       setGroups(gs);
       setGrants(gr);
@@ -72,7 +71,7 @@ export function AgentAccessSection({
       setGrants([]);
       toast.error(t('agentAccess.loadFailed'));
     }
-  }, [agentName, resourceKind, t]);
+  }, [agentName, t]);
   useEffect(() => { load(); }, [load]);
 
   const everyoneGrant = useMemo(
@@ -92,7 +91,7 @@ export function AgentAccessSection({
     try {
       if (on) {
         await workspaceApi.createGrant({
-          resource_kind: resourceKind,
+          resource_kind: 'agent',
           resource_id: agentName,
           grantee_kind: 'group',
           grantee_id: everyoneGroup.id,
@@ -126,7 +125,7 @@ export function AgentAccessSection({
     for (const g of picked) {
       try {
         await workspaceApi.createGrant({
-          resource_kind: resourceKind,
+          resource_kind: 'agent',
           resource_id: agentName,
           grantee_kind: g.kind,
           grantee_id: g.id,
@@ -167,7 +166,7 @@ export function AgentAccessSection({
 
   return (
     <section className="flex flex-col gap-3">
-      <h4 className="text-sm font-medium">{t(resourceKind === 'service' ? 'services.audience' : 'agentAccess.title')}</h4>
+      <h4 className="text-sm font-medium">{t('agentAccess.title')}</h4>
 
       {grants === null ? (
         <Spinner className="text-muted-foreground" />

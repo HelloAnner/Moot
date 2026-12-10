@@ -61,7 +61,7 @@ export function useChatSend({ currentSessionId, currentSession, currentUser, age
         content, mentions, mentionedHumans,
         participants: currentSession?.participants || [], humanCount: currentSession?.humanCount,
         responseMode: currentSession?.responseMode || 'proactive',
-        direct: !threadPrivacyApplies(currentSessionId) || currentSessionId.startsWith('routines:') || currentSessionId.startsWith('task:'),
+        direct: !threadPrivacyApplies(currentSessionId),
       });
       const userOptimisticMsg: WorkspaceMessage = {
         messageId: `optimistic-user-${timestamp}`,
@@ -102,7 +102,7 @@ export function useChatSend({ currentSessionId, currentSession, currentUser, age
       // People-only mentions and human DMs do not request an agent response.
       const expectResponse = expectsAgentResponse({
         content, mentions, mentionedHumans, dmCounterpart: isDM ? dmCounterpart : null,
-        responseMode: threadPrivacyApplies(currentSessionId) && !currentSessionId.startsWith('routines:') ? currentSession?.responseMode || 'proactive' : undefined,
+        responseMode: threadPrivacyApplies(currentSessionId) ? currentSession?.responseMode || 'proactive' : undefined,
       });
       // An agent here that is mid-task will queue anything routed to it. The
       // routing result (below) confirms or clears this guess.

@@ -21,7 +21,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 
 function deviceApi(result: { status: string; result: { ok: boolean; message?: string; data?: unknown } }) {
   return {
-    getAgentCatalogDetail: vi.fn(), listModelAccess: vi.fn(), probeModelAccess: vi.fn(),
+    getAgentCatalogDetail: vi.fn(),
     enqueueNodeCommand: vi.fn(async () => ({ commandId: 'c1' })),
     listNodeCommands: vi.fn(async () => [{ commandId: 'c1', ...result }]),
   };

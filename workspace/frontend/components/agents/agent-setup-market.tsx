@@ -17,7 +17,7 @@ import { MarketLogo, type CatalogState } from './agent-setup';
 import { CatalogStateNotice, MarketStatusBadge, type GalleryStatus } from './agent-setup-status';
 import { MarketHero } from './agent-setup-market-hero';
 
-/** Display order from the official agent catalog at https://openagents.org/agents. */
+/** Display order from the bundled agent catalog. */
 const MARKET_AGENT_ORDER = [
   'codex', 'claude', 'opencode', 'hermes', 'cursor', 'deepseek', 'openclaw',
   'gemini', 'codebuddy', 'antigravity', 'pi', 'kimi', 'copilot', 'cline',

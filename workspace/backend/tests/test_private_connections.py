@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import select
 from app.models import Node, NodePairingCode, WorkspaceMember, ResourceGrant, SecurityGroup, SecurityGroupMember
-from tests.test_visibility import people, no_push, _bearer, _tok
+from tests.test_visibility import people, _bearer, _tok
 
 
 def pair(client, ws, who='mia', key='one-physical-device'):

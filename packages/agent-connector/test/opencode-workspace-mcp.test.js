@@ -45,12 +45,12 @@ describe('OpenCode workspace MCP', () => {
   it('describes the tools when wired, and curl through bash when not', () => {
     const base = { agentName: 'oc', workspaceId: 'ws', channelName: 'thread', endpoint: 'https://e', token: 'tok', disabledModules: new Set() };
     const mcp = buildOpenCodeSystemPrompt({ ...base, workspaceMcp: true });
-    assert.ok(mcp.includes('workspace_publish_project'));
+    assert.ok(mcp.includes('workspace_request_approval'));
     assert.ok(!mcp.includes('X-Workspace-Token: tok'));
     const rest = buildOpenCodeSystemPrompt(base);
     assert.ok(rest.includes('Call your `bash` tool'));
     assert.ok(!rest.includes('`exec`'));
     assert.ok(buildOpenCodeSkillMd(base).includes('Call your `bash` tool'));
-    assert.ok(makeAdapter({})._buildSystemContext('thread').includes('workspace_publish_project'));
+    assert.ok(makeAdapter({})._buildSystemContext('thread').includes('workspace_request_approval'));
   });
 });

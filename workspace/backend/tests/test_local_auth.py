@@ -13,7 +13,6 @@ from sqlalchemy import select
 def enable_local_auth(monkeypatch):
     from app import local_auth
 
-    monkeypatch.setattr(config, "LOCAL_AUTH", True)
     monkeypatch.setattr(config, "WORKSPACE_SESSION_SECRET", secrets.token_urlsafe(48))
     monkeypatch.setattr(config, "FRONTEND_BASE_URL", "http://testserver")
     monkeypatch.setattr(local_auth, "_LOGIN_COUNTERS", local_auth.OrderedDict())

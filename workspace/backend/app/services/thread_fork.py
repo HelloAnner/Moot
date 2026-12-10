@@ -55,14 +55,11 @@ def fork_channel(db: Session, source: Channel, owner_email: str, *, title: Optio
     fork = Channel(
         workspace_id=source.workspace_id,
         name=f"channel-{uuid.uuid4().hex[:8]}",
-        service_id=source.service_id,
         icon=source.icon,
         title=(title or "").strip() or f"{source.title or 'Untitled thread'}{FORK_TITLE_SUFFIX}",
         title_manually_set=True,
         created_by=f"human:{owner_email}",
         master_agent=source.master_agent,
-        # A workflow run belongs to the thread it ran in; the fork starts idle.
-        orchestration_mode="dynamic",
         response_mode=source.response_mode or "proactive",
         orchestration_instruction=source.orchestration_instruction,
         status="active",

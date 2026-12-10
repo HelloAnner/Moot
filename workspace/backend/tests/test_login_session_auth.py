@@ -4,7 +4,7 @@ Integration tests for login and session authentication endpoints.
 
 Covers:
   - Workspace token auth (X-Workspace-Token header)
-  - Firebase bearer token auth (Authorization: Bearer)
+  - workspace session bearer token auth (Authorization: Bearer)
   - Workspace claim flow (POST /v1/workspaces/{id}/claim)
   - Token rotation security
   - Session lifecycle (join → heartbeat → leave → rejoin)
@@ -13,6 +13,7 @@ Covers:
   - Event auth via both token and bearer paths
 """
 
+from tests.conftest import seed_workspace
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -26,15 +27,15 @@ def _create_workspace(client, name="Test WS", agent_name="agent-alpha", creator_
     body = {"name": name, "agent_name": agent_name}
     if creator_email:
         body["creator_email"] = creator_email
-    resp = client.post("/v1/workspaces", json=body)
+    resp = seed_workspace(client, json=body)
     assert resp.status_code == 200
     return resp.json()["data"]
 
 
-def _mock_firebase_verify(email):
+def _mock_session_verify(email):
     """Stub the SDK verification result with the given email."""
     return patch(
-        "app.firebase_auth._verified_firebase_token",
+        "app.session_auth.verify_workspace_session",
         return_value={"email": email} if email else None,
     )
 
@@ -105,29 +106,29 @@ class TestTokenLogin:
 
 
 # ===========================================================================
-# Firebase Bearer Token Auth
+# workspace session Bearer Token Auth
 # ===========================================================================
 
 class TestBearerAuth:
-    """Login/auth via Firebase bearer token (Authorization: Bearer)."""
+    """Login/auth via workspace session bearer token (Authorization: Bearer)."""
 
     def test_send_event_with_valid_bearer(self, client, workspace):
         """Events pass auth mod when bearer token resolves to workspace creator."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify("test@example.com"):
+        with _mock_session_verify("test@example.com"):
             resp = client.post("/v1/events", json={
                 "type": "workspace.message.posted",
                 "source": "human:user",
                 "target": f"channel/{channel_name}",
                 "payload": {"content": "via bearer"},
                 "network": workspace["id"],
-            }, headers={"Authorization": "Bearer valid-firebase-token"})
+            }, headers={"Authorization": "Bearer valid-session-token"})
         assert resp.status_code == 200
 
     def test_send_event_bearer_wrong_email_rejected(self, client, workspace):
         """Bearer token with a different email than creator is rejected."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify("wrong@example.com"):
+        with _mock_session_verify("wrong@example.com"):
             resp = client.post("/v1/events", json={
                 "type": "workspace.message.posted",
                 "source": "human:user",
@@ -138,9 +139,9 @@ class TestBearerAuth:
         assert resp.status_code == 401
 
     def test_send_event_bearer_returns_none_rejected(self, client, workspace):
-        """Bearer token that fails Firebase verification is rejected."""
+        """Bearer token that fails workspace session verification is rejected."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify(None):
+        with _mock_session_verify(None):
             resp = client.post("/v1/events", json={
                 "type": "workspace.message.posted",
                 "source": "human:user",
@@ -152,10 +153,10 @@ class TestBearerAuth:
 
     def test_rotate_token_via_bearer(self, client, workspace):
         """Workspace owner can rotate token using bearer auth instead of token."""
-        with _mock_firebase_verify("test@example.com"):
+        with _mock_session_verify("test@example.com"):
             resp = client.post(
                 f"/v1/workspaces/{workspace['id']}/rotate-token",
-                headers={"Authorization": "Bearer valid-firebase-token"},
+                headers={"Authorization": "Bearer valid-session-token"},
             )
         assert resp.status_code == 200
         new_token = resp.json()["data"]["token"]
@@ -170,10 +171,10 @@ class TestBearerAuth:
             "network": workspace["id"],
         })
 
-        with _mock_firebase_verify("test@example.com"):
+        with _mock_session_verify("test@example.com"):
             resp = client.delete(
                 f"/v1/workspaces/{workspace['id']}/members/agent-removable",
-                headers={"Authorization": "Bearer valid-firebase-token"},
+                headers={"Authorization": "Bearer valid-session-token"},
             )
         assert resp.status_code == 200
         assert resp.json()["data"]["removed"] is True
@@ -181,10 +182,10 @@ class TestBearerAuth:
     def test_get_channel_via_bearer(self, client, workspace):
         """Workspace owner can access channels using bearer auth."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify("test@example.com"):
+        with _mock_session_verify("test@example.com"):
             resp = client.get(
                 f"/v1/workspaces/{workspace['id']}/channels/{channel_name}",
-                headers={"Authorization": "Bearer valid-firebase-token"},
+                headers={"Authorization": "Bearer valid-session-token"},
             )
         assert resp.status_code == 200
         assert resp.json()["data"]["name"] == channel_name
@@ -192,7 +193,7 @@ class TestBearerAuth:
     def test_get_channel_bearer_wrong_email(self, client, workspace):
         """Non-owner bearer auth cannot access channels."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify("other@example.com"):
+        with _mock_session_verify("other@example.com"):
             resp = client.get(
                 f"/v1/workspaces/{workspace['id']}/channels/{channel_name}",
                 headers={"Authorization": "Bearer other-user-token"},
@@ -202,92 +203,6 @@ class TestBearerAuth:
 
 # ===========================================================================
 # Workspace Claim Flow
-# ===========================================================================
-
-class TestWorkspaceClaim:
-    """POST /v1/workspaces/{id}/claim — claim workspace ownership."""
-
-    def test_claim_unclaimed_workspace(self, client):
-        """A token holder can claim a workspace that has no creator_email set."""
-        ws = _create_workspace(client, name="Unclaimed WS", agent_name="bot")
-        ws_id = ws["workspaceId"]
-
-        with _mock_firebase_verify("claimer@example.com"):
-            resp = client.post(
-                f"/v1/workspaces/{ws_id}/claim",
-                headers={"Authorization": "Bearer claim-token", "X-Workspace-Token": ws["token"]},
-            )
-        assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["creatorEmail"] == "claimer@example.com"
-
-    def test_claim_already_owned_by_same_user(self, client, workspace):
-        """Re-claiming by the same owner succeeds (idempotent)."""
-        with _mock_firebase_verify("test@example.com"):
-            resp = client.post(
-                f"/v1/workspaces/{workspace['id']}/claim",
-                headers={"Authorization": "Bearer valid-token"},
-            )
-        assert resp.status_code == 200
-        assert resp.json()["data"]["creatorEmail"] == "test@example.com"
-
-    def test_claim_already_owned_by_different_user(self, client, workspace):
-        """Claiming a workspace owned by someone else is forbidden."""
-        with _mock_firebase_verify("attacker@evil.com"):
-            resp = client.post(
-                f"/v1/workspaces/{workspace['id']}/claim",
-                headers={"Authorization": "Bearer attacker-token"},
-            )
-        assert resp.status_code == 403
-        assert "already claimed" in resp.json()["message"].lower()
-
-    def test_claim_without_bearer_token(self, client, workspace):
-        """Claim without bearer token returns 401."""
-        resp = client.post(f"/v1/workspaces/{workspace['id']}/claim")
-        assert resp.status_code == 401
-
-    def test_claim_with_invalid_bearer(self, client, workspace):
-        """Claim with invalid Firebase token returns 401."""
-        with _mock_firebase_verify(None):
-            resp = client.post(
-                f"/v1/workspaces/{workspace['id']}/claim",
-                headers={"Authorization": "Bearer expired-token"},
-            )
-        assert resp.status_code == 401
-
-    def test_claim_nonexistent_workspace(self, client):
-        """Claiming nonexistent workspace returns 404."""
-        with _mock_firebase_verify("user@example.com"):
-            resp = client.post(
-                "/v1/workspaces/nonexistent/claim",
-                headers={"Authorization": "Bearer valid-token"},
-            )
-        assert resp.status_code == 404
-
-    def test_claimed_workspace_accessible_via_bearer(self, client):
-        """After claiming, the owner can use bearer auth to access protected endpoints."""
-        ws = _create_workspace(client, name="Claimable", agent_name="bot")
-        ws_id = ws["workspaceId"]
-
-        # Claim
-        with _mock_firebase_verify("owner@example.com"):
-            claimed = client.post(
-                f"/v1/workspaces/{ws_id}/claim",
-                headers={"Authorization": "Bearer claim-token", "X-Workspace-Token": ws["token"]},
-            )
-        assert claimed.status_code == 200
-
-        # Now use bearer auth to rotate token (a protected action)
-        with _mock_firebase_verify("owner@example.com"):
-            resp = client.post(
-                f"/v1/workspaces/{ws_id}/rotate-token",
-                headers={"Authorization": "Bearer owner-token"},
-            )
-        assert resp.status_code == 200
-
-
-# ===========================================================================
-# Token Rotation Security
 # ===========================================================================
 
 class TestTokenRotationSecurity:
@@ -425,7 +340,7 @@ class TestCrossWorkspaceIsolation:
         ws_b = _create_workspace(client, name="WS B", agent_name="agent-b", creator_email="bob@example.com")
 
         # Alice can rotate her workspace token
-        with _mock_firebase_verify("alice@example.com"):
+        with _mock_session_verify("alice@example.com"):
             resp = client.post(
                 f"/v1/workspaces/{ws_a['workspaceId']}/rotate-token",
                 headers={"Authorization": "Bearer alice-token"},
@@ -433,7 +348,7 @@ class TestCrossWorkspaceIsolation:
         assert resp.status_code == 200
 
         # Alice cannot rotate Bob's workspace token
-        with _mock_firebase_verify("alice@example.com"):
+        with _mock_session_verify("alice@example.com"):
             resp = client.post(
                 f"/v1/workspaces/{ws_b['workspaceId']}/rotate-token",
                 headers={"Authorization": "Bearer alice-token"},
@@ -470,14 +385,14 @@ class TestSessionLifecycle:
         # 3. Heartbeat
         resp = client.post("/v1/heartbeat", json={
             "agent_name": agent, "network": network,
-        })
+        }, headers={"X-Workspace-Token": token})
         assert resp.status_code == 200
         assert resp.json()["data"]["status"] == "online"
 
         # 4. Leave
         resp = client.post("/v1/leave", json={
             "agent_name": agent, "network": network,
-        })
+        }, headers={"X-Workspace-Token": token})
         assert resp.status_code == 200
         assert resp.json()["data"]["status"] == "offline"
 
@@ -531,7 +446,7 @@ class TestSessionLifecycle:
         client.post("/v1/leave", json={
             "agent_name": "agent-leaver",
             "network": workspace["id"],
-        })
+        }, headers={"X-Workspace-Token": workspace["token"]})
 
         resp = client.get("/v1/events", params={
             "network": workspace["id"],
@@ -570,53 +485,6 @@ class TestSessionLifecycle:
 # Workspace Without Password (Open Access)
 # ===========================================================================
 
-class TestOpenWorkspace:
-    """Workspaces without a password_hash allow unauthenticated access."""
-
-    def test_open_workspace_allows_events_without_token(self, client, db):
-        """Workspace with no password allows events without credentials."""
-        from app.models import Workspace, Channel, ChannelMember
-        import uuid
-
-        # Create workspace directly in DB with no password. require_login is
-        # set explicitly: this models a LEGACY pre-v1.0 open workspace (stored
-        # rows keep FALSE) — new workspaces default to require_login=True.
-        ws = Workspace(
-            slug="open-ws",
-            name="Open Workspace",
-            password_hash=None,
-            require_login=False,
-            settings={},
-            status="active",
-        )
-        db.add(ws)
-        db.flush()
-
-        ch = Channel(
-            workspace_id=ws.id,
-            name="open-channel",
-            title="Open Channel",
-            created_by="anyone",
-            status="active",
-        )
-        db.add(ch)
-        db.commit()
-
-        # Send event without any auth headers
-        resp = client.post("/v1/events", json={
-            "type": "workspace.message.posted",
-            "source": "human:anonymous",
-            "target": "channel/open-channel",
-            "payload": {"content": "no auth needed"},
-            "network": str(ws.id),
-        })
-        assert resp.status_code == 200
-
-
-# ===========================================================================
-# Remove Agent Auth
-# ===========================================================================
-
 class TestRemoveAgentAuth:
     """POST /v1/remove — removing agents requires auth."""
 
@@ -650,14 +518,14 @@ class TestRemoveAgentAuth:
         assert resp.status_code == 401
 
     def test_remove_with_bearer_auth(self, client, workspace):
-        """Can remove agent via Firebase bearer auth as workspace owner."""
+        """Can remove agent via workspace session bearer auth as workspace owner."""
         client.post("/v1/join", json={
             "agent_name": "agent-bye",
             "token": workspace["token"],
             "network": workspace["id"],
         })
 
-        with _mock_firebase_verify("test@example.com"):
+        with _mock_session_verify("test@example.com"):
             resp = client.post("/v1/remove", json={
                 "agent_name": "agent-bye",
                 "network": workspace["id"],
@@ -672,7 +540,7 @@ class TestRemoveAgentAuth:
             "network": workspace["id"],
         })
 
-        with _mock_firebase_verify("other@example.com"):
+        with _mock_session_verify("other@example.com"):
             resp = client.post("/v1/remove", json={
                 "agent_name": "agent-protected",
                 "network": workspace["id"],
@@ -730,7 +598,7 @@ class TestAuthHeaderParsing:
         """'Bearer', 'bearer', 'BEARER' prefixes all work."""
         channel_name = workspace["channel"]["name"]
         for prefix in ["Bearer", "bearer", "BEARER"]:
-            with _mock_firebase_verify("test@example.com"):
+            with _mock_session_verify("test@example.com"):
                 resp = client.post("/v1/events", json={
                     "type": "workspace.message.posted",
                     "source": "human:user",
@@ -757,7 +625,7 @@ class TestAuthHeaderParsing:
     def test_empty_bearer_token_rejected(self, client, workspace):
         """Authorization header with empty bearer token is rejected."""
         channel_name = workspace["channel"]["name"]
-        with _mock_firebase_verify(None):
+        with _mock_session_verify(None):
             resp = client.post("/v1/events", json={
                 "type": "workspace.message.posted",
                 "source": "human:user",

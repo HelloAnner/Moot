@@ -20,20 +20,6 @@ describe('connection test: the reason, not the notice before it', () => {
     assert.equal(classifyFailure('warning: Falling back from WebSockets to HTTPS transport. workspace routing discovery unauthorized (401)'), CODE.NOT_LOGGED_IN);
   });
 
-  it('Gemini: the error line, not the account record dumped before it', () => {
-    const stderr = [
-      "  tierId: 'free-tier',",
-      "  tierName: 'Gemini Code Assist for individuals'",
-      '  }',
-      ' ]',
-      '}',
-      'Ripgrep is not available. Falling back to GrepTool.',
-      'Skill conflict detected: "agents-sdk" from "C:\\Users\\o\\.agents\\skills\\agents-sdk\\SKILL.md" is overriding the same skill from "C:\\Users\\o\\.gemini\\skills\\agents-sdk\\SKILL.md".',
-      'An unexpected critical error occurred:IneligibleTierError: This client is no longer supported for Gemini Code Assist for individuals.',
-    ].join('\n');
-    const code = classifyFailure(stderr);
-    assert.equal(msg({ stderr }, code), 'An unexpected critical error occurred:IneligibleTierError: This client is no longer supported for Gemini Code Assist for individuals.');
-  });
 
   it("Codex timeout: config notices aren't the reason", () => {
     const stderr = [

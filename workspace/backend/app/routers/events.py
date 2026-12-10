@@ -207,9 +207,6 @@ def _resolve_and_auth_cached(db, network, token, authorization):
             meta = None
         if meta and meta.get("id"):
             ph_sha = meta.get("ph_sha")
-            if ph_sha is None and not config.LOCAL_AUTH:
-                # Public workspace (no password) — token path grants access.
-                return meta["id"], None, False, None
             if token and hashlib.sha256(token.encode("utf-8")).hexdigest() == ph_sha:
                 return meta["id"], None, machine_only, None
             # token missing/mismatch → fall through for bearer/collaborator auth
@@ -427,15 +424,7 @@ def send_event(
                     if not member or member.status == "removed" or not can_start_agent_thread(db, str(workspace.id), creator, member):
                         return json_response(ResponseCode.FORBIDDEN, "You do not have direct access to this agent")
 
-    # Who Yumi acts for is the server's to say: drop any client copy, then
-    # record the signed-in sender of a message.
-    from app.services.personal_assistant import ACTING_FOR
-    metadata = {k: v for k, v in (body.metadata or {}).items() if k != ACTING_FOR}
-    if body.type == "workspace.message.posted":
-        from app.services.visibility import resolve_viewer
-        sender = _viewer or resolve_viewer(db, workspace, x_workspace_token, authorization)
-        if sender.kind == "human" and sender.email:
-            metadata[ACTING_FOR] = sender.email
+    metadata = dict(body.metadata or {})
 
     # Build ONM Event
     event = Event(
@@ -488,7 +477,7 @@ def send_event(
         result = asyncio.run(pipeline.process(event, context))
     except EventRejected as exc:
         # Surface the reason so clients can roll back optimistic UI on
-        # specific failures (e.g. routine_channel_locked,
+        # specific failures (e.g.
         # channel_join_forbidden). 403 distinguishes "you can't do this"
         # from generic auth failures.
         reason = exc.reason or "rejected"
@@ -507,11 +496,6 @@ def send_event(
 
     db.commit()
 
-    # Fan out push notifications for relevant events. Runs after the
-    # response is sent (FastAPI BackgroundTasks); never blocks event
-    # creation; failures are logged but never raised. The service opens
-    # its own short-lived DB session because `db` here is request-scoped.
-    from app.services.push import fanout_for_event
     event_snapshot = {
         "id": result.id,
         "type": result.type,
@@ -523,12 +507,16 @@ def send_event(
         "visibility": getattr(getattr(result, "visibility", None), "value", None)
         or str(getattr(result, "visibility", None) or body.visibility or "channel"),
     }
-    background_tasks.add_task(fanout_for_event, str(workspace.id), event_snapshot)
 
-    # Slack-like person notifications: a DM to a person, or an @mention of a
-    # person in a thread, files an inbox notification addressed to them (and
-    # pushes to their devices). Best-effort — never breaks event creation.
     if result.type == "workspace.message.posted":
+        from app.services.issue_notifications import notify_issue_completion
+        if result.source.startswith("openagents:"):
+            try:
+                if notify_issue_completion(db, str(workspace.id), event_snapshot):
+                    db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("events: issue notification failed")
         try:
             from app.services.people_notify import notify_people_for_event
             notify_people_for_event(db, workspace, event_snapshot)
@@ -556,20 +544,6 @@ def send_event(
         )
     except Exception:
         pass
-
-    # Invoke cloud agents if any are targeted by this message.
-    if result.type == "workspace.message.posted":
-        from app.services.cloud_agent import invoke_cloud_agents
-        background_tasks.add_task(invoke_cloud_agents, str(workspace.id), event_snapshot)
-        # Drive any workflow run bound to this channel (advance to the next step).
-        from app.services.workflow import advance_workflow
-        background_tasks.add_task(advance_workflow, str(workspace.id), event_snapshot)
-        # Relay chat messages in bridged channels out to Slack/Telegram.
-        from app.services.integrations import relay_for_event
-        background_tasks.add_task(relay_for_event, str(workspace.id), event_snapshot)
-        # Wake agents watching this thread / this sender (bounded subscriptions).
-        from app.services.watches import notify_watchers
-        background_tasks.add_task(notify_watchers, str(workspace.id), event_snapshot)
 
     return success_response({
         "id": result.id,
@@ -686,7 +660,6 @@ def resolve_routing_choice(
     from app.models import WorkspaceMember
     from app.services.visibility import resolve_viewer, can_view_channel
     from app.services.thread_agent_requests import request_access
-    from app.services.workflow import get_active_run
     workspace = db.execute(select(Workspace).where(_workspace_filter(network))).scalar_one_or_none()
     if not workspace or not _verify_workspace_access(workspace, x_workspace_token, authorization):
         raise HTTPException(403, "No access to this workspace")
@@ -733,8 +706,6 @@ def resolve_routing_choice(
             or not db.get(ChannelMember, (channel.id, body.agent))
             or request_access(db, str(workspace.id), channel, member, viewer.email.lower()) == "no"):
         raise HTTPException(403, "This agent is no longer available to you in this thread")
-    if get_active_run(db, str(workspace.id), channel.name):
-        raise HTTPException(409, "A workflow is now running in this thread")
     payload = deepcopy(original.payload or {})
     if choice.get("continuation"):
         from app.services.completion_routing import latest_human, bounded
@@ -778,10 +749,6 @@ def resolve_routing_choice(
         )
     except Exception:
         pass
-    from app.services.cloud_agent import invoke_cloud_agents
-    from app.services.push import fanout_for_event
-    background_tasks.add_task(invoke_cloud_agents, str(workspace.id), snapshot)
-    background_tasks.add_task(fanout_for_event, str(workspace.id), snapshot)
     return success_response(updated)
 
 
@@ -1489,7 +1456,7 @@ def _stream_machine_token_valid(workspace_id, token):
 
 
 async def _machine_stream_revoked(workspace_id, token, authorization):
-    if not config.LOCAL_AUTH or not token or (authorization and not repeats_machine_token(token, authorization)):
+    if not token or (authorization and not repeats_machine_token(token, authorization)):
         return False
     return not await run_in_threadpool(_stream_machine_token_valid, workspace_id, token)
 

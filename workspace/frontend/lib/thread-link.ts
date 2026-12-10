@@ -49,7 +49,8 @@ export function requestedThreadId(location: string): string | null {
     const url = new URL(location, 'https://workspace.invalid');
     const match = url.pathname.match(/^\/[^/]+\/threads\/([^/]+)(?:\/messages\/[^/]+)?\/?$/);
     if (match) return decodeURIComponent(match[1]);
-    return url.searchParams.get('thread');
+    const hash = url.hash.startsWith('#?') ? new URLSearchParams(url.hash.slice(2)) : null;
+    return url.searchParams.get('thread') ?? hash?.get('thread') ?? null;
   } catch { return null; }
 }
 

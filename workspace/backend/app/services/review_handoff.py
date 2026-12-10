@@ -17,7 +17,7 @@ def reviewer_targets(db, workspace, channel, event):
     from app.config import config
     if not config.AUTOMATIC_REVIEW_HANDOFF_ENABLED:
         return []
-    if channel.response_mode == 'passive' or channel.orchestration_mode == 'workflow':
+    if channel.response_mode == 'passive':
         return []
     if not event.source.startswith('openagents:') or (event.payload or {}).get('message_type', 'chat') != 'chat':
         return []
