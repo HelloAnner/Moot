@@ -74,7 +74,7 @@ class Config:
     # (otherwise invites are created but the email step is skipped).
     FRONTEND_BASE_URL: str = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000")
     RESEND_API_KEY: str = os.environ.get("RESEND_API_KEY", "")
-    EMAIL_FROM: str = os.environ.get("EMAIL_FROM", "OpenAgents <noreply@openagents.org>")
+    EMAIL_FROM: str = os.environ.get("EMAIL_FROM", "Moot <noreply@example.com>")
     INVITE_TTL_DAYS: int = int(os.environ.get("INVITE_TTL_DAYS", "7"))
 
     # Server
