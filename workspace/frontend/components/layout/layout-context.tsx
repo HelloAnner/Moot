@@ -63,7 +63,7 @@ const DEFAULT_FILES_BROWSE: FilesBrowseState = {
  * over the full detail area, so the sidebar collapses down to the rail.
  */
 export const VIEWS_WITH_LIST: ReadonlySet<ViewMode> = new Set<ViewMode>([
-  'threads', 'files',
+  'threads', 'connect',
 ]);
 
 /**
@@ -116,10 +116,10 @@ function writeRailPref(expanded: boolean) {
  * default sidebar (16rem), which took close to a quarter of a 100% zoom page;
  * the Manage Agents button and the inbox envelope still fit side by side.
  */
-export const RAIL_WIDTH_COLLAPSED = 52;
-export const RAIL_WIDTH_EXPANDED = 208;
-/** The floating list panel beside the rail, including the gutter before it. */
-export const LIST_PANEL_WIDTH = 300;
+export const RAIL_WIDTH_COLLAPSED = 0;
+export const RAIL_WIDTH_EXPANDED = 0;
+/** The quiet left conversation sidebar width. */
+export const LIST_PANEL_WIDTH = 296;
 
 /** On mobile, which pane is showing: the list or the detail */
 export type MobilePane = 'list' | 'detail';
@@ -190,6 +190,10 @@ interface LayoutState {
   /** Whether the artifact preview panel is currently showing */
   showArtifactPreview: boolean;
   setShowArtifactPreview: (v: boolean) => void;
+  /** Whether the right-hand thread detail drawer is open (on demand only) */
+  isThreadDrawerOpen: boolean;
+  setThreadDrawerOpen: (open: boolean) => void;
+  toggleThreadDrawer: () => void;
   /** Whether the New Thread dialog (agent picker) is open */
   newThreadOpen: boolean;
   setNewThreadOpen: (v: boolean) => void;
@@ -229,17 +233,19 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const setConversationWidth = useCallback((width: number) => threadView.update({ conversationWidth: width }), [threadView.update]);
   const [threadFilter, setThreadFilter] = useState<'all' | 'channels' | 'starred' | 'archived' | 'dms'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('threads');
+  const [isThreadDrawerOpen, setThreadDrawerOpen] = useState(false);
+  const toggleThreadDrawer = useCallback(() => setThreadDrawerOpen((prev) => !prev), []);
   useEffect(() => {
-    const resource = requestedResource(window.location.href);
-    if (resource) setViewMode(resource.view);
-    // `?view=connect` from a settings page: open Manage Agents, then drop the
-    // parameter so a reload lands on the workspace as usual.
     const view = requestedView(window.location.href);
-    if (view) {
+    if (view === 'connect' || view === 'threads') {
       setViewMode(view);
       window.history.replaceState(window.history.state, '', withoutRequestedView(window.location.href));
     }
   }, []);
+  // Auto-close the detail drawer whenever switching to a different conversation or leaving threads.
+  useEffect(() => {
+    setThreadDrawerOpen(false);
+  }, [currentSessionId, viewMode]);
   const [filesSection, setFilesSection] = useState<FilesSection>('folders');
   const [filesBrowse, setFilesBrowseState] = useState<FilesBrowseState>(DEFAULT_FILES_BROWSE);
   const setFilesBrowse = useCallback((updates: Partial<FilesBrowseState>) => {
@@ -312,14 +318,12 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const [, startViewTransition] = useTransition();
   const [railViewMode, setRailViewMode] = useOptimistic(viewMode);
   const openView = (mode: ViewMode) => {
+    // Only two calm surfaces exist in the minimal shell: conversations and local agents.
+    const nextMode: ViewMode = mode === 'connect' ? 'connect' : 'threads';
     startViewTransition(() => {
-      setRailViewMode(mode);
-      setViewMode(mode);
-      // Files is the exception: its list pane is a folder tree, and what you want
-      // on opening it is usually the file you or an agent just added — which is
-      // the detail pane's recent listing. The tree stays one tap away, and any
-      // folder already selected is what the pane opens on.
-      setMobilePane(mode === 'files' ? 'detail' : 'list');
+      setRailViewMode(nextMode);
+      setViewMode(nextMode);
+      setMobilePane(nextMode === 'connect' ? 'detail' : 'list');
     });
   };
 
@@ -415,6 +419,9 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       conversationWidth, setConversationWidth,
       showArtifactPreview,
       setShowArtifactPreview,
+      isThreadDrawerOpen,
+      setThreadDrawerOpen,
+      toggleThreadDrawer,
       newThreadOpen,
       setNewThreadOpen,
       openNewThread,

@@ -1,24 +1,20 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ChevronLeft, Cpu, Globe, Lock, PanelRight, Share2, Square } from 'lucide-react';
+import { ChevronLeft, PanelLeftOpen, PanelRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Toggle } from '@/components/ui/toggle';
-import { DetailHeader } from '@/components/layout/app-header';
 import { useLayout } from '@/components/layout/layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { agentLabel } from '@/lib/helpers';
 import { useT } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { WorkspaceSession } from '@/lib/types';
+import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { DmAvatars } from './dm-avatars';
 import { ForkTag } from './fork-thread';
-import { ThreadPrivacyControl, threadPrivacyApplies } from './thread-privacy-control';
-import { ThreadParticipantCount } from './thread-participant-count';
+import { threadPrivacyApplies } from './thread-privacy-control';
 import { AddThreadParticipants } from './add-thread-participants';
-import { ResponseModeControl } from './response-mode-control';
-import { ThreadSettings } from './thread-settings';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 
 export type ChatViewDm = {
@@ -29,8 +25,12 @@ export type ChatViewDm = {
   writable: boolean;
 };
 
-/** Thread header — on desktop the title lives in the shell's app header. */
-export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare }: {
+/**
+ * Whisper-quiet conversation header: only the sidebar reopen button (when
+ * collapsed), the title, subtle participant avatars, and at most two soft
+ * right-hand actions (invite local agent/member + open detail drawer).
+ */
+export function ChatViewHeader({ sessionId, session, dm, onOpenProfile }: {
   sessionId: string;
   session: WorkspaceSession | undefined;
   dm: ChatViewDm;
@@ -38,91 +38,100 @@ export function ChatViewHeader({ sessionId, session, dm, onOpenProfile, onShare 
   onShare: () => void;
 }) {
   const t = useT();
-  const { agents, activeSessionIds, stoppingSessionIds, stopAllAgents, setSessionOrchestration } = useWorkspace();
-  const { isMobile, openMobileList, showArtifactPreview, setShowArtifactPreview } = useLayout();
+  const { agents } = useWorkspace();
+  const {
+    isMobile, openMobileList, isSidebarOpen, setSidebarOpen,
+    isThreadDrawerOpen, toggleThreadDrawer,
+  } = useLayout();
   const { isDM } = dm;
   const channel = !isDM && threadPrivacyApplies(sessionId) && session;
   const participants = session?.participants || [];
   const sessionAgents = agents.filter((a) => participants.includes(a.agentName));
-  // Model chip — the model of the thread's leader (or its only agent).
-  // Hidden when that agent runs on its own default.
-  const leader = session?.master ? sessionAgents.find((a) => a.agentName === session.master) : null;
-  const modelAgent = isDM ? null : leader || (sessionAgents.length === 1 ? sessionAgents[0] : null);
-  const stopping = stoppingSessionIds.has(sessionId);
-  const previewOpen = showArtifactPreview;
 
   return (
-    <DetailHeader
-      titleInHeader={isDM}
-      title={<>
-        {/* Back button — mobile only */}
-        {isMobile && (
-          <Button variant="ghost" size="icon-sm" onClick={openMobileList} className="-ml-1 text-muted-foreground" aria-label={t('common.back')}>
-            <ChevronLeft />
+    <header className="flex h-[54px] shrink-0 items-center justify-between gap-3 px-5">
+      <div className="flex min-w-0 items-center gap-2.5">
+        {isMobile ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={openMobileList}
+            className="-ml-1 rounded-full text-muted-foreground"
+            aria-label={t('common.back')}
+          >
+            <ChevronLeft className="size-4" />
           </Button>
+        ) : !isSidebarOpen ? (
+          <WithTooltip label={t('nav.expandSidebar')}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={t('nav.expandSidebar')}
+              className="-ml-1 rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
+            >
+              <PanelLeftOpen className="size-4" />
+            </Button>
+          </WithTooltip>
+        ) : null}
+
+        {isDM ? (
+          <DmTitle dm={dm} onOpenProfile={onOpenProfile} />
+        ) : (
+          <ThreadTitle sessionId={sessionId} session={session} />
         )}
-        {isDM ? <DmTitle dm={dm} onOpenProfile={onOpenProfile} /> : <ThreadTitle sessionId={sessionId} session={session} />}
-        {!isDM && threadPrivacyApplies(sessionId) && session && (
-          <WithTooltip label={t(session.visibility === 'private' ? 'threadAccess.private' : 'threadAccess.public')}><span className="inline-flex shrink-0 text-muted-foreground" aria-label={t(session.visibility === 'private' ? 'threadAccess.private' : 'threadAccess.public')}>
-            {session.visibility === 'private' ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
-          </span></WithTooltip>
+
+        {!isDM && sessionAgents.length > 0 && (
+          <button
+            type="button"
+            onClick={toggleThreadDrawer}
+            className="hidden items-center -space-x-1.5 rounded-full py-0.5 pl-1 pr-2 transition-colors hover:bg-hover sm:flex"
+            aria-label={t('threadResources.agents')}
+          >
+            {sessionAgents.slice(0, 4).map((agent) => (
+              <span key={agent.agentName} className="rounded-full ring-2 ring-background">
+                <AgentAvatar
+                  name={agent.agentName}
+                  agentType={agent.agentType}
+                  size={20}
+                  status={agent.status}
+                  showStatus
+                />
+              </span>
+            ))}
+            {sessionAgents.length > 4 && (
+              <span className="pl-2 text-[11px] text-subtle-foreground">
+                +{sessionAgents.length - 4}
+              </span>
+            )}
+          </button>
         )}
-        {isMobile && !isDM && <ThreadParticipantCount channelName={sessionId} />}
-        {sessionAgents.length > 1 && <Badge variant="secondary">{t('chat.groupBadge')}</Badge>}
-      </>}
-    >
-      {modelAgent?.model && (
-        <WithTooltip label={t('chat.modelBadgeTitle', { agent: agentLabel(modelAgent) })}><Badge variant="secondary" className="hidden max-w-44 sm:inline-flex">
-          <Cpu />
-          <span className="truncate font-mono">{modelAgent.model}</span>
-        </Badge></WithTooltip>
-      )}
+      </div>
 
-      {/* Stop button — visible when agents are working */}
-      {(activeSessionIds.has(sessionId) || stopping) && (
-        <Button variant="destructive" size="sm" onClick={() => stopAllAgents(sessionId)} disabled={stopping}>
-          <Square data-icon="inline-start" className="fill-current" />
-          {stopping ? t('chat.stopping') : t('chat.stop')}
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center gap-1">
+        {channel && (
+          <AddThreadParticipants key={`add-participants:${sessionId}`} channelName={sessionId} />
+        )}
 
-      {channel && <AddThreadParticipants key={`add-participants:${sessionId}`} channelName={sessionId} />}
-
-      {channel && (
-        <ResponseModeControl key={`response-mode:${sessionId}`} session={channel} onChange={(updates) => setSessionOrchestration(sessionId, updates)} />
-      )}
-
-      {/* Thread access — Private/Public, owner, Join */}
-      {channel && (
-        <div className="mr-1 flex min-w-0 max-w-88 items-center gap-0.5">
-          <ThreadPrivacyControl channelName={sessionId} joinOnly className="flex-nowrap whitespace-nowrap" />
-        </div>
-      )}
-
-        <WithTooltip label={t('chat.shareConversation')}>
-          <Button variant="ghost" size="icon-sm" onClick={onShare} aria-label={t('chat.shareConversation')}>
-            <Share2 />
+        <WithTooltip label={t('threadSettings.title')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={toggleThreadDrawer}
+            aria-label={t('threadSettings.title')}
+            aria-pressed={isThreadDrawerOpen}
+            className={cn(
+              'rounded-full text-muted-foreground hover:bg-hover hover:text-foreground',
+              isThreadDrawerOpen && 'bg-selected text-foreground',
+            )}
+          >
+            <PanelRight className="size-4" />
           </Button>
         </WithTooltip>
-      {channel && (
-        <ThreadSettings key={`thread-settings:${sessionId}`} session={channel} />
-      )}
-
-      {/* Artifact preview toggle */}
-      <WithTooltip label={previewOpen ? t('artifactPanel.close') : t('artifactPanel.open')}>
-        <Toggle
-          variant="outline"
-          size="sm"
-          pressed={previewOpen}
-          onPressedChange={(open) => {
-            setShowArtifactPreview(open);
-          }}
-          aria-label={previewOpen ? t('artifactPanel.close') : t('artifactPanel.open')}
-        >
-          <PanelRight />
-        </Toggle>
-      </WithTooltip>
-    </DetailHeader>
+      </div>
+    </header>
   );
 }
 
@@ -131,18 +140,25 @@ function DmTitle({ dm, onOpenProfile }: { dm: ChatViewDm; onOpenProfile: (email:
   const { setSelectedAgentName } = useLayout();
   const { counterpart } = dm;
   return (
-    <h2 className="flex items-center gap-1.5 truncate text-sm font-semibold">
+    <h2 className="flex min-w-0 items-center gap-2 truncate text-[15px] font-medium tracking-[-0.012em]">
       <DmAvatars addresses={counterpart ? [counterpart] : dm.pairAddrs} />
-      <Button variant="ghost" size="sm" className="-mx-1 min-w-0 shrink px-1 text-sm font-semibold disabled:opacity-100" disabled={!counterpart} onClick={() => {
-        if (counterpart?.startsWith('openagents:')) setSelectedAgentName(counterpart.slice('openagents:'.length));
-        else if (counterpart?.startsWith('human:')) onOpenProfile(counterpart.slice('human:'.length));
-      }}><span className="truncate">{dm.title}</span></Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-mx-1 min-w-0 shrink rounded-full px-1.5 text-[15px] font-medium disabled:opacity-100"
+        disabled={!counterpart}
+        onClick={() => {
+          if (counterpart?.startsWith('openagents:')) setSelectedAgentName(counterpart.slice('openagents:'.length));
+          else if (counterpart?.startsWith('human:')) onOpenProfile(counterpart.slice('human:'.length));
+        }}
+      >
+        <span className="truncate">{dm.title}</span>
+      </Button>
       {!dm.writable && <Badge variant="secondary">{t('header.readOnly')}</Badge>}
     </h2>
   );
 }
 
-/** The thread title renames in place: activate to edit, Enter or blur to save. */
 function ThreadTitle({ sessionId, session }: { sessionId: string; session: WorkspaceSession | undefined }) {
   const t = useT();
   const { renameSession } = useWorkspace();
@@ -173,7 +189,7 @@ function ThreadTitle({ sessionId, session }: { sessionId: string; session: Works
           if (e.key === 'Escape') setEditing(false);
         }}
         aria-label={t('threads.renameTitle')}
-        className="h-8 min-w-0 max-w-xs font-semibold"
+        className="h-8 min-w-0 max-w-xs rounded-[10px] text-[15px] font-medium"
         autoFocus
       />
     );
@@ -182,7 +198,12 @@ function ThreadTitle({ sessionId, session }: { sessionId: string; session: Works
     <>
       <h2 className="flex min-w-0">
         <WithTooltip label={t('header.clickToRename')}>
-          <Button variant="ghost" size="sm" onClick={start} className="-mx-1 min-w-0 shrink px-1 text-sm font-semibold">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={start}
+            className="-mx-1 min-w-0 shrink rounded-full px-2 text-[15px] font-medium tracking-[-0.012em] text-foreground hover:bg-hover"
+          >
             <span className="truncate">{session?.title || t('header.untitledThread')}</span>
           </Button>
         </WithTooltip>

@@ -129,17 +129,17 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
       <DropdownMenu>
         {variant === 'row' ? (
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" data-tour="user-menu" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
+            <SidebarMenuButton size="lg" data-tour="user-menu" className="h-11 rounded-[12px] px-2 hover:bg-hover data-[state=open]:bg-selected data-[state=open]:text-foreground">
               {user ? (
-                <HumanAvatar email={user.email} className="size-8" />
+                <HumanAvatar email={user.email} className="size-7" />
               ) : (
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted"><User /></span>
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted"><User className="size-3.5" /></span>
               )}
               <span className="grid min-w-0 flex-1 leading-tight">
-                <span className="truncate font-medium">{rowName}</span>
-                {rowEmail && <span className="truncate text-xs text-muted-foreground">{rowEmail}</span>}
+                <span className="truncate text-[13px] font-medium text-foreground">{rowName}</span>
+                {rowEmail && <span className="truncate text-[11px] text-subtle-foreground">{rowEmail}</span>}
               </span>
-              <EllipsisVertical className="ml-auto text-muted-foreground" />
+              <EllipsisVertical className="ml-auto size-4 text-subtle-foreground" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
         ) : (

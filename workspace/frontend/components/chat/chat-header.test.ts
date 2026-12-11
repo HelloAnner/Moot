@@ -50,16 +50,15 @@ vi.stubGlobal('React', React);
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
-it('keeps exactly one mode and participant control after repeated thread switches', async () => {
-  document.body.innerHTML = '<div id="root"></div><div id="app-header-actions"></div>';
+it('keeps exactly one participant control after repeated thread switches', async () => {
+  document.body.innerHTML = '<div id="root"></div>';
   const root = createRoot(document.getElementById('root')!);
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     for (const sessionId of ['alpha', 'beta', 'alpha', 'beta', 'alpha']) {
       state.currentSessionId = sessionId;
       await act(async () => { root.render(createElement(DialogsProvider, null, createElement(ChatView))); });
-      const header = document.getElementById('app-header-actions')!;
-      expect(header.querySelectorAll('[data-control="response-mode"]')).toHaveLength(1);
+      const header = document.querySelector('header')!;
       expect(header.querySelectorAll('[data-control="add-participants"]')).toHaveLength(1);
     }
     expect(errors.mock.calls.filter(call => call.some(value => String(value).includes('same key')))).toEqual([]);
@@ -69,21 +68,21 @@ it('keeps exactly one mode and participant control after repeated thread switche
 });
 
 it('opens DM profiles only after clicking the name in the header', async () => {
-  document.body.innerHTML = '<div id="root"></div><div id="app-header-actions"></div><div id="app-header-title"></div>';
+  document.body.innerHTML = '<div id="root"></div>';
   profile.openAgent.mockClear();
   const root = createRoot(document.getElementById('root')!);
   try {
     state.currentSessionId = 'dm:human:person@example.com,openagents:scout';
     await act(async () => { root.render(createElement(DialogsProvider, null, createElement(ChatView))); });
     expect(profile.openAgent).not.toHaveBeenCalled();
-    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#app-header-title button')).find(b => b.textContent === 'scout');
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('header button')).find(b => b.textContent === 'scout');
     expect(button).toBeDefined();
     await act(async () => button!.click());
     expect(profile.openAgent).toHaveBeenCalledWith('scout');
     state.currentSessionId = 'dm:human:person@example.com,human:sam@example.com';
     await act(async () => { root.render(createElement(DialogsProvider, null, createElement(ChatView))); });
     expect(document.querySelector('[data-human-profile]')).toBeNull();
-    const person = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'sam@example.com');
+    const person = Array.from(document.querySelectorAll<HTMLButtonElement>('header button')).find(b => b.textContent === 'sam@example.com');
     expect(person).toBeDefined();
     await act(async () => person!.click());
     expect(document.querySelector('[data-human-profile]')?.getAttribute('data-human-profile')).toBe('sam@example.com');

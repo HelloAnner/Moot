@@ -89,7 +89,7 @@ export function HumanMessageRow({ message, agents, agentNames, agentLabels, huma
         ) : (
           <div
             data-slot="human-bubble"
-            className="max-w-[min(70%,36rem)] min-w-0 self-end rounded-[18px_18px_6px_18px] bg-muted px-3.5 py-2.5 text-foreground [&_.markdown-content>*:last-child]:mb-0"
+            className="max-w-[min(74%,36rem)] min-w-0 self-end rounded-[20px_20px_6px_20px] bg-muted/85 px-4 py-2.5 text-[14.5px] leading-[1.68] text-foreground [&_.markdown-content>*:last-child]:mb-0"
           >
             {recalled ? <p className="text-xs text-muted-foreground italic">{t('messageReply.recalled')}</p> : <>
               <ReplyCitation citation={message.metadata.reply_to as ReplyCitationData | undefined} />

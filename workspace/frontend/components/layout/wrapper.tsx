@@ -1,8 +1,8 @@
 'use client';
+
 import { workspaceApi } from '@/lib/api';
 import { ArtifactPanel } from '@/components/artifacts/artifact-panel';
 import { useThreadArtifactPreview } from '@/components/artifacts/thread-artifact-controller';
-import { resourcePath } from '@/lib/resource-link';
 import { threadPath, messagePath, requestedThreadId, requestedMessageId } from '@/lib/thread-link';
 import { Activity, useEffect, useRef } from 'react';
 import { useSignalNotifications } from './use-signal-notifications';
@@ -10,27 +10,20 @@ import { useLandingNote } from './use-landing-note';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from './app-sidebar';
 import { ArtifactSplitView } from './artifact-split-view';
-import { AppHeader } from './app-header';
 import { MobileShell } from './mobile-shell';
 import { ImportSessionsHost } from '@/components/agents/import-sessions-host';
-import { useLayout, LIST_PANEL_WIDTH, RAIL_WIDTH_COLLAPSED, RAIL_WIDTH_EXPANDED } from './layout-context';
+import { useLayout, LIST_PANEL_WIDTH } from './layout-context';
 import { ChatView } from '@/components/chat/chat-view';
-import { FilePreview } from '@/components/files/file-preview';
-import { TrashView } from '@/components/files/trash-view';
 import { ConnectAgentView } from '@/components/connect/connect-agent-view';
 import { AgentProfilePanel } from '@/components/agents/agent-profile-panel';
-import { MonitorGrid } from '@/components/monitor/monitor-grid';
-import { IssuesView } from '@/components/issues/issues-view';
-import { InboxView } from '@/components/inbox/inbox-view';
- // v1.1 M2
 import { useWorkspace } from '@/lib/workspace-context';
 import { dmCounterpart, myAddress } from '@/lib/dm';
 import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host';
 import { WorkspaceLoadError } from './workspace-load-error';
 import { WorkspaceLoadingScreen } from './workspace-loading-screen';
 
-/** Minimum width of the workspace shell. */
-export const WORKSPACE_MIN_WIDTH = 960;
+/** Minimum width of the desktop workspace shell. */
+export const WORKSPACE_MIN_WIDTH = 860;
 
 export function Wrapper() {
   useThreadArtifactPreview();
@@ -38,22 +31,20 @@ export function Wrapper() {
   useLandingNote();
   const {
     isMobile, viewMode, isAgentPanelOpen, isSidebarOpen, setSidebarOpen,
-    hasListPanel, showArtifactPreview, isRailExpanded, conversationWidth, setConversationWidth,
-    filesSection, selectedAgentName, setSelectedAgentName, openView,
+    showArtifactPreview, conversationWidth, setConversationWidth,
+    selectedAgentName, setSelectedAgentName,
   } = useLayout();
 
-  const { workspaceLoadError, retryWorkspace, monitorMode, loading, currentSessionId, currentUser, selectedFileId } = useWorkspace();
-  // Resolve a stable identity before writing the URL; never expose DM participants.
+  const { workspaceLoadError, retryWorkspace, loading, currentSessionId, currentUser } = useWorkspace();
+
+  // Keep the browser URL synchronized with the active thread; never expose DM participants.
   useEffect(() => {
     if (loading || workspaceLoadError) return;
     let active = true;
     const update = async () => {
       const url = new URL(window.location.href);
       const workspaceSlug = decodeURIComponent(url.pathname.split('/')[1]);
-      if (viewMode === 'issues') return;
-      if (viewMode === 'files') {
-        url.pathname = resourcePath(workspaceSlug, viewMode, selectedFileId);
-      } else if (viewMode === 'threads' && currentSessionId) {
+      if (viewMode === 'threads' && currentSessionId) {
         try {
           const link = await workspaceApi.getThreadLink(currentSessionId);
           if (!active) return;
@@ -61,7 +52,7 @@ export function Wrapper() {
           const messageId = linkedThread === link.id || linkedThread === currentSessionId ? requestedMessageId(url.href) : null;
           url.pathname = messageId ? messagePath(workspaceSlug, link.id, messageId) : threadPath(workspaceSlug, link.id);
         } catch { return; }
-      } else if (viewMode !== 'threads') {
+      } else {
         url.pathname = `/${encodeURIComponent(workspaceSlug)}`;
       }
       for (const key of ['thread', 'issue', 'file', 'message']) url.searchParams.delete(key);
@@ -69,23 +60,30 @@ export function Wrapper() {
     };
     void update();
     return () => { active = false; };
-  }, [loading, workspaceLoadError, currentSessionId, viewMode, selectedFileId, currentUser.id]);
+  }, [loading, workspaceLoadError, currentSessionId, viewMode, currentUser.id]);
+
+  // Cmd/Ctrl + B toggles the left conversation list.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        setSidebarOpen(!isSidebarOpen);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isSidebarOpen, setSidebarOpen]);
+
   const visitedViews = useRef(new Set([viewMode]));
   visitedViews.current.add(viewMode);
 
-  // Auto-dismiss the docked agent-profile panel when the user navigates away:
-  // switching to another thread (incl. starting a new chat) or to another view
-  // should not leave the profile pinned to the right. It stays open only while
-  // the selected agent's own DM is the active session in the threads view.
-  // Compared against previous values so merely *opening* the panel (which sets
-  // session+view+agent in the same tick) doesn't immediately close it.
+  // Auto-dismiss the docked agent profile when navigating to a different conversation.
   const prevNavRef = useRef<{ session: string | null; view: string }>({ session: currentSessionId, view: viewMode });
   useEffect(() => {
     const navChanged =
       prevNavRef.current.session !== currentSessionId || prevNavRef.current.view !== viewMode;
     prevNavRef.current = { session: currentSessionId, view: viewMode };
     if (!navChanged || !selectedAgentName) return;
-    // Either the viewer's own DM id or a legacy `human:user` one with this agent.
     const isAgentDm = dmCounterpart(currentSessionId, myAddress(currentUser)) === `openagents:${selectedAgentName}`;
     if (viewMode !== 'threads' || !isAgentDm) setSelectedAgentName(null);
   }, [currentSessionId, viewMode, selectedAgentName, setSelectedAgentName, currentUser]);
@@ -99,90 +97,74 @@ export function Wrapper() {
   }
 
   if (isMobile) {
-    return <>
-      <MobileShell />
-      <ImportSessionsHost />
-    </>;
+    return (
+      <>
+        <MobileShell />
+        <ImportSessionsHost />
+      </>
+    );
   }
 
-  const listSuppressed = viewMode === 'threads' && monitorMode;
-  const sidebarOpen = isSidebarOpen && hasListPanel && !listSuppressed;
-
-  // The shell sizes itself: rail width plus the list panel when it is showing.
-  // Expanding the rail to show labels widens the shell by the same amount.
-  const railWidth = isRailExpanded ? RAIL_WIDTH_EXPANDED : RAIL_WIDTH_COLLAPSED;
-  // The list is a floating panel; LIST_PANEL_WIDTH includes its margin to the rail.
-  const shellWidth = railWidth + (sidebarOpen ? LIST_PANEL_WIDTH : 0);
+  const shellWidth = isSidebarOpen ? LIST_PANEL_WIDTH : 0;
 
   return (
-    <div className="h-[calc(100vh-var(--oa-banner-h,0px))] w-full overflow-x-auto overflow-y-hidden">
-    <SidebarProvider
-      open={sidebarOpen}
-      onOpenChange={setSidebarOpen}
-      className="relative h-full min-h-0 bg-background [&_.container-fluid]:px-5"
-      style={{
-        minWidth: WORKSPACE_MIN_WIDTH,
-        '--sidebar-width': `${shellWidth}px`,
-        '--sidebar-width-icon': `${railWidth}px`,
-        '--header-height': '48px',
-      } as React.CSSProperties}
-    >
-      <AppSidebar />
-
-      <SidebarInset
-        // The detail pane sits straight on the canvas, as in the mockup: no
-        // card of its own, just the gutter that separates it from the list.
-        className="my-2.5 me-2.5 ms-2.5 min-w-0 overflow-hidden bg-transparent"
+    <div className="h-[calc(100vh-var(--oa-banner-h,0px))] w-full overflow-x-auto overflow-y-hidden bg-background">
+      <SidebarProvider
+        open={isSidebarOpen}
+        onOpenChange={setSidebarOpen}
+        className="relative h-full min-h-0 bg-background"
+        style={{
+          minWidth: WORKSPACE_MIN_WIDTH,
+          '--sidebar-width': `${shellWidth}px`,
+          '--sidebar-width-icon': '0px',
+          '--header-height': '52px',
+        } as React.CSSProperties}
       >
-        {viewMode !== 'connect' && <AppHeader />}
-        <div className="relative flex min-h-0 grow overflow-hidden">
-          {viewMode === 'threads' && monitorMode ? (
-            /* Monitor mode: 2x3 grid over the whole detail area */
-            <div className="relative flex-1 min-w-0">
-              <MonitorGrid />
-              {isAgentPanelOpen && <AgentProfilePanel />}
-            </div>
-          ) : viewMode === 'threads' && showArtifactPreview ? (
-            /* Split view: conversation + artifact side by side */
-            <ArtifactSplitView width={conversationWidth} onResize={setConversationWidth} conversation={
-              <>
-                <div className="h-full">
-                  <ChatView />
-                </div>
-                {isAgentPanelOpen && <AgentProfilePanel />}
-              </>
-            } preview={<ArtifactPanel />} />
-          ) : (
-            <div className="relative flex-1 min-w-0 overflow-hidden">
-              {visitedViews.current.has('threads') && (
-                <Activity mode={viewMode === 'threads' ? 'visible' : 'hidden'}>
-                  <div className="h-full flex">
-                    <div className="relative flex-1 min-w-0 overflow-hidden">
+        <AppSidebar />
+
+        <SidebarInset className="min-w-0 overflow-hidden bg-transparent">
+          <div className="relative flex min-h-0 grow overflow-hidden">
+            {viewMode === 'threads' && showArtifactPreview ? (
+              <ArtifactSplitView
+                width={conversationWidth}
+                onResize={setConversationWidth}
+                conversation={
+                  <>
+                    <div className="h-full">
                       <ChatView />
                     </div>
-                    {isAgentPanelOpen && viewMode === 'threads' && <AgentProfilePanel docked />}
-                  </div>
-                </Activity>
-              )}
-              {visitedViews.current.has('files') && (
-                <Activity mode={viewMode === 'files' ? 'visible' : 'hidden'}>
-                  {filesSection === 'trash' ? <TrashView /> : <FilePreview />}
-                </Activity>
-              )}
-              {visitedViews.current.has('connect') && <Activity mode={viewMode === 'connect' ? 'visible' : 'hidden'}><ConnectAgentView /></Activity>}
-              {visitedViews.current.has('issues') && <Activity mode={viewMode === 'issues' ? 'visible' : 'hidden'}><IssuesView /></Activity>}
-              {visitedViews.current.has('inbox') && <Activity mode={viewMode === 'inbox' ? 'visible' : 'hidden'}><InboxView /></Activity>}
+                    {isAgentPanelOpen && <AgentProfilePanel />}
+                  </>
+                }
+                preview={<ArtifactPanel />}
+              />
+            ) : (
+              <div className="relative flex-1 min-w-0 overflow-hidden">
+                {visitedViews.current.has('threads') && (
+                  <Activity mode={viewMode === 'threads' ? 'visible' : 'hidden'}>
+                    <div className="flex h-full">
+                      <div className="relative flex-1 min-w-0 overflow-hidden">
+                        <ChatView />
+                      </div>
+                      {isAgentPanelOpen && viewMode === 'threads' && <AgentProfilePanel docked />}
+                    </div>
+                  </Activity>
+                )}
+                {visitedViews.current.has('connect') && (
+                  <Activity mode={viewMode === 'connect' ? 'visible' : 'hidden'}>
+                    <ConnectAgentView />
+                  </Activity>
+                )}
 
-              {/* Agent profile slide-over (non-chat views keep the overlay) */}
-              {isAgentPanelOpen && viewMode !== 'threads' && <AgentProfilePanel />}
-            </div>
-          )}
-        </div>
-      </SidebarInset>
+                {isAgentPanelOpen && viewMode !== 'threads' && <AgentProfilePanel />}
+              </div>
+            )}
+          </div>
+        </SidebarInset>
 
-      <NewThreadDialogHost />
-      <ImportSessionsHost />
-    </SidebarProvider>
+        <NewThreadDialogHost />
+        <ImportSessionsHost />
+      </SidebarProvider>
     </div>
   );
 }

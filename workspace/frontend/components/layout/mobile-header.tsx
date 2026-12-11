@@ -1,136 +1,63 @@
 'use client';
 
-import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet';
+import { ArrowLeft, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Menu, MessageSquare, FileText, CircleDot } from 'lucide-react';
 import { MootMark } from '@/components/brand/moot-mark';
-import { useEffect, useState } from 'react';
-import { SidebarProvider } from '@/components/ui/sidebar';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Brand } from './brand';
-import { NavMain } from './nav-main';
-import { NavAgents } from './nav-agents';
-import { NavSecondary } from './nav-secondary';
-import { NotificationsMenu } from './notifications-menu';
 import { UserMenu } from './user-menu';
-import { useLayout, type ViewMode } from './layout-context';
+import { useLayout } from './layout-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useT } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 
 export function MobileHeader() {
-  const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const { viewMode, openView, openMobileList, setThreadFilter } = useLayout();
-  const { workspace } = useWorkspace();
+  const { viewMode, mobilePane, openView, openMobileList } = useLayout();
+  const { workspace, agents } = useWorkspace();
   const t = useT();
-
-  // Close sheet when clicking a session
-  useEffect(() => {
-    if (isSheetOpen) {
-      const handler = () => setIsSheetOpen(false);
-      // Give the session click time to propagate
-      const timeout = setTimeout(() => {
-        document.addEventListener('session-selected', handler, { once: true });
-      }, 0);
-      return () => clearTimeout(timeout);
-    }
-  }, [isSheetOpen]);
-
-  const closeSheet = () => setIsSheetOpen(false);
-
-  const handleViewSwitch = (mode: ViewMode) => {
-    if (mode === 'threads') { setThreadFilter('all'); }
-    openView(mode);
-    openMobileList();
-  };
-
-  const tabs: { mode: ViewMode; icon: typeof MessageSquare; label: string }[] = [
-    { mode: 'threads', icon: MessageSquare, label: t('views.threads') },
-    { mode: 'issues', icon: CircleDot, label: t('views.issues') },
-    { mode: 'files', icon: FileText, label: t('views.files') },
-  ];
+  const onlineCount = agents.filter((a) => a.status === 'online').length;
+  const showBack = viewMode === 'connect' || mobilePane === 'detail';
 
   return (
-    <>
-      <header className="fixed top-0 start-0 end-0 z-50 flex items-center shrink-0 bg-background/95 backdrop-blur-sm border-b h-[var(--header-height-mobile)]">
-        <div className="grow flex items-center justify-between gap-2 px-3">
-          {/* Left: menu + logo + workspace name */}
-          <div className="flex items-center gap-2 min-w-0">
-            <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={t('nav.navigation')}>
-                  <Menu />
-                </Button>
-              </SheetTrigger>
-              <SheetContent className="p-0 gap-0 w-70 h-dvh bottom-auto pt-[calc(0.75rem+env(safe-area-inset-top))]" side="left" showCloseButton={false}>
-                <SheetHeader className="p-0 flex flex-col gap-0">
-                  <SheetTitle className="sr-only">{t('nav.navigation')}</SheetTitle>
-                </SheetHeader>
-                <SheetBody className="grow flex flex-col min-h-0 p-0">
-                  <SidebarProvider
-                    open
-                    onOpenChange={() => {}}
-                    className="h-full min-h-0 flex-col"
-                    style={{ '--sidebar-width': '280px' } as React.CSSProperties}
-                  >
-                    <div className="flex h-full min-h-0 flex-col">
-                      <div className="shrink-0 px-1 pt-1 pb-1">
-                        <Brand />
-                      </div>
-                      {/* Manage Agents right under the brand, as on the desktop rail. */}
-                      <div className="shrink-0 px-1">
-                        <NavSecondary onNavigate={closeSheet} />
-                      </div>
-                      <ScrollArea className="min-h-0 flex-1 pb-[env(safe-area-inset-bottom)]">
-                        <NavMain onNavigate={closeSheet} />
-                        <NavAgents onNavigate={closeSheet} />
-                      </ScrollArea>
-                    </div>
-                  </SidebarProvider>
-                </SheetBody>
-              </SheetContent>
-            </Sheet>
-
-            <MootMark size={28} />
-
-            <span className="text-sm font-medium truncate">
-              {workspace?.name || t('nav.workspaceFallback')}
-            </span>
-          </div>
-
-          {/* Right: notifications and account. Starting a thread lives in the
-              threads list itself, where the new thread will show up — a global
-              button here fired from Files or Browser and yanked you elsewhere. */}
-          <div className="flex items-center gap-0.5 shrink-0 text-muted-foreground">
-            <NotificationsMenu />
-            <UserMenu />
-          </div>
-        </div>
-      </header>
-
-      {/* Bottom navigation tabs */}
-      <nav className="fixed bottom-0 start-0 end-0 z-50 bg-background/95 backdrop-blur-sm border-t safe-bottom">
-        <div className="flex items-center justify-around h-12">
-          {tabs.map(({ mode, icon: Icon, label }) => (
+    <header className="fixed start-0 end-0 top-0 z-50 flex h-[var(--header-height-mobile)] shrink-0 items-center border-b border-line bg-background/90 backdrop-blur-md">
+      <div className="flex grow items-center justify-between gap-2 px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {showBack ? (
             <Button
-              key={mode}
               variant="ghost"
-              aria-current={viewMode === mode ? 'page' : undefined}
-              onClick={() => handleViewSwitch(mode)}
-              className="h-full flex-1 flex-col gap-0.5 rounded-none text-muted-foreground hover:bg-transparent aria-[current=page]:text-foreground"
+              size="icon-sm"
+              className="rounded-full text-muted-foreground"
+              aria-label={t('common.back')}
+              onClick={() => {
+                if (viewMode === 'connect') openView('threads');
+                openMobileList();
+              }}
             >
-              <Icon className="size-5" />
-              <span className="text-xs font-medium">{label}</span>
+              <ArrowLeft className="size-4" />
             </Button>
-          ))}
+          ) : (
+            <MootMark size={26} />
+          )}
+          <span className="truncate text-[14.5px] font-medium tracking-[-0.01em]">
+            {workspace?.name || t('nav.workspaceFallback')}
+          </span>
         </div>
-      </nav>
-    </>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => openView(viewMode === 'connect' ? 'threads' : 'connect')}
+            className={cn(
+              'h-8 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground',
+              viewMode === 'connect' && 'bg-selected text-foreground',
+            )}
+          >
+            <span className={cn('size-1.5 rounded-full', onlineCount > 0 ? 'bg-success' : 'bg-subtle-foreground/40')} />
+            <Cpu className="size-3.5" />
+            <span>{onlineCount > 0 ? onlineCount : t('nav.connectAgent')}</span>
+          </Button>
+          <UserMenu />
+        </div>
+      </div>
+    </header>
   );
 }

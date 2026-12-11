@@ -1,12 +1,12 @@
 'use client';
 
 import { AgentMessageAccessProvider } from './agent-message-access';
-import { ThreadResources } from './thread-resources';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { ChatMessages } from './chat-messages';
 import { ChatInput } from './chat-input';
 import { ReplyCitation, citationFor } from './reply-citation';
 import { ThreadStatusBar } from './thread-status-bar';
+import { ThreadDetailDrawer } from './thread-detail-drawer';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useMessagePolling } from '@/hooks/use-polling';
 import { useComposingSignal } from '@/hooks/use-composing-signal';
@@ -35,15 +35,18 @@ import { NoThreadSelected, ThreadEmpty } from './chat-view-empty';
 export { resetOptimisticStoreForTests } from './chat-message-cache';
 
 export function ChatView() {
-  const { workspace, agents, loading: workspaceLoading, workspaceLoadError, currentUser, currentSessionId, setCurrentSessionId, sessions, markSessionUnarchived, consumeSkipFocus } = useWorkspace();
+  const {
+    workspace, agents, loading: workspaceLoading, workspaceLoadError, currentUser,
+    currentSessionId, setCurrentSessionId, sessions, markSessionUnarchived, consumeSkipFocus,
+    activeSessionIds, stoppingSessionIds, stopAllAgents,
+  } = useWorkspace();
   const hasConnectedAgent = agents.some((agent) => agent.status === 'online');
   const needsConnection = !workspaceLoading && !workspaceLoadError && !hasConnectedAgent;
   const t = useT();
   const { agentProbes, dismissedProbes, dismissProbe, retesting, retestAgent } = useAgentProbes();
-  const { openView, viewMode, openNewThread } = useLayout();
+  const { openView, viewMode, openNewThread, isThreadDrawerOpen, setThreadDrawerOpen, isMobile } = useLayout();
   const currentSessionIdRef = useSessionPrefetch(sessions, currentSessionId);
 
-  // Look up cached messages for the current session (read once per session switch)
   const initialMessagesRef = useRef<WorkspaceMessage[] | undefined>(undefined);
   const initialMessagesSessionRef = useRef<string | null>(null);
   if (currentSessionId !== initialMessagesSessionRef.current) {
@@ -63,17 +66,14 @@ export function ChatView() {
   const workspaceKey = workspace?.workspaceId ?? '';
   const sessionMessages = useMemo(
     () => currentSessionId ? messagesForSession(currentSessionId, messages) : [],
-    [currentSessionId, messages]
+    [currentSessionId, messages],
   );
   const { displayMessages, setOptimisticMessages, setOptimisticSessionId } = useThreadOptimistic(workspaceKey, currentSessionId, sessionMessages);
-  // Only sending a message explicitly forces a scroll. History refreshes
-  // follow the message list's existing scroll intent.
   const [scrollKey, setScrollKey] = useState(0);
   const [replyTargets, setReplyTargets] = useState<ReplyTargets>({});
   const replyTarget = currentSessionId ? replyTargets[currentSessionId] : undefined;
   const { currentDraft, setCurrentDraft, handleDraftChange, focusKey, focusComposer, prevSessionIdRef } = useThreadDraft({
     currentSessionId, currentSessionIdRef, messages, notifyTyping, consumeSkipFocus,
-    // Bring back this session's pending optimistic messages, if any
     onSwitch: setOptimisticSessionId,
   });
 
@@ -83,9 +83,6 @@ export function ChatView() {
   const [profileEmail, setProfileEmail] = useState<string | null>(null);
   useEffect(() => { setProfileEmail(null); }, [currentSessionId, viewMode]);
 
-  // ── v1.1 M5: the thread's brief and who directs it ──
-  // The brief carries director_email, so both the "Directed by" chip and the
-  // composer hint come from the same fetch. DMs have no Channel row → no brief.
   const me = useMe(workspace?.workspaceId);
   const { brief } = useBrief(!isDM ? currentSessionId : null, sessionMessages.length);
   const myEmail = (me?.email || (currentUser.id.includes('@') ? currentUser.id : '')).trim().toLowerCase();
@@ -96,7 +93,6 @@ export function ChatView() {
       : null;
 
   const { sessionPendingQueue, setPendingQueue } = usePendingQueue(currentSessionId);
-  // Queued messages wait in the Queue tab, not in the chat log.
   const chatLogMessages = useMemo(
     () => arrangeQueuedMessages(displayMessages, sessionPendingQueue, queueHolder(agents, currentSessionId, displayMessages)),
     [displayMessages, sessionPendingQueue, agents, currentSessionId],
@@ -109,7 +105,6 @@ export function ChatView() {
     forceRefresh, prevSessionIdRef, setCurrentDraft,
   });
 
-
   if (!currentSessionId) {
     return <NoThreadSelected canStart={agents.length > 0} onNewThread={openNewThread} />;
   }
@@ -118,97 +113,119 @@ export function ChatView() {
   const failingProbes: FailingProbe[] = participants.flatMap((name) => {
     const entry = agentProbes.get(name);
     if (!entry || entry.probe.ok !== false || entry.probe.code === 'static_only') return [];
-    // Keyed by when the failure began, not by the last test: the device tests
-    // a failing agent again on its own, and a banner closed for one expired
-    // sign-in came back with every test that found it still expired.
     const dismissKey = JSON.stringify([workspaceKey, currentSessionId, entry.nodeId, name, entry.probe.since || entry.probe.at]);
     return dismissedProbes.has(dismissKey) ? [] : [{ name, entry, dismissKey }];
   });
   const canCompose = !isDM || dmWritable;
+  const isRunning = activeSessionIds.has(currentSessionId);
+  const isStopping = stoppingSessionIds.has(currentSessionId);
+
   const appendMention = (email: string) => {
     const separator = currentDraft && !/\s$/.test(currentDraft) ? ' ' : '';
     handleDraftChange(`${currentDraft}${separator}@${email} `);
   };
 
   return (
-    <AgentMessageAccessProvider><div className="flex h-full min-w-0"><div data-thread-conversation className="flex min-w-0 flex-1 h-full flex-col">
-      <ChatViewHeader
-        sessionId={currentSessionId}
-        session={currentSession}
-        dm={dm}
-        onOpenProfile={setProfileEmail}
-        onShare={() => setShareDialogOpen(true)}
-      />
-      <ThreadResources key={currentSessionId} queueMessages={displayMessages} pendingQueue={sessionPendingQueue} />
-
-      {!needsConnection && <OfflineAgentsBanner participants={participants} agents={agents} />}
-      <ProbeFailureBanner failing={failingProbes} retesting={retesting} onRetest={retestAgent} onDismiss={dismissProbe} />
-      {needsConnection && !dmWithPerson && <ConnectAgentNotice onConnect={() => openView('connect')} />}
-
-      {/* Messages */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {loading ? (
-          <div className="flex flex-1 items-center justify-center">
-            <Spinner className="size-6 text-muted-foreground" />
-          </div>
-        ) : displayMessages.length === 0 ? (
-          <ThreadEmpty dm={dm} hasConnectedAgent={hasConnectedAgent} />
-        ) : (
-          <ChatMessages
-            messages={chatLogMessages}
-            agents={agents}
-            scrollKey={scrollKey}
-            loadOlder={loadOlder}
-            hasOlder={hasOlder}
-            loadingOlder={loadingOlder}
-            targetSessionId={currentSessionId}
-            onReply={canCompose ? (message) => {
-              setReplyTargets(previous => ({ ...previous, [currentSessionId]: message }));
-              const email = message.senderType === 'agent' ? normalizeAgentAddress(message.senderAddress || message.senderName) : (message.senderAddress || '').replace(/^human:/, '');
-              if (email && (message.senderType === 'agent' || email.includes('@')) && !currentDraft.includes(`@${email}`)) appendMention(email);
-              focusComposer();
-            } : undefined}
-            onMentionPerson={canCompose ? (email) => {
-              appendMention(email);
-              focusComposer();
-            } : undefined}
-            onSuggestion={canCompose ? (text, metadata) => {
-              void handleSend(text, [], [], [], metadata ? { metadata } : {});
-            } : undefined}
-            className="flex-1 overflow-y-auto pt-3 pb-6"
+    <AgentMessageAccessProvider>
+      <div className="flex h-full min-w-0">
+        <div data-thread-conversation className="flex h-full min-w-0 flex-1 flex-col">
+          <ChatViewHeader
+            sessionId={currentSessionId}
+            session={currentSession}
+            dm={dm}
+            onOpenProfile={setProfileEmail}
+            onShare={() => setShareDialogOpen(true)}
           />
-        )}
 
-        {/* Input — shown for channels and for DMs the viewer participates in
-            (human↔agent / human↔human); hidden only for read-only agent↔agent
-            DM observation views. Docked under the same 820px column as the
-            messages. */}
-        {canCompose && (
-          <div className="mx-auto w-full max-w-[820px] px-6 pt-2 pb-2">
-            <ThreadStatusBar channelName={currentSessionId} />
-            {replyTarget && <ReplyCitation citation={citationFor(replyTarget)} onCancel={() => setReplyTargets(previous => ({ ...previous, [currentSessionId]: undefined }))} />}
-            <ChatInput conversationId={currentSessionId}
-              onSend={handleSend}
-              agents={agents}
-              draft={currentDraft}
-              onDraftChange={handleDraftChange}
-              onFocusChange={(focused) => focused ? notifyFocus() : notifyBlur()}
-              focusKey={focusKey}
-              hint={composerHint}
-              disabled={!currentUser.name.trim()}
+          {!needsConnection && <OfflineAgentsBanner participants={participants} agents={agents} />}
+          <ProbeFailureBanner failing={failingProbes} retesting={retesting} onRetest={retestAgent} onDismiss={dismissProbe} />
+          {needsConnection && !dmWithPerson && <ConnectAgentNotice onConnect={() => openView('connect')} />}
+
+          {/* Messages */}
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            {loading ? (
+              <div className="flex flex-1 items-center justify-center">
+                <Spinner className="size-5 text-subtle-foreground" />
+              </div>
+            ) : displayMessages.length === 0 ? (
+              <ThreadEmpty dm={dm} hasConnectedAgent={hasConnectedAgent} />
+            ) : (
+              <ChatMessages
+                messages={chatLogMessages}
+                agents={agents}
+                scrollKey={scrollKey}
+                loadOlder={loadOlder}
+                hasOlder={hasOlder}
+                loadingOlder={loadingOlder}
+                targetSessionId={currentSessionId}
+                onReply={canCompose ? (message) => {
+                  setReplyTargets((previous) => ({ ...previous, [currentSessionId]: message }));
+                  const email = message.senderType === 'agent'
+                    ? normalizeAgentAddress(message.senderAddress || message.senderName)
+                    : (message.senderAddress || '').replace(/^human:/, '');
+                  if (email && (message.senderType === 'agent' || email.includes('@')) && !currentDraft.includes(`@${email}`)) appendMention(email);
+                  focusComposer();
+                } : undefined}
+                onMentionPerson={canCompose ? (email) => {
+                  appendMention(email);
+                  focusComposer();
+                } : undefined}
+                onSuggestion={canCompose ? (text, metadata) => {
+                  void handleSend(text, [], [], [], metadata ? { metadata } : {});
+                } : undefined}
+                className="flex-1 overflow-y-auto pt-4 pb-8"
+              />
+            )}
+
+            {canCompose && (
+              <div className="mx-auto w-full max-w-[780px] px-5 pt-2 pb-4">
+                <ThreadStatusBar channelName={currentSessionId} />
+                {replyTarget && (
+                  <ReplyCitation
+                    citation={citationFor(replyTarget)}
+                    onCancel={() => setReplyTargets((previous) => ({ ...previous, [currentSessionId]: undefined }))}
+                  />
+                )}
+                <ChatInput
+                  conversationId={currentSessionId}
+                  onSend={handleSend}
+                  agents={agents}
+                  draft={currentDraft}
+                  onDraftChange={handleDraftChange}
+                  onFocusChange={(focused) => focused ? notifyFocus() : notifyBlur()}
+                  focusKey={focusKey}
+                  hint={composerHint}
+                  disabled={!currentUser.name.trim()}
+                  isRunning={isRunning}
+                  isStopping={isStopping}
+                  onStop={() => stopAllAgents(currentSessionId)}
+                />
+              </div>
+            )}
+
+            <HumanProfile email={profileEmail} onClose={() => setProfileEmail(null)} />
+
+            <ShareDialog
+              key={currentSessionId}
+              open={shareDialogOpen}
+              onOpenChange={setShareDialogOpen}
+              sessionId={currentSessionId}
             />
           </div>
+        </div>
+
+        {!isMobile && isThreadDrawerOpen && (
+          <ThreadDetailDrawer
+            sessionId={currentSessionId}
+            session={currentSession}
+            isDM={isDM}
+            queueMessages={displayMessages}
+            pendingQueue={sessionPendingQueue}
+            onShare={() => setShareDialogOpen(true)}
+            onClose={() => setThreadDrawerOpen(false)}
+          />
         )}
-
-        <HumanProfile email={profileEmail} onClose={() => setProfileEmail(null)} />
-
-        <ShareDialog
-          key={currentSessionId}
-          open={shareDialogOpen}
-          onOpenChange={setShareDialogOpen}
-          sessionId={currentSessionId}
-        />
       </div>
-    </div></div></AgentMessageAccessProvider>
+    </AgentMessageAccessProvider>
   );
 }

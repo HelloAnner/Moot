@@ -1,21 +1,18 @@
 'use client';
 
 import { useState, type KeyboardEvent } from 'react';
-import { ArrowUp, CircleDot, Plug, ShieldCheck } from 'lucide-react';
+import { ArrowUp, Cpu, PanelLeftOpen, ShieldCheck } from 'lucide-react';
 import { AgentAvatar } from '@/components/agents/agent-avatar';
 import { useLayout } from '@/components/layout/layout-context';
 import { Button } from '@/components/ui/button';
+import { WithTooltip } from '@/components/ui/with-tooltip';
 import { agentLabel } from '@/lib/helpers';
+import { dmSessionId, myAddress } from '@/lib/dm';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/lib/workspace-context';
 import { EmptyConversation } from './empty-state';
 
-/**
- * What was typed on the home composer, waiting for the thread it starts.
- * The New Thread dialog picks the participants; once the thread exists its
- * composer opens with this text as the draft (see NewThreadDialogHost).
- */
 let pendingHomeDraft = '';
 
 /** Hands the home composer's text to a newly created thread, once. */
@@ -25,28 +22,35 @@ export function takeHomeDraft(): string {
   return text;
 }
 
-const CHIP = 'inline-flex h-[34px] items-center gap-[7px] rounded-full border bg-card px-3 text-sm font-medium text-foreground transition-colors hover:border-line-strong';
-
 /**
- * Nothing is open yet: the workspace home. "What shall we discuss today?",
- * a large composer that starts a thread, quick actions, and who is online.
+ * Quiet, Swan Song home canvas when no conversation is selected: warm ambient
+ * light, serif heading, a generous floating composer, and one-tap pills to
+ * message an online local agent or connect your computer.
  */
 export function NoThreadSelected({ canStart, onNewThread }: { canStart: boolean; onNewThread: () => void }) {
   const t = useT();
-  const { agents, pendingApprovalsByAgent } = useWorkspace();
-  const { openView } = useLayout();
+  const { agents, pendingApprovals, currentUser, setCurrentSessionId } = useWorkspace();
+  const { openView, isSidebarOpen, setSidebarOpen, isMobile, openMobileDetail } = useLayout();
   const [draft, setDraft] = useState('');
-  const pending = Object.values(pendingApprovalsByAgent).reduce((sum, n) => sum + n, 0);
+  const pending = pendingApprovals.length;
   const shownAgents = [...agents]
     .sort((a, b) => Number(b.status === 'online') - Number(a.status === 'online'))
     .slice(0, 6);
 
   const start = () => {
-    if (!canStart) { openView('connect'); return; }
-    // The text stays here too, so cancelling the dialog loses nothing.
+    if (!canStart) {
+      openView('connect');
+      return;
+    }
     pendingHomeDraft = draft.trim();
     onNewThread();
   };
+
+  const openAgentDm = (agentName: string) => {
+    setCurrentSessionId(dmSessionId(myAddress(currentUser), `openagents:${agentName}`));
+    if (isMobile) openMobileDetail();
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -55,13 +59,38 @@ export function NoThreadSelected({ canStart, onNewThread }: { canStart: boolean;
   };
 
   return (
-    <div className="relative flex h-full flex-col items-center overflow-auto px-6 pb-10">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(520px_260px_at_46%_24%,var(--glow-a),transparent_70%),radial-gradient(520px_300px_at_60%_30%,var(--glow-b),transparent_70%)]" />
-      <div className="relative mt-[15vh] w-full max-w-[760px]">
-        <h1 className="mb-2 text-center text-[32px] leading-tight font-[650] tracking-[-0.025em]">{t('chat.homeTitle')}</h1>
-        <p className="mb-7 text-center text-muted-foreground">{t('chat.homeLead')}</p>
+    <div className="relative flex h-full flex-col overflow-auto">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_320px_at_48%_24%,var(--glow-a),transparent_72%),radial-gradient(540px_320px_at_58%_34%,var(--glow-b),transparent_72%)]"
+      />
 
-        <div className="rounded-[24px] border border-line-strong bg-card py-3.5 pr-3.5 pl-[18px] shadow-pop transition-colors focus-within:border-subtle-foreground">
+      {!isMobile && !isSidebarOpen && (
+        <div className="relative z-10 flex h-[54px] shrink-0 items-center px-5">
+          <WithTooltip label={t('nav.expandSidebar')}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={t('nav.expandSidebar')}
+              className="rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
+            >
+              <PanelLeftOpen className="size-4" />
+            </Button>
+          </WithTooltip>
+        </div>
+      )}
+
+      <div className="relative mx-auto flex w-full max-w-[700px] flex-1 flex-col items-center justify-center px-6 pb-16">
+        <h1 className="mb-3 text-center font-serif text-[32px] leading-[1.2] font-normal tracking-[-0.015em] text-foreground sm:text-[38px]">
+          {t('chat.homeTitle')}
+        </h1>
+        <p className="mb-9 max-w-md text-center text-[14.5px] leading-relaxed text-muted-foreground">
+          {t('chat.homeLead')}
+        </p>
+
+        <div className="w-full rounded-[24px] border border-line bg-card/95 py-3.5 pr-3.5 pl-5 shadow-pop transition-colors focus-within:border-line-strong">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -69,10 +98,17 @@ export function NoThreadSelected({ canStart, onNewThread }: { canStart: boolean;
             rows={2}
             placeholder={t('chat.homePlaceholder')}
             aria-label={t('chat.homeTitle')}
-            className="block min-h-7 w-full resize-none bg-transparent text-[15px] leading-[1.6] text-foreground outline-none placeholder:text-subtle-foreground"
+            className="block min-h-8 w-full resize-none bg-transparent text-[15px] leading-[1.65] text-foreground outline-none placeholder:text-subtle-foreground"
           />
-          <div className="mt-1.5 flex items-center gap-1">
-            <span className="flex-1" />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => openView('connect')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs text-subtle-foreground transition-colors hover:bg-hover hover:text-foreground"
+            >
+              <Cpu className="size-3.5" />
+              <span>{agents.length > 0 ? t('nav.manageAgents') : t('nav.connectAgent')}</span>
+            </button>
             <Button
               type="button"
               size="icon"
@@ -81,41 +117,52 @@ export function NoThreadSelected({ canStart, onNewThread }: { canStart: boolean;
               title={t('chat.homeStart')}
               className="size-[34px] rounded-full"
             >
-              <ArrowUp />
+              <ArrowUp className="size-4" />
             </Button>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <button type="button" className={CHIP} onClick={() => openView('connect')}>
-            <Plug className="size-4" />{t('nav.connectAgent')}
+        {pending > 0 && pendingApprovals[0]?.channelName && (
+          <button
+            type="button"
+            onClick={() => setCurrentSessionId(pendingApprovals[0].channelName!)}
+            className="mt-5 inline-flex h-9 items-center gap-2 rounded-full border border-attention-line bg-attention-soft px-3.5 text-xs font-medium text-attention-ink transition-colors hover:border-attention"
+          >
+            <ShieldCheck className="size-3.5" />
+            <span>{t('chat.homePending')}</span>
+            <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-attention px-1.5 text-[11px] font-semibold text-attention-foreground tabular-nums">
+              {pending}
+            </span>
           </button>
-          <button type="button" className={CHIP} onClick={() => openView('issues')}>
-            <CircleDot className="size-4" />{t('chat.homeNewIssue')}
-          </button>
-          {/* Amber only when something is actually waiting on this person. */}
-          {pending > 0 && (
-            <button type="button" className={cn(CHIP, 'border-attention-line bg-attention-soft text-attention-ink hover:border-attention')} onClick={() => openView('inbox')}>
-              <ShieldCheck className="size-4" />{t('chat.homePending')}
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-attention px-1.5 text-[11.5px] font-semibold text-attention-foreground">{pending}</span>
-            </button>
-          )}
-        </div>
+        )}
 
         {shownAgents.length > 0 && (
-          <section className="mt-11">
-            <h3 className="mb-2.5 ml-0.5 text-[12.5px] font-medium text-subtle-foreground">{t('chat.homeAgents')}</h3>
-            <div className="flex flex-wrap gap-2">
+          <section className="mt-10 w-full">
+            <h3 className="mb-3 text-center text-[11.5px] font-medium tracking-[0.06em] text-subtle-foreground uppercase">
+              {t('chat.homeAgents')}
+            </h3>
+            <div className="flex flex-wrap justify-center gap-2">
               {shownAgents.map((agent) => {
                 const online = agent.status === 'online';
                 return (
-                  <span key={agent.agentName} className={cn('flex items-center gap-2.5 rounded-full border bg-card py-2 pr-3 pl-2', !online && 'opacity-55')}>
-                    <AgentAvatar name={agent.agentName} agentType={agent.agentType} size={28} />
-                    <span className="text-[13px] font-medium">{agentLabel(agent)}</span>
-                    {online
-                      ? <span className="size-1.5 rounded-full bg-success" aria-hidden />
-                      : <span className="text-xs text-subtle-foreground">{t('chat.homeAgentOffline')}</span>}
-                  </span>
+                  <button
+                    key={agent.agentName}
+                    type="button"
+                    onClick={() => openAgentDm(agent.agentName)}
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-full border border-line bg-card/80 py-1.5 pr-3.5 pl-1.5 text-[13px] transition-all hover:border-line-strong hover:bg-card',
+                      !online && 'opacity-55',
+                    )}
+                  >
+                    <AgentAvatar
+                      name={agent.agentName}
+                      agentType={agent.agentType}
+                      size={24}
+                      status={agent.status}
+                      showStatus
+                    />
+                    <span className="font-normal text-foreground">{agentLabel(agent)}</span>
+                  </button>
                 );
               })}
             </div>

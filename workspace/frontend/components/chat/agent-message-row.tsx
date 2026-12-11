@@ -1,6 +1,6 @@
 'use client';
 
-import { BookmarkPlus, Reply } from 'lucide-react';
+import { Reply } from 'lucide-react';
 import type { ApprovalRequest, WorkspaceAgent, WorkspaceMessage } from '@/lib/types';
 import type { HandoffRecord } from '@/lib/handoff';
 import { useT } from '@/lib/i18n';
@@ -99,16 +99,11 @@ export function AgentMessageRow({ message, agents, agent, agentNames, agentLabel
               </div>
             )}
 
-            {/* Action bar — revealed on hover, as in ChatGPT */}
+            {/* Quiet hover action bar */}
             <div className="mt-1.5 -ml-1.5 flex items-center gap-0.5 text-subtle-foreground opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
               {onReply && !approval && !message.messageId.startsWith('optimistic-') && (
-                <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onReply(message)} aria-label={t('reactions.reply')}>
+                <Button variant="ghost" size="xs" className="rounded-full text-muted-foreground" onClick={() => onReply(message)} aria-label={t('reactions.reply')}>
                   <Reply data-icon="inline-start" />{t('reactions.reply')}
-                </Button>
-              )}
-              {onSaveKnowledge && !approval && !handoff && displayContent.trim() && !message.messageId.startsWith('optimistic-') && (
-                <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onSaveKnowledge(message)} aria-label={t('reactions.saveKnowledge')}>
-                  <BookmarkPlus data-icon="inline-start" />{t('reactions.saveKnowledge')}
                 </Button>
               )}
               <AgentSharingAction agentName={message.senderName} />

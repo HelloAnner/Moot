@@ -2,8 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Archive, ArchiveRestore, GitFork, Hash, MessageSquare, MoreVertical, Pencil, Pin, PinOff, Star, Trash2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { Archive, ArchiveRestore, GitFork, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { useWorkspace } from '@/lib/workspace-context';
 import type { WorkspaceSession } from '@/lib/types';
@@ -13,7 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useConfirm, usePrompt } from '@/components/ui/dialogs-provider';
 
-/** The ⋮ menu on a thread row: rename, fork, channel/pin/star/archive, delete. */
+/** Quiet hover menu on a conversation row: rename, pin, fork, archive, delete. */
 export function ThreadRowMenu({ session, projectActions }: { session: WorkspaceSession; projectActions?: ReactNode }) {
   const { updateSession, renameSession, forkSession } = useWorkspace();
   const prompt = usePrompt();
@@ -47,7 +46,6 @@ export function ThreadRowMenu({ session, projectActions }: { session: WorkspaceS
     }
   };
 
-  // Deleted threads are filtered out of the list with no way back, so confirm first.
   const remove = async () => {
     const ok = await confirm({
       title: t('threads.deleteTitle'),
@@ -62,32 +60,21 @@ export function ThreadRowMenu({ session, projectActions }: { session: WorkspaceS
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="ghost" size="icon-sm"
+          variant="ghost"
+          size="icon-xs"
           aria-label={t('threads.threadActions')}
-          className="text-muted-foreground"
+          className="rounded-full text-subtle-foreground opacity-0 transition-opacity hover:bg-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
-          <MoreVertical />
+          <MoreHorizontal className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuGroup>
           {projectActions}
           <DropdownMenuItem onClick={(e) => { e.stopPropagation(); void rename(); }}>
             <Pencil />
             <span>{t('common.rename')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={(e) => { e.stopPropagation(); void fork(); }}>
-            <GitFork />
-            <span>{t('threads.forkMenu')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={(e) => {
-            e.stopPropagation();
-            void updateSession(session.sessionId, { isChannel: !session.isChannel })
-              .catch(() => toast.error(t('threads.channelLabelFailed')));
-          }}>
-            {session.isChannel ? <MessageSquare /> : <Hash />}
-            <span>{t(session.isChannel ? 'threads.convertToThread' : 'threads.markAsChannel')}</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={(e) => {
             e.stopPropagation();
@@ -96,12 +83,9 @@ export function ThreadRowMenu({ session, projectActions }: { session: WorkspaceS
             {session.pinned ? <PinOff /> : <Pin />}
             <span>{t(session.pinned ? 'threads.unpin' : 'threads.pin')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={(e) => {
-            e.stopPropagation();
-            updateSession(session.sessionId, { starred: !session.starred });
-          }}>
-            <Star className={cn(session.starred && 'fill-current')} />
-            <span>{session.starred ? t('threads.unstar') : t('threads.star')}</span>
+          <DropdownMenuItem onClick={(e) => { e.stopPropagation(); void fork(); }}>
+            <GitFork />
+            <span>{t('threads.forkMenu')}</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={(e) => {
             e.stopPropagation();

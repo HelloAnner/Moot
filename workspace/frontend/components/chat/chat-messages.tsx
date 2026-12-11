@@ -143,7 +143,7 @@ function ChatMessagesContent({ messages, agents, className, scrollKey, loadOlder
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
                 >
-                  <div className="mx-auto w-full max-w-[820px] px-6">
+                  <div className="mx-auto w-full max-w-[780px] px-5">
                     {/* Optimistic "waiting for a reply" row, attributed to the
                         agent the placeholder was created for (see chat-view). */}
                     <WorkingBubble
@@ -171,9 +171,8 @@ function ChatMessagesContent({ messages, agents, className, scrollKey, loadOlder
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
               >
-                {/* A centred reading column (820px with its gutters), as in
-                    the design mockup. */}
-                <div className="mx-auto w-full max-w-[820px] px-6">
+                {/* A centred reading column aligned with the floating composer. */}
+                <div className="mx-auto w-full max-w-[780px] px-5">
                   {group.type === 'chat' ? (
                     <ChatMessage
                       message={group.message}

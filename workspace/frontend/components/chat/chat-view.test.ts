@@ -75,6 +75,7 @@ vi.mock('./thread-status-bar', () => ({ ThreadStatusBar: () => null }));
 vi.mock('./empty-state', () => ({ EmptyConversation: () => React.createElement('div', {}, 'Empty conversation') }));
 vi.mock('./share-dialog', () => ({ ShareDialog: () => null }));
 vi.mock('./orchestration-control', () => ({ OrchestrationControl: () => null }));
+vi.mock('./chat-view-header', () => ({ ChatViewHeader: () => null }));
 vi.mock('@/components/layout/app-header', () => ({ DetailHeader: () => null }));
 vi.mock('@/components/agents/agent-avatar', () => ({ AgentAvatar: () => null }));
 vi.mock('@/components/routines/routine-dialog', () => ({ RoutineDialog: () => null }));

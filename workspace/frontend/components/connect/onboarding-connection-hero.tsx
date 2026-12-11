@@ -1,11 +1,13 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, PlusSquare } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
-import { MootMark } from '@/components/brand/moot-mark';
 
-/** A slim illustrated banner above the setup form. */
+/**
+ * Quiet editorial intro banner for first-device pairing — warm ambient glow,
+ * refined serif heading, zero visual clutter.
+ */
 export function OnboardingConnectionHero({ workspaceName, onBack, onSetup }: { workspaceName: string; onBack?: () => void; onSetup?: () => void }) {
   const t = useT();
   const openSetup = () => {
@@ -17,116 +19,54 @@ export function OnboardingConnectionHero({ workspaceName, onBack, onSetup }: { w
     if (document.getElementById('onboarding-device-setup')) scroll();
     else window.requestAnimationFrame(scroll);
   };
-  return (
-    <section className={`oa-connection-scene relative isolate overflow-hidden border-b border-[var(--oa-scene-border)] bg-[var(--oa-scene-bg)] px-6 py-5 text-[var(--oa-scene-text)] sm:px-10${onBack ? ' pt-10' : ''}`} aria-labelledby="onboarding-connection-title">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_70%_55%,var(--oa-scene-glow),transparent_55%)]" />
-      {onBack && <Button type="button" variant="ghost" size="xs" onClick={onBack} className="absolute top-2 left-5 text-(--oa-scene-caption) hover:bg-(--oa-scene-border) hover:text-(--oa-scene-text) sm:left-8"><ArrowLeft data-icon="inline-start" />{t('connect.nodeBack')}</Button>}
 
-      <div className="relative z-10 w-full sm:w-[62%]">
-        <p className="mb-1 inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--oa-scene-accent)]"><PlusSquare className="size-3.5" />{t('nav.connectAgent')}</p>
-        <h1 id="onboarding-connection-title" className="oa-scene-title max-w-xl text-xl font-medium leading-[1.15] tracking-[-0.035em] text-balance sm:text-2xl">{t('onboarding.connectionTitle')}</h1>
-        <p className="oa-scene-intro mt-2 max-w-lg text-xs leading-[18px] text-muted-foreground">{t('onboarding.visualIntro')}</p>
-        <Button type="button" variant="link" size="xs" onClick={openSetup} className="group/cta mt-2 px-0 text-(--oa-scene-accent) hover:text-(--oa-scene-accent-hover) hover:no-underline">
-          {t('onboarding.visualSetupCta')}<ArrowRight data-icon="inline-end" className="transition-transform group-hover/cta:translate-x-0.5 motion-reduce:transform-none" />
+  return (
+    <section
+      className="relative isolate overflow-hidden border-b border-line bg-card/55 px-6 py-8 sm:px-10"
+      aria-labelledby="onboarding-connection-title"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(520px_260px_at_24%_20%,var(--glow-a),transparent_72%),radial-gradient(460px_260px_at_78%_50%,var(--glow-b),transparent_72%)]"
+      />
+
+      <div className="mx-auto max-w-3xl">
+        {onBack && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={onBack}
+            className="mb-3 -ml-2 rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
+          >
+            <ArrowLeft data-icon="inline-start" />
+            {t('connect.nodeBack')}
+          </Button>
+        )}
+
+        <p className="text-[11px] font-medium tracking-[0.14em] text-subtle-foreground uppercase">
+          {workspaceName} · {t('nav.connectAgent')}
+        </p>
+        <h1
+          id="onboarding-connection-title"
+          className="mt-2.5 max-w-xl font-serif text-[28px] leading-[1.2] font-normal tracking-[-0.015em] text-balance text-foreground sm:text-[32px]"
+        >
+          {t('onboarding.connectionTitle')}
+        </h1>
+        <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
+          {t('onboarding.visualIntro')}
+        </p>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={openSetup}
+          className="group/cta mt-3 h-auto px-0 text-xs font-medium text-foreground hover:no-underline"
+        >
+          {t('onboarding.visualSetupCta')}
+          <ArrowRight data-icon="inline-end" className="size-3.5 transition-transform group-hover/cta:translate-x-0.5 motion-reduce:transform-none" />
         </Button>
       </div>
-
-      <div className="pointer-events-none absolute -right-24 top-1/2 h-[160px] w-[300px] -translate-y-1/2 opacity-20 sm:right-4 sm:w-[34%] sm:opacity-100" aria-hidden="true">
-        <svg viewBox="0 0 1000 510" fill="none" className="oa-scene-art block h-full w-full overflow-visible">
-          <defs>
-            <radialGradient id="oa-hub-glow"><stop stopColor="var(--oa-scene-accent)" stopOpacity=".25" /><stop offset="1" stopColor="var(--oa-scene-accent)" stopOpacity="0" /></radialGradient>
-            <linearGradient id="oa-connection-line" x1="200" y1="260" x2="755" y2="260" gradientUnits="userSpaceOnUse"><stop stopColor="var(--oa-scene-accent)" stopOpacity=".12" /><stop offset=".65" stopColor="var(--oa-scene-accent)" stopOpacity=".7" /><stop offset="1" stopColor="var(--ok)" stopOpacity=".2" /></linearGradient>
-            <linearGradient id="oa-screen" x1="120" y1="180" x2="420" y2="390" gradientUnits="userSpaceOnUse"><stop stopColor="var(--oa-screen-start)" /><stop offset="1" stopColor="var(--oa-screen-end)" /></linearGradient>
-            <linearGradient id="oa-hub" x1="666" y1="165" x2="800" y2="320" gradientUnits="userSpaceOnUse"><stop stopColor="var(--oa-hub-start)" /><stop offset="1" stopColor="var(--oa-hub-end)" /></linearGradient>
-            <filter id="oa-device-shadow" x="-40%" y="-40%" width="180%" height="200%"><feDropShadow dy="20" stdDeviation="20" floodColor="var(--oa-scene-line)" floodOpacity=".12" /></filter>
-            <filter id="oa-hub-shadow" x="-80%" y="-80%" width="260%" height="260%"><feDropShadow stdDeviation="18" floodColor="var(--oa-scene-accent)" floodOpacity=".25" /></filter>
-          </defs>
-
-          {/* A quiet star field gives the illustration depth without a frame. */}
-          {[[75,170],[320,80],[545,60],[910,150],[930,340],[580,445],[75,385],[450,300],[600,160],[860,420],[210,460],[520,235]].map(([x,y], i) => <circle key={i} cx={x} cy={y} r={i % 3 === 0 ? 2 : 1} fill="var(--oa-scene-line)" opacity=".25" />)}
-          <circle cx="742" cy="246" r="220" fill="url(#oa-hub-glow)" />
-          <ellipse cx="742" cy="246" rx="170" ry="130" stroke="var(--oa-scene-accent)" strokeOpacity=".09" transform="rotate(-25 742 246)" />
-          <ellipse cx="742" cy="246" rx="208" ry="163" stroke="var(--oa-scene-accent)" strokeOpacity=".06" transform="rotate(-25 742 246)" />
-
-          {/* Agent connections converge on the shared workspace. */}
-          {['M175 127 C400 30 490 135 700 219','M413 114 C540 100 550 180 701 225','M366 400 C510 445 564 300 705 265','M309 276 C460 230 555 280 700 247'].map((d, i) => <g key={d}>
-            <path d={d} stroke="url(#oa-connection-line)" strokeWidth={i === 3 ? 2 : 1} />
-            <path d={d} stroke="var(--oa-scene-accent)" strokeOpacity=".7" strokeWidth="2" strokeLinecap="round" strokeDasharray="2 120" className="oa-scene-flow" style={{ animationDelay: `${-i * 1.7}s` }} />
-          </g>)}
-
-          {/* An illustrated machine, rather than another UI card. */}
-          <g transform="translate(96 184) rotate(-7 150 100)" filter="url(#oa-device-shadow)">
-            <rect x="36" width="252" height="166" rx="13" fill="url(#oa-screen)" stroke="var(--oa-scene-line)" strokeOpacity=".35" />
-            <rect x="45" y="9" width="234" height="147" rx="6" fill="var(--oa-scene-surface)" stroke="var(--oa-scene-line)" strokeOpacity=".1" />
-            <circle cx="162" cy="5" r="1.5" fill="var(--oa-scene-line)" opacity=".5" />
-            <path d="M69 44 L82 54 L69 64 M92 65 H107" stroke="var(--oa-scene-accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M68 88 H181 M68 103 H226 M68 118 H146" stroke="var(--oa-screen-code)" strokeOpacity="var(--oa-screen-code-opacity)" strokeWidth="5" strokeLinecap="round" />
-            <path d="M36 167 H288 L321 188 Q325 194 311 196 H12 Q0 194 6 188 Z" fill="var(--oa-device-base)" stroke="var(--oa-scene-line)" strokeOpacity=".3" />
-            <path d="M137 168 H186 L194 178 H129 Z" fill="var(--oa-scene-line)" fillOpacity=".3" />
-            <path d="M16 191 H312" stroke="var(--oa-scene-line)" strokeOpacity=".15" />
-          </g>
-          <text x="245" y="426" textAnchor="middle" fill="var(--oa-scene-caption)" fontSize="13" fontFamily="inherit">{t('onboarding.diagramDevice')}</text>
-
-          {/* Agent marks float freely through the scene. */}
-          <g className="oa-scene-float">
-            <circle cx="166" cy="122" r="36" fill="var(--oa-scene-surface)" />
-            <image href="/icons/agents/claude.svg" x="144" y="100" width="44" height="44" />
-            <text x="166" y="181" textAnchor="middle" fill="var(--oa-scene-caption)" fontSize="12" fontFamily="inherit">Claude Code</text>
-          </g>
-          <g className="oa-scene-float oa-scene-float-late">
-            <circle cx="413" cy="114" r="29" fill="var(--oa-scene-surface)" />
-            <image href="/icons/agents/codex.svg" x="395" y="96" width="36" height="36" />
-            <text x="413" y="164" textAnchor="middle" fill="var(--oa-scene-caption)" fontSize="12" fontFamily="inherit">Codex</text>
-          </g>
-          <g className="oa-scene-float oa-scene-float-late">
-            <circle cx="386" cy="391" r="25" fill="var(--oa-agent-badge)" />
-            <image href="/icons/agents/gemini.svg" x="370" y="375" width="32" height="32" />
-            <text x="386" y="437" textAnchor="middle" fill="var(--oa-scene-caption)" fontSize="12" fontFamily="inherit">Gemini</text>
-          </g>
-
-          {/* A luminous workspace hub anchors the connection. */}
-          <circle cx="742" cy="246" r="94" stroke="var(--oa-scene-accent)" strokeOpacity=".12" strokeDasharray="2 8" />
-          <circle cx="742" cy="246" r="72" fill="url(#oa-hub)" filter="url(#oa-hub-shadow)" />
-          <circle cx="742" cy="246" r="60" stroke="var(--line-strong)" />
-          <foreignObject x="712" y="216" width="60" height="60"><MootMark size={60} /></foreignObject>
-          <circle cx="830" cy="197" r="5" fill="var(--ok)" />
-          <circle cx="657" cy="284" r="3" fill="var(--ok)" opacity=".6" />
-          <foreignObject x="612" y="350" width="260" height="64"><div className="text-center"><p className="truncate text-base font-medium text-foreground" title={workspaceName}>{workspaceName}</p><p className="mt-1 text-[11px] text-muted-foreground">{t('onboarding.diagramWorkspace')}</p></div></foreignObject>
-        </svg>
-      </div>
-
-      <style>{`
-        .oa-connection-scene {
-          --oa-scene-bg: var(--panel);
-          --oa-scene-border: var(--line);
-          --oa-scene-text: var(--ink);
-          --oa-scene-accent: var(--ink);
-          --oa-scene-accent-hover: var(--ink-2);
-          --oa-scene-caption: var(--ink-2);
-          --oa-scene-surface: var(--panel);
-          --oa-scene-line: var(--ink-3);
-          --oa-scene-glow: var(--glow-b);
-          --oa-screen-start: var(--panel-2);
-          --oa-screen-end: var(--panel);
-          --oa-screen-code: var(--ink-3);
-          --oa-screen-code-opacity: .35;
-          --oa-device-base: var(--panel-2);
-          --oa-agent-badge: var(--panel-2);
-          --oa-hub-start: var(--panel);
-          --oa-hub-end: var(--panel-2);
-        }
-        .dark .oa-connection-scene {
-          --oa-screen-code-opacity: .6;
-        }
-        .oa-scene-flow { animation: oa-scene-flow 12s linear infinite; }
-        .oa-scene-float { animation: oa-scene-float 7s ease-in-out infinite; }
-        .oa-scene-float-late { animation-delay: -3s; }
-        @keyframes oa-scene-flow { to { stroke-dashoffset: -488; } }
-        @keyframes oa-scene-float { 50% { transform: translateY(-7px); } }
-        @media (prefers-reduced-motion: reduce) {
-          .oa-scene-flow, .oa-scene-float { animation: none; }
-        }
-      `}</style>
     </section>
   );
 }

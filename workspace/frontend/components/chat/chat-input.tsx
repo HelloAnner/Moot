@@ -1,9 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Square } from 'lucide-react';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
-import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import type { WorkspaceAgent } from '@/lib/types';
 import { useT } from '@/lib/i18n';
@@ -34,15 +33,23 @@ interface ChatInputProps {
   focusKey?: number;
   /** v1.1 M5 — one-line note above the input (e.g. "you're adding information"). */
   hint?: string | null;
+  /** Whether an agent is actively running in this conversation. */
+  isRunning?: boolean;
+  /** Whether a stop signal is already in flight. */
+  isStopping?: boolean;
+  /** Stop active agents in this conversation. */
+  onStop?: () => void;
 }
 
-export function ChatInput({ conversationId, onSend, disabled, className, agents = [], draft, onDraftChange, onFocusChange, focusKey, hint }: ChatInputProps) {
+export function ChatInput({
+  conversationId, onSend, disabled, className, agents = [], draft, onDraftChange, onFocusChange, focusKey, hint,
+  isRunning = false, isStopping = false, onStop,
+}: ChatInputProps) {
   const t = useT();
   const [message, setMessage] = React.useState(draft ?? '');
   const [showMentions, setShowMentions] = React.useState(false);
   const [mentionFilter, setMentionFilter] = React.useState('');
   const [mentionIndex, setMentionIndex] = React.useState(0);
-  const [isFocused, setIsFocused] = React.useState(false);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const files = useComposerFiles(conversationId);
   const { addFiles } = files;
@@ -228,12 +235,9 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
         className="hidden"
       />
 
-      {/* shadcn AI Elements Prompt Input: the hint and queued files on top,
-          the growing textarea, then a toolbar row with the `+` menu on the
-          left and the round send button on the right. */}
       <InputGroup
         data-dragging={files.isDragging || undefined}
-        className="rounded-[24px] border-line-strong bg-card px-1.5 pt-1.5 pb-1 shadow-pop dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:border-subtle-foreground has-[[data-slot=input-group-control]:focus-visible]:ring-0 data-dragging:border-dashed data-dragging:border-primary data-dragging:bg-primary/5"
+        className="rounded-[24px] border-line bg-card/95 px-2 pt-1.5 pb-1.5 shadow-pop transition-colors dark:bg-card has-[[data-slot=input-group-control]:focus-visible]:border-line-strong has-[[data-slot=input-group-control]:focus-visible]:ring-0 data-dragging:border-dashed data-dragging:border-primary data-dragging:bg-primary/5"
       >
         {files.isDragging && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px]">
@@ -257,37 +261,42 @@ export function ChatInput({ conversationId, onSend, disabled, className, agents 
           onChange={handleInput}
           onKeyDown={handleKeyDown}
           onPaste={files.handlePaste}
-          onFocus={() => { setIsFocused(true); onFocusChange?.(true); }}
-          onBlur={() => { setIsFocused(false); onFocusChange?.(false); }}
+          onFocus={() => onFocusChange?.(true)}
+          onBlur={() => onFocusChange?.(false)}
           placeholder={canMention ? t('chatInput.placeholderWithMentions') : t('chatInput.placeholder')}
           rows={1}
           disabled={disabled}
           data-chat-input
-          className="min-h-0 px-3 pt-2 pb-1 text-[15px] leading-[1.6] placeholder:text-subtle-foreground"
+          className="min-h-0 px-3 pt-2 pb-1 text-[15px] leading-[1.65] placeholder:text-subtle-foreground"
         />
 
         <InputGroupAddon align="block-end">
           <ComposerAddMenu onPickFile={files.openFilePicker} />
 
-          <div className="ml-auto flex items-center gap-2">
-            {/* Keyboard affordance for the global 'type anywhere' shortcut */}
-            {isFocused ? (
-              <Kbd className="hidden bg-transparent text-subtle-foreground sm:inline-flex" title={t('chatInput.escHint')}>esc</Kbd>
-            ) : !message ? (
-              <Kbd className="hidden bg-transparent text-subtle-foreground sm:inline-flex" title={t('chatInput.typeHint')}>i</Kbd>
-            ) : null}
+          <div className="ml-auto flex items-center gap-1.5">
+            {(isRunning || isStopping) && onStop && (
+              <InputGroupButton
+                variant="outline"
+                size="sm"
+                className="h-[34px] gap-1.5 rounded-full border-line-strong bg-background/80 px-3 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground"
+                onClick={onStop}
+                disabled={isStopping}
+                aria-label={isStopping ? t('chat.stopping') : t('chat.stop')}
+              >
+                <Square className="size-2.5 fill-current" />
+                <span>{isStopping ? t('chat.stopping') : t('chat.stop')}</span>
+              </InputGroupButton>
+            )}
 
-            {/* aria-disabled rather than disabled: a disabled control inside the
-                InputGroup dims the whole composer (has-disabled). */}
             <InputGroupButton
               variant="default"
               size="icon-sm"
-              className="size-[34px] rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="size-[34px] rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-35"
               onClick={handleSend}
               aria-disabled={!canSend}
               aria-label={t('chatInput.sendMessage')}
             >
-              <ArrowUp />
+              <ArrowUp className="size-4" />
             </InputGroupButton>
           </div>
         </InputGroupAddon>

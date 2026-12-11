@@ -7,43 +7,43 @@
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));
 
-/** Colors — docs/design/moot-ui-mockup.html is the source of these values.
-    The interface is black, white and grey. Two exceptions: agent orbs carry
-    their agent's hue, and amber ("attention") marks only what waits on a
-    person's decision — approvals, the pending-decision count, circuit-breaker
-    notices. Status colours (success, destructive) stay as small marks. **/
+/** Colors — Swan Song aesthetic: warm alabaster, quiet limestone, deep walnut
+    charcoal in dark mode. Surfaces breathe through whisper-fine contrast and
+    hairline rules instead of hard borders or loud pills.
+    Two quiet accents only:
+    - moss green (--ok): a local device or local agent is online
+    - warm candle amber (--attention): a human decision / local approval waits **/
 :root {
-  /* Mockup palette */
-  --canvas: #f6f7f9;
-  --panel: #ffffff;
-  --panel-2: #f2f3f6;
-  --raised: #ffffff;
-  --hover: rgba(17, 20, 28, 0.045);
-  --selected: rgba(17, 20, 28, 0.065);
-  --line: rgba(17, 20, 28, 0.075);
-  --line-strong: rgba(17, 20, 28, 0.13);
-  --ink: #15171c;
-  --ink-2: #5b606b;
-  --ink-3: #8b909a;
-  --invert: #15171c;
-  --invert-ink: #ffffff;
-  --ok: #2f9e6e;
-  --code-bg: #f4f5f8;
-  --glow-a: rgba(242, 169, 59, 0.1);
-  --glow-b: rgba(120, 132, 255, 0.08);
-  --elev-panel: 0 1px 2px rgba(17, 20, 28, 0.03), 0 6px 24px rgba(17, 20, 28, 0.04);
-  --elev-pop: 0 2px 6px rgba(17, 20, 28, 0.05), 0 16px 40px rgba(17, 20, 28, 0.08);
-  /* Amber, for what needs a person's decision. Named "attention" because
-     shadcn already uses --accent for the neutral hover fill. */
-  --attention: #f2a93b;
-  --attention-foreground: #241603;
-  --attention-ink: #a8650a;
-  --attention-soft: rgba(242, 169, 59, 0.12);
-  --attention-line: rgba(242, 169, 59, 0.38);
+  /* Swan Song — Warm Alabaster & Linen (Light) */
+  --canvas: #f5f2eb;
+  --panel: #fbfaf7;
+  --panel-2: #eeebe3;
+  --raised: #fdfcf9;
+  --hover: rgba(38, 33, 26, 0.04);
+  --selected: rgba(38, 33, 26, 0.068);
+  --line: rgba(38, 33, 26, 0.072);
+  --line-strong: rgba(38, 33, 26, 0.13);
+  --ink: #201d19;
+  --ink-2: #625c53;
+  --ink-3: #968f84;
+  --invert: #25221e;
+  --invert-ink: #faf8f3;
+  --ok: #4d7b62;
+  --code-bg: #efece5;
+  --glow-a: rgba(214, 178, 126, 0.14);
+  --glow-b: rgba(164, 179, 165, 0.09);
+  --elev-panel: 0 1px 2px rgba(32, 27, 20, 0.025), 0 8px 28px rgba(32, 27, 20, 0.032);
+  --elev-pop: 0 4px 12px rgba(32, 27, 20, 0.045), 0 20px 48px rgba(32, 27, 20, 0.075);
+  /* Warm candle amber — reserved strictly for human confirmation / approvals */
+  --attention: #c78b3b;
+  --attention-foreground: #221606;
+  --attention-ink: #925e19;
+  --attention-soft: rgba(199, 139, 59, 0.10);
+  --attention-line: rgba(199, 139, 59, 0.30);
   /* Radii */
-  --r-panel: 18px;
-  --r-card: 14px;
-  --r-ctl: 10px;
+  --r-panel: 20px;
+  --r-card: 16px;
+  --r-ctl: 11px;
 
   /* shadcn semantic tokens, mapped onto the palette above */
   --background: var(--canvas);
@@ -61,12 +61,9 @@
   --subtle-foreground: var(--ink-3);
   --accent: var(--selected);
   --accent-foreground: var(--ink);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.55 0.18 25);
   --destructive-foreground: oklch(0.985 0 0);
-  /* Status colours the registry leaves to the app. Used as text and as a
-     tint (`bg-success/10 text-success`), never as a large fill. Warning is
-     the attention amber; info is neutral, since only amber may call for a
-     person. */
+  /* Status colours — muted, never heavy fills */
   --success: var(--ok);
   --warning: var(--attention-ink);
   --info: var(--ink-2);
@@ -78,9 +75,9 @@
   --border: var(--line);
   --input: var(--line-strong);
   --ring: var(--ink-3);
-  --radius: 0.625rem;
+  --radius: 0.7rem;
 
-  /** Sidebar — a floating panel on the canvas. **/
+  /** Sidebar — quiet linen panel **/
   --sidebar: var(--panel);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--invert);
@@ -90,70 +87,68 @@
   --sidebar-border: var(--line);
   --sidebar-ring: var(--ink-3);
 
-  /** File type accents — a folder of uploads is a wall of near-identical
-      names, so the glyph colour carries the type and the eye can sort the
-      list before reading a single filename. One hue per kind, shared by the
-      grid tiles, the list rows, the ⌘K palette and the preview header. **/
-  --file-pdf: hsl(350 75% 55%);
-  --file-doc: hsl(220 85% 58%);
-  --file-sheet: hsl(150 70% 35%);
-  --file-slides: hsl(15 85% 52%);
-  --file-markdown: hsl(280 60% 58%);
-  --file-text: hsl(220 12% 45%);
-  --file-code: hsl(190 90% 35%);
-  --file-image: hsl(280 85% 58%);
-  --file-audio: hsl(45 90% 42%);
-  --file-video: hsl(340 78% 50%);
-  --file-web: hsl(210 95% 48%);
-  --file-archive: hsl(35 65% 45%);
-  --file-unknown: hsl(0 0% 48%);
+  /** File type accents — softened for warm paper **/
+  --file-pdf: hsl(352 55% 50%);
+  --file-doc: hsl(218 52% 50%);
+  --file-sheet: hsl(150 42% 38%);
+  --file-slides: hsl(22 60% 48%);
+  --file-markdown: hsl(275 35% 50%);
+  --file-text: hsl(32 12% 45%);
+  --file-code: hsl(192 50% 38%);
+  --file-image: hsl(280 45% 50%);
+  --file-audio: hsl(42 60% 42%);
+  --file-video: hsl(342 50% 48%);
+  --file-web: hsl(210 55% 46%);
+  --file-archive: hsl(34 45% 44%);
+  --file-unknown: hsl(30 8% 48%);
 
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #0b0c0f;
-  --panel: #131418;
-  --panel-2: #1a1b21;
-  --raised: #1f2026;
-  --hover: rgba(255, 255, 255, 0.045);
-  --selected: rgba(255, 255, 255, 0.075);
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.12);
-  --ink: #ececef;
-  --ink-2: #a2a5ad;
-  --ink-3: #6d707a;
-  --invert: #ececef;
-  --invert-ink: #0b0c0f;
-  --ok: #4fbf8b;
-  --code-bg: #0f1013;
-  --glow-a: rgba(245, 181, 68, 0.07);
-  --glow-b: rgba(110, 120, 255, 0.08);
-  --elev-panel: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 8px 28px rgba(0, 0, 0, 0.35);
-  --elev-pop: 0 18px 48px rgba(0, 0, 0, 0.5);
-  --attention: #f5b544;
-  --attention-foreground: #1d1203;
-  --attention-ink: #f5b544;
-  --attention-soft: rgba(245, 181, 68, 0.1);
-  --attention-line: rgba(245, 181, 68, 0.32);
+  /* Swan Song — Deep Walnut Charcoal (Dark) */
+  --canvas: #12110f;
+  --panel: #191815;
+  --panel-2: #22201c;
+  --raised: #272520;
+  --hover: rgba(244, 238, 228, 0.045);
+  --selected: rgba(244, 238, 228, 0.08);
+  --line: rgba(244, 238, 228, 0.072);
+  --line-strong: rgba(244, 238, 228, 0.135);
+  --ink: #ede8e0;
+  --ink-2: #a59e93;
+  --ink-3: #746d63;
+  --invert: #ede8e0;
+  --invert-ink: #151412;
+  --ok: #6ca182;
+  --code-bg: #161512;
+  --glow-a: rgba(214, 168, 102, 0.075);
+  --glow-b: rgba(140, 166, 148, 0.06);
+  --elev-panel: 0 1px 0 rgba(255, 250, 240, 0.025) inset, 0 10px 30px rgba(0, 0, 0, 0.34);
+  --elev-pop: 0 20px 52px rgba(0, 0, 0, 0.52);
+  --attention: #d89d4a;
+  --attention-foreground: #1b1204;
+  --attention-ink: #e5b46b;
+  --attention-soft: rgba(216, 157, 74, 0.105);
+  --attention-line: rgba(216, 157, 74, 0.30);
 
-  --destructive: oklch(0.704 0.191 22.216);
+  --destructive: oklch(0.68 0.17 24);
   --destructive-foreground: oklch(0.985 0 0);
 
-  /** File type accents — same hues, lifted so they hold up on near-black. **/
-  --file-pdf: hsl(350 80% 68%);
-  --file-doc: hsl(220 90% 70%);
-  --file-sheet: hsl(150 60% 50%);
-  --file-slides: hsl(15 85% 63%);
-  --file-markdown: hsl(280 70% 72%);
-  --file-text: hsl(220 12% 62%);
-  --file-code: hsl(190 85% 55%);
-  --file-image: hsl(280 90% 72%);
-  --file-audio: hsl(45 90% 58%);
-  --file-video: hsl(340 80% 65%);
-  --file-web: hsl(210 95% 62%);
-  --file-archive: hsl(35 70% 58%);
-  --file-unknown: hsl(0 0% 62%);
+  /** File type accents — warm lifted hues on dark walnut **/
+  --file-pdf: hsl(352 62% 66%);
+  --file-doc: hsl(218 65% 68%);
+  --file-sheet: hsl(150 45% 54%);
+  --file-slides: hsl(22 68% 62%);
+  --file-markdown: hsl(275 48% 68%);
+  --file-text: hsl(34 12% 62%);
+  --file-code: hsl(192 58% 58%);
+  --file-image: hsl(280 58% 68%);
+  --file-audio: hsl(42 68% 58%);
+  --file-video: hsl(342 58% 64%);
+  --file-web: hsl(210 65% 64%);
+  --file-archive: hsl(34 55% 58%);
+  --file-unknown: hsl(32 10% 60%);
 
   color-scheme: dark;
 }
@@ -242,12 +237,13 @@
   --shadow-panel: var(--elev-panel);
   --shadow-pop: var(--elev-pop);
 
-  /* Inter for Latin text, then the platform's CJK face; JetBrains Mono for
-     code. Both faces are imported from @fontsource-variable in app/layout.tsx. */
+  /* Inter for Latin text, then the platform's CJK face; Editorial serif for
+     quiet display moments; JetBrains Mono for code. Offline-safe, zero CDN. */
   --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 
-  /* Headings follow the body face (preset fontHeading: inherit). */
+  /* Headings follow the body face unless opting into font-serif. */
   --font-heading: inherit;
 
   /** Animations **/
@@ -288,22 +284,20 @@
   50% { background-color: var(--work-highlight); }
 }
 .thread-wip {
-  --work-rest: rgba(24, 24, 27, 0.025);
-  --work-highlight: rgba(24, 24, 27, 0.09);
-  --work-band: rgba(24, 24, 27, 0.12);
+  --work-rest: rgba(38, 33, 26, 0.02);
+  --work-highlight: rgba(38, 33, 26, 0.065);
+  --work-band: rgba(38, 33, 26, 0.085);
   background-color: var(--work-rest);
   background-image: linear-gradient(90deg,
     transparent 38%, var(--work-band) 50%, transparent 62%);
   background-size: 220% 100%;
   background-repeat: no-repeat;
-  animation: work-sweep 2.4s linear infinite;
+  animation: work-sweep 2.8s linear infinite;
 }
 .dark .thread-wip {
-  /* Near-black surfaces swallow low alphas; these need to be roughly double
-     the light theme's to read as clearly. */
-  --work-rest: rgba(244, 244, 245, 0.06);
-  --work-highlight: rgba(244, 244, 245, 0.16);
-  --work-band: rgba(244, 244, 245, 0.26);
+  --work-rest: rgba(244, 238, 228, 0.045);
+  --work-highlight: rgba(244, 238, 228, 0.12);
+  --work-band: rgba(244, 238, 228, 0.18);
 }
 
 @media (prefers-reduced-motion: reduce) {

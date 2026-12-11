@@ -4,19 +4,12 @@ import { UNREAD_COUNT_CLASS } from '@/components/ui/unread-badge';
 
 // ── DM helpers ──
 
-/** Title of a DM conversation as the human viewer sees it: just the
- * counterpart (agent or other person) when the viewer is in the pair; pairs
- * the viewer only observes (agent↔agent) keep both names. */
 export function dmDisplayTitle(pair: string[], me: string): string {
   const counterpart = dmCounterpart(pair, me);
   if (counterpart) return addressName(counterpart);
   return pair.map(addressName).join(' ↔ ');
 }
 
-/** Dedup key: one row per counterpart for the viewer's own DMs (the legacy
- * shared `human:user` conversation and the per-person one with the same
- * counterpart collapse into one row — most recent wins). Pairs the viewer
- * only observes stay unique per pair. */
 export function dmDedupKey(pair: string[], me: string): string {
   const counterpart = dmCounterpart(pair, me);
   return counterpart ? `counterpart:${counterpart}` : `pair:${pair.join(',')}`;
@@ -28,8 +21,6 @@ export const dmRowId = (agents: readonly string[]) => `dm:${agents[0]},${agents[
 
 export type FilterTab = 'all' | 'channels' | 'starred' | 'archived' | 'dms';
 
-// Ordered the way people grow into the product: everything, then 1:1 DMs,
-// then channels, then the bookkeeping views.
 export const TABS: { id: FilterTab; labelKey: MessageKey }[] = [
   { id: 'all', labelKey: 'threads.tabAll' },
   { id: 'dms', labelKey: 'threads.tabDms' },
@@ -61,15 +52,13 @@ export function highlightMatch(text: string, query: string): React.ReactNode {
   );
 }
 
-// ── Row surface, shared by thread and DM rows ──
+// ── Row surface, shared by group and DM rows ──
 
 export const ROW_BASE =
-  'group relative my-px flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[9px] px-2 py-2 transition-colors ' +
+  'group relative my-0.5 flex shrink-0 cursor-pointer items-center gap-3 rounded-[13px] px-2.5 py-2.5 transition-colors duration-150 ' +
   'focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none';
-// Rows are quiet: no dividers, a soft fill on hover, a firmer one when open.
 export const ROW_SELECTED = 'bg-selected';
 export const ROW_IDLE = 'hover:bg-hover has-data-[state=open]:bg-hover';
 
-/** Unread-count and "@" pills use the app-wide unread count (UnreadBadge). */
 export const UNREAD_ACCENT = UNREAD_COUNT_CLASS;
 export const MENTION_ACCENT = UNREAD_COUNT_CLASS;

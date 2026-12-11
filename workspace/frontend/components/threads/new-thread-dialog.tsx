@@ -146,7 +146,7 @@ export function NewThreadDialog({ open, onOpenChange, agents, sessions, teammate
           scrolling agent list, so it goes a step wider again. */}
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle className="text-xl">{t(asChannel ? 'newThread.channelTitle' : 'newThread.title')}</DialogTitle>
+          <DialogTitle className="font-serif text-[22px] font-normal tracking-[-0.015em]">{t(asChannel ? 'newThread.channelTitle' : 'newThread.title')}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed">
             {t('newThread.descriptionMulti')}
           </DialogDescription>

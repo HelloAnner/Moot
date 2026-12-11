@@ -1,7 +1,9 @@
 'use client';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { ArrowLeft, PanelLeftOpen } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import { useLayout, type DeviceSetupMethod } from '@/components/layout/layout-context';
+import { WithTooltip } from '@/components/ui/with-tooltip';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useRetryingLoad } from '@/hooks/use-retrying-load';
 import { useT } from '@/lib/i18n';
@@ -34,7 +36,7 @@ export function ConnectAgentView({
   onDismiss?: () => void;
 } = {}) {
   const t = useT();
-  const { openView, openMobileDetail, connectSetupRequest, editAgentPending } = useLayout();
+  const { openView, openMobileDetail, connectSetupRequest, editAgentPending, isSidebarOpen, setSidebarOpen, isMobile } = useLayout();
   const { workspace, agents, requestFirstThread } = useWorkspace();
 
   const deviceRequest = connectSetupRequest;
@@ -215,7 +217,42 @@ export function ConnectAgentView({
   const close = onDismiss ?? (() => openView('threads'));
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full flex-col bg-background">
+      {!isMobile && (
+        <header className="flex h-[54px] shrink-0 items-center justify-between gap-3 px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            {!isSidebarOpen && (
+              <WithTooltip label={t('nav.expandSidebar')}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setSidebarOpen(true)}
+                  aria-label={t('nav.expandSidebar')}
+                  className="-ml-1 rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
+                >
+                  <PanelLeftOpen className="size-4" />
+                </Button>
+              </WithTooltip>
+            )}
+            <h1 className="truncate font-serif text-[20px] font-normal tracking-[-0.015em] text-foreground">
+              {agents.length > 0 ? t('nav.manageAgents') : t('nav.connectAgent')}
+            </h1>
+          </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={close}
+            className="gap-1.5 rounded-full text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>{t('views.threads')}</span>
+          </Button>
+        </header>
+      )}
+
       {showFirstDeviceSetup && (
         <div className="shrink-0">
           <OnboardingConnectionHero

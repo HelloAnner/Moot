@@ -26,23 +26,17 @@ function WorkspaceLoadingSplash() {
   const t = useT();
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background">
-      <div className="flex flex-col items-center gap-5">
-        <MootMark size={56} className="animate-[pulse_2s_ease-in-out_infinite]" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(520px_300px_at_50%_40%,var(--glow-a),transparent_72%)]"
+      />
+      <div className="relative flex flex-col items-center gap-4">
+        <MootMark size={48} className="animate-[pulse_2.6s_ease-in-out_infinite]" />
         <div className="text-center">
-          <h1 className="text-xl font-semibold tracking-tight">Moot</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{t('workspaceGate.workspace')}</p>
+          <h1 className="font-serif text-[22px] font-normal tracking-[-0.015em] text-foreground">Moot</h1>
+          <p className="mt-0.5 text-xs tracking-[0.04em] text-subtle-foreground">{t('workspaceGate.workspace')}</p>
         </div>
       </div>
-      <div className="absolute bottom-0 left-0 right-0 h-1 bg-muted overflow-hidden">
-        <div className="h-full w-1/3 bg-primary rounded-full animate-[loading-bar_1.5s_ease-in-out_infinite]" />
-      </div>
-      <style>{`
-        @keyframes loading-bar {
-          0% { transform: translateX(-100%); }
-          50% { transform: translateX(150%); }
-          100% { transform: translateX(400%); }
-        }
-      `}</style>
     </div>
   );
 }

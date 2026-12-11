@@ -26,7 +26,7 @@ type ErrorMessage = { key: MessageKey } | { text: string };
 
 function Kicker({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex h-7 items-center rounded-full border bg-card px-3 text-xs font-medium text-muted-foreground">
+    <span className="inline-flex items-center text-[11px] font-medium uppercase tracking-[0.14em] text-subtle-foreground">
       {children}
     </span>
   );
@@ -308,10 +308,10 @@ function MembershipHome({
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
         {/* Hero */}
-        <div className="mb-8">
+        <div className="mb-10">
           <Kicker>{t('dashboard.title')}</Kicker>
-          <h1 className="mt-4 text-[28px] font-semibold tracking-[-0.025em] sm:text-[32px]">{t('dashboard.heading')}</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="mt-3 font-serif text-[32px] leading-[1.2] font-normal tracking-[-0.015em] sm:text-[36px]">{t('dashboard.heading')}</h1>
+          <p className="mt-2.5 text-sm text-muted-foreground">
             {t('dashboard.subtitle')}
             {!loading && workspaces.length > 0 && (
               <span className="text-subtle-foreground">
