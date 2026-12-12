@@ -35,7 +35,7 @@ function Login() {
     }
   };
   useEffect(() => { if (!loading && user && idToken) window.location.replace(returnTo); }, [loading, user, idToken, returnTo]);
-  return <AuthShell title={t('auth.signInTitle')} lead={t('localAccount.loginLead')} footer={t('localAccount.loginNoAccount')}>
+  return <AuthShell title="Moot">
     <form onSubmit={login}>
       <label className="mb-3.5 block">
         <span className={AUTH_LABEL}>{t('localAccount.email')}</span>

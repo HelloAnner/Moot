@@ -23,7 +23,7 @@ from app.config import config
 # Registers the commit hooks that invalidate cached permission results; it must
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
-from app.routers import imported_sessions, personal_settings, reactions, account, agent_profile, approvals, auth, briefs, events, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, read_state, search, sharing, thread_access, timers, todos, workspaces
+from app.routers import imported_sessions, moot_hub, personal_settings, reactions, account, agent_profile, approvals, auth, briefs, events, fetch, files, grants, groups, invites, issues, knowledge, network, nodes, notifications, read_state, search, sharing, thread_access, timers, todos, workspaces
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -428,6 +428,7 @@ async def _log_validation_errors(request: Request, exc: RequestValidationError):
 
 
 # Routers
+app.include_router(moot_hub.router)
 app.include_router(reactions.router)
 app.include_router(account.router)
 app.include_router(approvals.router)

@@ -1210,3 +1210,80 @@ class ReadMarker(Base):
     session_id = Column(Text, primary_key=True)
     read_at = Column(BigInteger, nullable=False)
     updated_at = Column(BigInteger, nullable=False)
+
+
+class MootSubject(Base):
+    """A Subject = one collaboration topic bound to one dedicated Router type.
+
+    Backed by a real `Channel` (same `channel_name`) so it reuses the existing
+    event log and Redis SSE stream, while keeping human discussion separated
+    from personal coding agents.
+    """
+    __tablename__ = "moot_subjects"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    channel_name = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)
+    router_type = Column(Text, nullable=False, default="general", server_default=text("'general'"))
+    stage = Column(Text, nullable=False, default="align", server_default=text("'align'"))
+    announcement = Column(Text, nullable=False, default="", server_default=text("''"))
+    is_all_hands = Column(Boolean, nullable=False, default=False, server_default=text("FALSE"))
+    invite_token = Column(Text, nullable=False, unique=True)
+    created_by = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        Index("uq_moot_subjects_ws_channel", "workspace_id", "channel_name", unique=True),
+        Index("idx_moot_subjects_ws", "workspace_id"),
+    )
+
+
+class MootSubjectMember(Base):
+    """Human membership in a Subject plus that person's self-managed local agent binding.
+
+    Enforces sovereignty: only `user_email` may bind or unbind their own
+    `bound_agent_name` and `agent_policy`.
+    """
+    __tablename__ = "moot_subject_members"
+
+    subject_id = Column(UUID(as_uuid=False), ForeignKey("moot_subjects.id", ondelete="CASCADE"), nullable=False)
+    user_email = Column(Text, nullable=False)
+    status = Column(Text, nullable=False, default="invited", server_default=text("'invited'"))  # invited | joined | declined
+    invited_by = Column(Text, nullable=True)
+    bound_agent_name = Column(Text, nullable=True)
+    agent_policy = Column(Text, nullable=False, default="confirm_before_act", server_default=text("'confirm_before_act'"))
+    joined_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        PrimaryKeyConstraint("subject_id", "user_email"),
+        Index("idx_moot_subject_members_email", "user_email"),
+    )
+
+
+class MootInboxItem(Base):
+    """Human Decision Inbox item: subject invitation, decision form, or active dispatch track."""
+    __tablename__ = "moot_inbox_items"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    subject_id = Column(UUID(as_uuid=False), ForeignKey("moot_subjects.id", ondelete="CASCADE"), nullable=True)
+    channel_name = Column(Text, nullable=True)
+    recipient_email = Column(Text, nullable=False)
+    kind = Column(Text, nullable=False)        # subject_invite | decision_form | dispatch_track
+    status = Column(Text, nullable=False, default="pending", server_default=text("'pending'"))  # pending | in_flight | archived
+    router_type = Column(Text, nullable=False, default="general", server_default=text("'general'"))
+    title = Column(Text, nullable=False)
+    summary = Column(Text, nullable=False, default="", server_default=text("''"))
+    payload = Column(JSONB, nullable=False, default=dict)
+    created_by = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("idx_moot_inbox_ws_recipient_status", "workspace_id", "recipient_email", "status"),
+        Index("idx_moot_inbox_subject", "subject_id"),
+    )
