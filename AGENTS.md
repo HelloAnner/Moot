@@ -21,4 +21,15 @@
 
 ## Commits and pull requests
 
-Use a feature branch and keep one coherent change per commit. Push to the fork and open a PR against the upstream `main` when authorized. Omit commit attribution trailers pending Levy's confirmation of the attribution convention.
+- Use a feature branch and keep one coherent change per commit.
+- **每一次功能改动、重构或 Bug 修复完成后，必须及时 `git commit` 并 `git push` 到远端分支（`origin`）**，保持粒度清晰，方便随时按提交记录回溯整个开发演进过程。
+- Open a PR against the upstream `main` when authorized. Omit commit attribution trailers pending Levy's confirmation of the attribution convention.
+
+## 文档维护与编号约定
+
+- **`docs/design/design.md` 仅用于沉淀核心设计哲学**：只有当产品的核心范式、美学哲学或顶层定位发生演进时，才更新 `docs/design/design.md`；不要把表结构、接口清单、实现细节堆进 `design.md`。
+- **工程与技术规格按编号写在 `docs/` 目录下**：数据库表结构、组件引擎契约、智能体工具与文件摄入等具体工程文档，统一按两位数字编号维护在 `docs/` 下（如 `docs/01-database-schema.md`、`docs/02-component-engine-and-contracts.md`、`docs/03-moot-orchestrator-and-ingestion.md`），随代码迭代同步更新。
+
+## 个人开发偏好（Local Overrides）
+
+个人本地开发与验收偏好记录在仓库根目录的 `AGENTS_local.md`（已加入 `.gitignore`，不提交至远端仓库）。开始或收尾开发任务前，请优先读取并遵守 `AGENTS_local.md` 中的约定。
