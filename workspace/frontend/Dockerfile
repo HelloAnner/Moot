@@ -1,16 +1,13 @@
 FROM node:20-alpine AS builder
 
 WORKDIR /app
-
+ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG NEXT_PUBLIC_API_URL=/
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
-# The user guide the Help menu opens; blank means the public guide.
-ARG NEXT_PUBLIC_DOCS_URL=
-ENV NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm config set registry ${NPM_REGISTRY} && npm ci
 
 COPY . .
 RUN npm run build

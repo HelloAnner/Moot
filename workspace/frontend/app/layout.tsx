@@ -1,36 +1,13 @@
 import type { Metadata, Viewport } from 'next';
-import { ThemeProvider } from 'next-themes';
-import { Toaster } from '@/components/ui/sonner';
-import { WorkspaceAuthProvider } from '@/lib/workspace-auth-context';
-import { DialogsProvider } from '@/components/ui/dialogs-provider';
-import { I18nProvider } from '@/lib/i18n';
-import { getServerTranslations, resolveLocale } from '@/lib/i18n/server';
-// Inter for Latin text (Chinese falls through to the platform face, see
-// --font-sans in styles/globals.css) and JetBrains Mono for code. Bundled
-// from npm, so self-hosted builds and offline installs need no font CDN.
+import { Toaster } from 'sonner';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
+import '@/styles/studio.css';
 
-export async function generateMetadata(): Promise<Metadata> {
-  const { t } = await getServerTranslations();
-  return {
-    title: t('metadata.title'),
-    description: t('metadata.description'),
-    ...staticMetadata,
-  };
-}
-
-const staticMetadata: Metadata = {
-  icons: {
-    icon: [
-      { url: '/favicon.ico', sizes: 'any' },
-      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
-      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
-    ],
-    apple: '/apple-touch-icon.png',
-  },
-  manifest: '/site.webmanifest',
+export const metadata: Metadata = {
+  title: 'Moot · 产研协作工作台',
+  description: '协调多人快速实现一个系统的产研协作工作台，由全局架构助手 Moot 统筹 PRD、领域架构与无冲突任务工作项。',
 };
 
 export const viewport: Viewport = {
@@ -40,39 +17,30 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  // Resolved per request from the persisted cookie, then `Accept-Language`,
-  // then the edge geo header. Doing it here — rather than detecting in the
-  // browser — means the first paint is already in the right language and SSR
-  // and hydration agree on the markup.
-  const { locale, hasStoredLocale } = await resolveLocale();
-
   return (
-    <html lang={locale} suppressHydrationWarning>
-      <head />
-      {/* `suppressHydrationWarning` here is for the browser, not for us:
-          extensions routinely stamp attributes onto <body> (cz-shortcut-listen,
-          grammarly-*, …) before React hydrates, and each one raises a mismatch
-          that buries real warnings. Scoped to this element — children still
-          report normally. */}
+    <html lang="zh-CN" suppressHydrationWarning>
       <body
-        className="bg-background font-sans text-foreground"
+        className="min-h-screen overflow-hidden bg-[#f7f8fa] text-[#18181b] antialiased selection:bg-[#3f76ff]/20"
         suppressHydrationWarning
       >
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <I18nProvider initialLocale={locale} hasStoredLocale={hasStoredLocale}>
-            <WorkspaceAuthProvider>
-              <DialogsProvider>
-                {children}
-              </DialogsProvider>
-            </WorkspaceAuthProvider>
-            <Toaster />
-          </I18nProvider>
-        </ThemeProvider>
+        {children}
+        <Toaster
+          position="bottom-left"
+          toastOptions={{
+            style: {
+              background: '#ffffff',
+              border: '1px solid #e4e4e7',
+              color: '#18181b',
+              fontSize: '13px',
+              boxShadow: '0 8px 24px -6px rgba(16, 24, 40, 0.12)',
+            },
+          }}
+        />
       </body>
     </html>
   );
