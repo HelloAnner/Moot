@@ -1,52 +1,48 @@
+# PostgreSQL 17 + Blobs local compose
+name: moot-studio
+
 services:
-  db:
-    image: postgres:16-alpine
+  postgres:
+    image: postgres:17.4-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: openagents_workspace
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: moot
+      POSTGRES_USER: moot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moot_studio_pass}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5435:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ../data/pg17:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U moot -d moot"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
-  backend:
+  server:
     build:
-      context: ./backend
-      dockerfile: backend.Dockerfile
-    environment:
-      DATABASE_URL: postgresql://postgres:dev@db:5432/openagents_workspace
-      IDENTITY_MODE: standalone
-      WORKSPACE_SESSION_SECRET: ${WORKSPACE_SESSION_SECRET:-}
-      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
-      CORS_ORIGINS: http://localhost:3000
+      context: ..
+      dockerfile: workspace/server/Dockerfile
     ports:
       - "8000:8000"
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
+    environment:
+      PORT: "8000"
+      DATABASE_URL: postgresql://moot:${POSTGRES_PASSWORD:-moot_studio_pass}@postgres:5432/moot
+      MOOT_DATA_DIR: /app/data
+      MOOT_BLOBS_DIR: /app/blobs
+      MOOT_SKILLS_DIR: /app/skills
+      CORS_ORIGINS: "*"
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:
-      - ./backend:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-  frontend:
-    build:
-      context: ./frontend
-      args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
-    ports:
-      - "3000:3000"
-    depends_on:
-      - backend
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - /app/.next
-
-volumes:
-  pgdata:
+      - ../data:/app/data
+      - ../data/blobs:/app/blobs
+      - ../skills:/app/skills:ro
