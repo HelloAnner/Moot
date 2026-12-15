@@ -64,6 +64,7 @@ export function SpatialWorkbench() {
   const [historyIndex, setHistoryIndex] = useState(0);
   const [navDirection, setNavDirection] = useState<'in' | 'out'>('in');
   const [fitSignal, setFitSignal] = useState(0);
+  const [viewportModified, setViewportModified] = useState(false);
 
   const historyRef = useRef(history);
   const historyIndexRef = useRef(historyIndex);
@@ -97,6 +98,10 @@ export function SpatialWorkbench() {
   const avatarMenuRef = useRef<HTMLDivElement>(null);
   const highlightTimers = useRef<number[]>([]);
   const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setViewportModified(false);
+  }, [historyIndex, activeSlug]);
 
   // Stamp initial browser history state once on mount so trackpad/mouse back-forward stays cleanly inside Moot
   useEffect(() => {
@@ -1007,6 +1012,21 @@ export function SpatialWorkbench() {
           </button>
         )}
 
+        {canFit && viewportModified && (
+          <button
+            type="button"
+            onClick={() => {
+              setFitSignal((n) => n + 1);
+              setViewportModified(false);
+            }}
+            title="复位到最佳居中视野"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dde2ee] bg-white/92 px-3 text-xs font-medium text-[#475569] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span>复位</span>
+          </button>
+        )}
+
         {user.isSuperAdmin && (
           <button
             type="button"
@@ -1074,6 +1094,7 @@ export function SpatialWorkbench() {
                 updatedBoards={updatedBoards}
                 updatedEntityIds={updatedEntityIds}
                 fitSignal={fitSignal}
+                onViewportModifiedChange={setViewportModified}
                 onSelectNode={setSelectedRootNode}
                 onEnterView={pushView}
               />
@@ -1109,6 +1130,7 @@ export function SpatialWorkbench() {
                 workingEntityIds={workingEntityIds}
                 updatedEntityIds={updatedEntityIds}
                 fitSignal={fitSignal}
+                onViewportModifiedChange={setViewportModified}
                 onSelectEntity={(id, label, kind) =>
                   setSelectedArchEntity(id && label && kind ? { id, label, kind } : null)
                 }
@@ -1129,6 +1151,7 @@ export function SpatialWorkbench() {
                 workingEntityIds={workingEntityIds}
                 updatedEntityIds={updatedEntityIds}
                 fitSignal={fitSignal}
+                onViewportModifiedChange={setViewportModified}
                 onSelectEntity={(id, label, kind) =>
                   setSelectedArchEntity(id && label && kind ? { id, label, kind } : null)
                 }
@@ -1201,6 +1224,7 @@ export function SpatialWorkbench() {
                   workingEntityIds={workingEntityIds}
                   updatedEntityIds={updatedEntityIds}
                   fitSignal={fitSignal}
+                  onViewportModifiedChange={setViewportModified}
                   onSelectTask={setSelectedTaskId}
                   onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
                 />

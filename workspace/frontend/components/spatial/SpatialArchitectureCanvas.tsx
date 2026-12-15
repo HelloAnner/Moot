@@ -20,6 +20,7 @@ import type {
   TaskMemo,
 } from '@/lib/moot-studio-types';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
+import { useStageViewport } from './useStageViewport';
 
 interface SpatialArchitectureCanvasProps {
   architecture: ArchitectureDoc;
@@ -31,6 +32,7 @@ interface SpatialArchitectureCanvasProps {
   workingEntityIds: Set<string>;
   updatedEntityIds: Set<string>;
   fitSignal: number;
+  onViewportModifiedChange?: (modified: boolean) => void;
   onSelectEntity: (id: string | null, label?: string, kind?: 'domain' | 'component') => void;
   onEnterDomain: (domainId: string) => void;
   onEnterTask: (taskId: string) => void;
@@ -163,14 +165,13 @@ export function SpatialArchitectureCanvas({
   workingEntityIds,
   updatedEntityIds,
   fitSignal,
+  onViewportModifiedChange,
   onSelectEntity,
   onEnterDomain,
   onEnterTask,
   onTriggerMootPrompt,
 }: SpatialArchitectureCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(0.92);
-  const [pan, setPan] = useState({ x: 64, y: 100 });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -239,11 +240,17 @@ export function SpatialArchitectureCanvas({
     [activeNodes, activeEdges, activeW, activeH]
   );
 
-  // Auto-fit bounding box cleanly into viewport above the bottom persistent dock (fixed optimal framing)
-  useEffect(() => {
-    const compute = () => {
-      const el = containerRef.current;
-      if (!el || activeNodes.length === 0) return;
+  const {
+    zoom,
+    pan,
+    dragging,
+    handleStageMouseDown,
+    handleStageMouseMove,
+    handleStageMouseUp,
+  } = useStageViewport(
+    containerRef,
+    () => {
+      if (activeNodes.length === 0) return null;
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -257,34 +264,22 @@ export function SpatialArchitectureCanvas({
       for (const r of routed) {
         maxY = Math.max(maxY, r.labelY + 24);
       }
-      const contentW = Math.max(maxX - minX, 400);
-      const contentH = Math.max(maxY - minY, 260);
-      const vw = el.clientWidth;
-      const vh = el.clientHeight;
-      const availW = Math.max(vw - 96, 620);
-      const availH = Math.max(vh - 216, 360);
-      const scale = Math.min(availW / contentW, availH / contentH, 1.02);
-      const clamped = Math.max(0.56, Number(scale.toFixed(3)));
-      const offsetX = Math.round((vw - contentW * clamped) / 2 - minX * clamped);
-      const offsetY = Math.round(74 + (availH - contentH * clamped) / 2 - minY * clamped);
-      setZoom(clamped);
-      setPan({ x: offsetX, y: offsetY });
-    };
-    compute();
-    const el = containerRef.current;
-    window.addEventListener('resize', compute);
-    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(compute) : null;
-    if (el && ro) ro.observe(el);
-    return () => {
-      window.removeEventListener('resize', compute);
-      ro?.disconnect();
-    };
-  }, [drillDomainId, activeNodes.length, fitSignal]);
-
-  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-spatial-interactive="true"]')) return;
-    onSelectEntity(null);
-  };
+      return {
+        minX,
+        minY,
+        contentW: Math.max(maxX - minX, 400),
+        contentH: Math.max(maxY - minY, 260),
+        padX: 96,
+        padTop: 74,
+        padBottom: 162,
+        minScale: 0.52,
+        maxScale: 1.02,
+      };
+    },
+    [drillDomainId, activeNodes.length],
+    fitSignal,
+    onViewportModifiedChange
+  );
 
   // Empty state for Level-0 or Level-1
   if (!drillDomain && architecture.domains.length === 0) {
@@ -345,8 +340,13 @@ export function SpatialArchitectureCanvas({
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleCanvasClick}
-      className="spatial-universe relative h-full w-full overflow-hidden select-none"
+      onMouseDown={(e) => handleStageMouseDown(e, () => onSelectEntity(null))}
+      onMouseMove={handleStageMouseMove}
+      onMouseUp={handleStageMouseUp}
+      onMouseLeave={handleStageMouseUp}
+      className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
+        dragging ? 'cursor-grabbing' : 'cursor-default'
+      }`}
     >
       {/* Top-Center Quiet Spatial Context Pill */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">

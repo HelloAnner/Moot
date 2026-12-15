@@ -18,6 +18,7 @@ import type {
 } from '@/lib/moot-studio-types';
 import { studioApi } from '@/lib/moot-studio-api';
 import { PLANE_STATUS_META, PlaneStatusIcon } from '../studio/PlaneStatusIcon';
+import { useStageViewport } from './useStageViewport';
 
 interface SpatialTaskUniverseProps {
   slug: string;
@@ -31,6 +32,7 @@ interface SpatialTaskUniverseProps {
   workingEntityIds: Set<string>;
   updatedEntityIds: Set<string>;
   fitSignal: number;
+  onViewportModifiedChange?: (modified: boolean) => void;
   onSelectTask: (taskId: string | null) => void;
   onEnterTask: (taskId: string) => void;
 }
@@ -83,13 +85,12 @@ export function SpatialTaskUniverse({
   workingEntityIds,
   updatedEntityIds,
   fitSignal,
+  onViewportModifiedChange,
   onSelectTask,
   onEnterTask,
 }: SpatialTaskUniverseProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [arrangeMode, setArrangeMode] = useState<ArrangeMode>('status');
-  const [zoom, setZoom] = useState(0.92);
-  const [pan, setPan] = useState({ x: 56, y: 100 });
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
 
   const domainMap = useMemo(() => new Map(domains.map((d) => [d.id, d])), [domains]);
@@ -153,33 +154,30 @@ export function SpatialTaskUniverse({
     return { clusters: built, cardMap: posMap, totalW: w, totalH: h };
   }, [tasks, domains, domainMap, arrangeMode]);
 
-  const computeAutoFit = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    const vw = el.clientWidth;
-    const vh = el.clientHeight;
-    const availW = Math.max(vw - 96, 620);
-    const availH = Math.max(vh - 210, 340);
-    const scale = Math.min(availW / totalW, availH / totalH, 1.0);
-    const clamped = Math.max(0.58, Number(scale.toFixed(3)));
-    const offsetX = Math.max(40, Math.round((vw - totalW * clamped) / 2));
-    const offsetY = Math.max(82, Math.round(78 + (availH - totalH * clamped) / 2));
-    setZoom(clamped);
-    setPan({ x: offsetX, y: offsetY });
-  };
-
-  useEffect(() => {
-    computeAutoFit();
-    const el = containerRef.current;
-    const onResize = () => computeAutoFit();
-    window.addEventListener('resize', onResize);
-    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
-    if (el && ro) ro.observe(el);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      ro?.disconnect();
-    };
-  }, [arrangeMode, fitSignal, clusters.length, totalW, totalH]);
+  const {
+    zoom,
+    pan,
+    dragging,
+    handleStageMouseDown,
+    handleStageMouseMove,
+    handleStageMouseUp,
+  } = useStageViewport(
+    containerRef,
+    () => ({
+      minX: 0,
+      minY: 0,
+      contentW: totalW,
+      contentH: totalH,
+      padX: 96,
+      padTop: 78,
+      padBottom: 150,
+      minScale: 0.54,
+      maxScale: 1.0,
+    }),
+    [arrangeMode, clusters.length, totalW, totalH],
+    fitSignal,
+    onViewportModifiedChange
+  );
 
   // Dependency flow arcs between floating cards
   const dependencyArcs = useMemo(() => {
@@ -218,16 +216,16 @@ export function SpatialTaskUniverse({
 
   const activeFocusId = hoveredTaskId || selectedTaskId;
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-spatial-interactive="true"]')) return;
-    onSelectTask(null);
-  };
-
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleCanvasClick}
-      className="spatial-universe relative h-full w-full overflow-hidden select-none"
+      onMouseDown={(e) => handleStageMouseDown(e, () => onSelectTask(null))}
+      onMouseMove={handleStageMouseMove}
+      onMouseUp={handleStageMouseUp}
+      onMouseLeave={handleStageMouseUp}
+      className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
+        dragging ? 'cursor-grabbing' : 'cursor-default'
+      }`}
     >
       {/* Floating Top-Center Spatial Cluster Switcher */}
       <div

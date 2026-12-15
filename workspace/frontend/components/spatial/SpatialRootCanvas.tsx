@@ -29,6 +29,7 @@ import {
   SandboxedSpatialRenderer,
   computeRecordStats,
 } from './SandboxedSpatialRenderer';
+import { useStageViewport } from './useStageViewport';
 
 interface SpatialRootCanvasProps {
   snapshot: ProjectSnapshot;
@@ -38,6 +39,7 @@ interface SpatialRootCanvasProps {
   updatedBoards: Set<BoardId>;
   updatedEntityIds: Set<string>;
   fitSignal: number;
+  onViewportModifiedChange?: (modified: boolean) => void;
   onSelectNode: (node: SpatialFlowNode | null) => void;
   onEnterView: (view: SpatialView) => void;
 }
@@ -227,12 +229,11 @@ export function SpatialRootCanvas({
   updatedBoards,
   updatedEntityIds,
   fitSignal,
+  onViewportModifiedChange,
   onSelectNode,
   onEnterView,
 }: SpatialRootCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(0.92);
-  const [pan, setPan] = useState({ x: 80, y: 110 });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const nodes = snapshot.topology?.nodes || [];
@@ -240,50 +241,48 @@ export function SpatialRootCanvas({
 
   const routedEdges = useMemo(() => routeDynamicEdges(nodes, edges), [nodes, edges]);
 
-  const computeAutoFit = () => {
-    const el = containerRef.current;
-    if (!el || nodes.length === 0) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const n of nodes) {
-      const dim = nodeDims(n);
-      minX = Math.min(minX, n.position.x);
-      minY = Math.min(minY, n.position.y);
-      maxX = Math.max(maxX, n.position.x + dim.w);
-      maxY = Math.max(maxY, n.position.y + dim.h);
-    }
-    for (const r of routedEdges) {
-      minY = Math.min(minY, r.labelY - 20);
-      maxY = Math.max(maxY, r.labelY + 20);
-    }
-    const contentW = Math.max(maxX - minX, 500);
-    const contentH = Math.max(maxY - minY, 340);
-    const vw = el.clientWidth;
-    const vh = el.clientHeight;
-    const availW = Math.max(vw - 88, 620);
-    const availH = Math.max(vh - 248, 320);
-    const scale = Math.min(availW / contentW, availH / contentH, 1.04);
-    const clamped = Math.max(0.46, Number(scale.toFixed(3)));
-    const offsetX = Math.round((vw - contentW * clamped) / 2 - minX * clamped);
-    const offsetY = Math.round(72 + (availH - contentH * clamped) / 2 - minY * clamped);
-    setZoom(clamped);
-    setPan({ x: offsetX, y: offsetY });
-  };
+  const nodesLayoutKey = nodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`).join('|');
 
-  useEffect(() => {
-    computeAutoFit();
-    const el = containerRef.current;
-    const onResize = () => computeAutoFit();
-    window.addEventListener('resize', onResize);
-    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
-    if (el && ro) ro.observe(el);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      ro?.disconnect();
-    };
-  }, [fitSignal, nodes.length, edges.length, nodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`).join('|')]);
+  const {
+    zoom,
+    pan,
+    dragging,
+    handleStageMouseDown,
+    handleStageMouseMove,
+    handleStageMouseUp,
+  } = useStageViewport(
+    containerRef,
+    () => {
+      if (nodes.length === 0) return null;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const n of nodes) {
+        const dim = nodeDims(n);
+        minX = Math.min(minX, n.position.x);
+        minY = Math.min(minY, n.position.y);
+        maxX = Math.max(maxX, n.position.x + dim.w);
+        maxY = Math.max(maxY, n.position.y + dim.h);
+      }
+      for (const r of routedEdges) {
+        minY = Math.min(minY, r.labelY - 20);
+        maxY = Math.max(maxY, r.labelY + 20);
+      }
+      return {
+        minX,
+        minY,
+        contentW: Math.max(maxX - minX, 500),
+        contentH: Math.max(maxY - minY, 340),
+        padX: 88,
+        padTop: 72,
+        padBottom: 176,
+      };
+    },
+    [nodesLayoutKey, edges.length],
+    fitSignal,
+    onViewportModifiedChange
+  );
 
   const prdMeta = useMemo(() => extractPrdMeta(snapshot.prd), [snapshot.prd]);
   const contractTitles = useMemo(
@@ -311,11 +310,6 @@ export function SpatialRootCanvas({
     () => snapshot.architecture.domains.reduce((acc, d) => acc + (d.components?.length || 0), 0),
     [snapshot.architecture.domains]
   );
-
-  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-spatial-interactive="true"]')) return;
-    onSelectNode(null);
-  };
 
   const isNodeWorking = (node: SpatialFlowNode): boolean => {
     if (workingEntityIds.has(node.id)) return true;
@@ -874,8 +868,13 @@ export function SpatialRootCanvas({
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleCanvasClick}
-      className="spatial-universe relative h-full w-full overflow-hidden select-none"
+      onMouseDown={(e) => handleStageMouseDown(e, () => onSelectNode(null))}
+      onMouseMove={handleStageMouseMove}
+      onMouseUp={handleStageMouseUp}
+      onMouseLeave={handleStageMouseUp}
+      className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
+        dragging ? 'cursor-grabbing' : 'cursor-default'
+      }`}
     >
       {/* Whisper-Quiet Top Center Indicator */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
