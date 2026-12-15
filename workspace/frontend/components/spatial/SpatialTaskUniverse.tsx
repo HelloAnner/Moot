@@ -90,8 +90,6 @@ export function SpatialTaskUniverse({
   const [arrangeMode, setArrangeMode] = useState<ArrangeMode>('status');
   const [zoom, setZoom] = useState(0.92);
   const [pan, setPan] = useState({ x: 56, y: 100 });
-  const [dragging, setDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
 
   const domainMap = useMemo(() => new Map(domains.map((d) => [d.id, d])), [domains]);
@@ -172,7 +170,16 @@ export function SpatialTaskUniverse({
 
   useEffect(() => {
     computeAutoFit();
-  }, [arrangeMode, fitSignal, clusters.length]);
+    const el = containerRef.current;
+    const onResize = () => computeAutoFit();
+    window.addEventListener('resize', onResize);
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    if (el && ro) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+    };
+  }, [arrangeMode, fitSignal, clusters.length, totalW, totalH]);
 
   // Dependency flow arcs between floating cards
   const dependencyArcs = useMemo(() => {
@@ -211,42 +218,16 @@ export function SpatialTaskUniverse({
 
   const activeFocusId = hoveredTaskId || selectedTaskId;
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('[data-spatial-interactive="true"]')) return;
     onSelectTask(null);
-    setDragging(true);
-    dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
-  };
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setPan({
-      x: dragStart.current.panX + (e.clientX - dragStart.current.x),
-      y: dragStart.current.panY + (e.clientY - dragStart.current.y),
-    });
-  };
-
-  const handleMouseUp = () => setDragging(false);
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      setZoom((z) => Math.max(0.45, Math.min(1.45, Number((z * factor).toFixed(3)))));
-    }
   };
 
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      onWheel={handleWheel}
-      className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
-        dragging ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+      onMouseDown={handleCanvasClick}
+      className="spatial-universe relative h-full w-full overflow-hidden select-none"
     >
       {/* Floating Top-Center Spatial Cluster Switcher */}
       <div

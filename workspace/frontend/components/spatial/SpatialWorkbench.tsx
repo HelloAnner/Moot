@@ -1007,17 +1007,6 @@ export function SpatialWorkbench() {
           </button>
         )}
 
-        {canFit && (
-          <button
-            type="button"
-            onClick={() => setFitSignal((n) => n + 1)}
-            title="居中适配画布"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#dde2ee] bg-white/92 text-[#475569] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-          </button>
-        )}
-
         {user.isSuperAdmin && (
           <button
             type="button"

@@ -171,8 +171,6 @@ export function SpatialArchitectureCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.92);
   const [pan, setPan] = useState({ x: 64, y: 100 });
-  const [dragging, setDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -241,61 +239,51 @@ export function SpatialArchitectureCanvas({
     [activeNodes, activeEdges, activeW, activeH]
   );
 
-  // Auto-fit bounding box cleanly into viewport above the bottom persistent dock
+  // Auto-fit bounding box cleanly into viewport above the bottom persistent dock (fixed optimal framing)
   useEffect(() => {
+    const compute = () => {
+      const el = containerRef.current;
+      if (!el || activeNodes.length === 0) return;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const n of activeNodes) {
+        minX = Math.min(minX, n.position.x);
+        minY = Math.min(minY, n.position.y);
+        maxX = Math.max(maxX, n.position.x + activeW);
+        maxY = Math.max(maxY, n.position.y + activeH);
+      }
+      for (const r of routed) {
+        maxY = Math.max(maxY, r.labelY + 24);
+      }
+      const contentW = Math.max(maxX - minX, 400);
+      const contentH = Math.max(maxY - minY, 260);
+      const vw = el.clientWidth;
+      const vh = el.clientHeight;
+      const availW = Math.max(vw - 96, 620);
+      const availH = Math.max(vh - 216, 360);
+      const scale = Math.min(availW / contentW, availH / contentH, 1.02);
+      const clamped = Math.max(0.56, Number(scale.toFixed(3)));
+      const offsetX = Math.round((vw - contentW * clamped) / 2 - minX * clamped);
+      const offsetY = Math.round(74 + (availH - contentH * clamped) / 2 - minY * clamped);
+      setZoom(clamped);
+      setPan({ x: offsetX, y: offsetY });
+    };
+    compute();
     const el = containerRef.current;
-    if (!el || activeNodes.length === 0) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const n of activeNodes) {
-      minX = Math.min(minX, n.position.x);
-      minY = Math.min(minY, n.position.y);
-      maxX = Math.max(maxX, n.position.x + activeW);
-      maxY = Math.max(maxY, n.position.y + activeH);
-    }
-    // Include lower return arcs if any
-    for (const r of routed) {
-      maxY = Math.max(maxY, r.labelY + 24);
-    }
-    const contentW = Math.max(maxX - minX, 400);
-    const contentH = Math.max(maxY - minY, 260);
-    const vw = el.clientWidth;
-    const vh = el.clientHeight;
-    const availW = Math.max(vw - 96, 620);
-    const availH = Math.max(vh - 216, 360);
-    const scale = Math.min(availW / contentW, availH / contentH, 1.02);
-    const clamped = Math.max(0.56, Number(scale.toFixed(3)));
-    const offsetX = Math.round((vw - contentW * clamped) / 2 - minX * clamped);
-    const offsetY = Math.round(74 + (availH - contentH * clamped) / 2 - minY * clamped);
-    setZoom(clamped);
-    setPan({ x: offsetX, y: offsetY });
+    window.addEventListener('resize', compute);
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(compute) : null;
+    if (el && ro) ro.observe(el);
+    return () => {
+      window.removeEventListener('resize', compute);
+      ro?.disconnect();
+    };
   }, [drillDomainId, activeNodes.length, fitSignal]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('[data-spatial-interactive="true"]')) return;
     onSelectEntity(null);
-    setDragging(true);
-    dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
-  };
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setPan({
-      x: dragStart.current.panX + (e.clientX - dragStart.current.x),
-      y: dragStart.current.panY + (e.clientY - dragStart.current.y),
-    });
-  };
-
-  const handleMouseUp = () => setDragging(false);
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      setZoom((z) => Math.max(0.45, Math.min(1.5, Number((z * factor).toFixed(3)))));
-    }
   };
 
   // Empty state for Level-0 or Level-1
@@ -357,14 +345,8 @@ export function SpatialArchitectureCanvas({
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      onWheel={handleWheel}
-      className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
-        dragging ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+      onMouseDown={handleCanvasClick}
+      className="spatial-universe relative h-full w-full overflow-hidden select-none"
     >
       {/* Top-Center Quiet Spatial Context Pill */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
