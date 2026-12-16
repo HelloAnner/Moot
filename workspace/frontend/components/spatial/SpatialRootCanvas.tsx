@@ -190,7 +190,7 @@ export function SpatialRootCanvas({
     }));
     return routeSpatialEdges(rects, edgeInputs, {
       mode: 'l0-root',
-      laneOffset: 22,
+      laneOffset: 28,
       corridorClearance: 36,
       obstaclePad: 6,
     });

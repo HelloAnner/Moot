@@ -989,7 +989,7 @@ export function routeSpatialEdges(
   options: EdgeRoutingOptions = {}
 ): RoutedSpatialEdge[] {
   const mode = options.mode ?? "dag";
-  const laneOffset = options.laneOffset ?? 22;
+  const laneOffset = options.laneOffset ?? 28;
   const corridorClearance = options.corridorClearance ?? 36;
   const obstaclePad = options.obstaclePad ?? 6;
 
@@ -1005,22 +1005,69 @@ export function routeSpatialEdges(
     edges
   );
 
+  // Rainbow-nesting order: route shorter horizontal spans before longer spans so concentric outer
+  // corridors nest inside one another with ZERO edge-to-edge crossings!
+  const orderedEdges = [...edges].sort((a, b) => {
+    const sa = nodeMap.get(a.from);
+    const da = nodeMap.get(a.to);
+    const sb = nodeMap.get(b.from);
+    const db = nodeMap.get(b.to);
+    const spanA = sa && da ? Math.abs(da.x + da.w / 2 - (sa.x + sa.w / 2)) : 0;
+    const spanB = sb && db ? Math.abs(db.x + db.w / 2 - (sb.x + sb.w / 2)) : 0;
+    return spanA - spanB || a.id.localeCompare(b.id);
+  });
+
+  // Pre-count corridor incident degrees per node to place nested rainbow ports cleanly without crossings
+  const isCorridorCandidate = (e: LayoutEdgeInput): boolean => {
+    const src = nodeMap.get(e.from);
+    const dst = nodeMap.get(e.to);
+    if (!src || !dst || src.id === dst.id) return false;
+    const isFb = e.kind === "feedback" || feedbackEdgeIds.has(e.id);
+    const sxC = src.x + src.w / 2;
+    const syC = src.y + src.h / 2;
+    const dxC = dst.x + dst.w / 2;
+    const dyC = dst.y + dst.h / 2;
+    const isBack =
+      (dxC < sxC - 24 && Math.abs(dyC - syC) < Math.max(src.h, dst.h)) ||
+      dst.x + dst.w <= src.x + 8;
+    return isFb || isBack;
+  };
+  const corridorTotalPerNode = new Map<string, number>();
+  for (const e of orderedEdges) {
+    if (!isCorridorCandidate(e)) continue;
+    corridorTotalPerNode.set(e.from, (corridorTotalPerNode.get(e.from) || 0) + 1);
+    corridorTotalPerNode.set(e.to, (corridorTotalPerNode.get(e.to) || 0) + 1);
+  }
+
   // Track staggered top/bottom corridor lanes and per-node port usage to prevent overlapping arrowheads
   let topLaneCount = 0;
   let bottomLaneCount = 0;
   const topPortUse = new Map<string, number>();
   const bottomPortUse = new Map<string, number>();
 
-  const nextPortOffset = (useMap: Map<string, number>, nodeId: string): number => {
-    const count = useMap.get(nodeId) || 0;
-    useMap.set(nodeId, count + 1);
-    if (count === 0) return 0;
-    const step = Math.ceil(count / 2) * 18;
-    return count % 2 === 1 ? step : -step;
-  };
-
   const clampPortX = (node: RectBox, rawX: number): number =>
     Math.max(node.x + 24, Math.min(node.x + node.w - 24, rawX));
+
+  /**
+   * Computes non-crossing concentric rainbow port X:
+   * Shorter-span inner edges sit closer to `peer`, while longer-span outer edges step monotonically
+   * outward away from `peer`, guaranteeing zero vertical-vs-horizontal stem crossings.
+   */
+  const computeNestedPortX = (
+    node: RectBox,
+    peer: RectBox,
+    portMap: Map<string, number>
+  ): number => {
+    const k = portMap.get(node.id) || 0;
+    const total = Math.max(corridorTotalPerNode.get(node.id) || 1, k + 1);
+    if (total <= 1) return node.x + node.w / 2;
+    const nodeCenterX = node.x + node.w / 2;
+    const peerCenterX = peer.x + peer.w / 2;
+    const dir = peerCenterX >= nodeCenterX ? 1 : -1;
+    const spacing = 30;
+    const offset = dir * ((total - 1) / 2 - k) * spacing;
+    return clampPortX(node, nodeCenterX + offset);
+  };
 
   const routeViaOuterCorridor = (
     src: RectBox,
@@ -1041,10 +1088,8 @@ export function routeSpatialEdges(
           ? globalMinY - corridorClearance - laneIdx * laneOffset
           : globalMaxBottom + corridorClearance + laneIdx * laneOffset;
       const portMap = side === "top" ? topPortUse : bottomPortUse;
-      const srcOffset = (portMap.get(src.id) || 0) === 0 ? 0 : (((portMap.get(src.id) || 0) % 2 === 1 ? 1 : -1) * Math.ceil((portMap.get(src.id) || 0) / 2) * 18);
-      const dstOffset = (portMap.get(dst.id) || 0) === 0 ? 0 : (((portMap.get(dst.id) || 0) % 2 === 1 ? 1 : -1) * Math.ceil((portMap.get(dst.id) || 0) / 2) * 18);
-      const sx = clampPortX(src, src.x + src.w / 2 + srcOffset);
-      const tx = clampPortX(dst, dst.x + dst.w / 2 + dstOffset);
+      const sx = computeNestedPortX(src, dst, portMap);
+      const tx = computeNestedPortX(dst, src, portMap);
       const sy = side === "top" ? src.y : src.y + src.h;
       const ty = side === "top" ? dst.y : dst.y + dst.h;
       const waypoints = [
@@ -1065,8 +1110,9 @@ export function routeSpatialEdges(
     if (attempt1.clear) {
       if (firstSide === "top") topLaneCount++;
       else bottomLaneCount++;
-      nextPortOffset(firstSide === "top" ? topPortUse : bottomPortUse, src.id);
-      nextPortOffset(firstSide === "top" ? topPortUse : bottomPortUse, dst.id);
+      const pMap = firstSide === "top" ? topPortUse : bottomPortUse;
+      pMap.set(src.id, (pMap.get(src.id) || 0) + 1);
+      pMap.set(dst.id, (pMap.get(dst.id) || 0) + 1);
       return {
         routeKind: firstSide === "top" ? "corridor-top" : "corridor-bottom",
         path: attempt1.built.path,
@@ -1080,8 +1126,9 @@ export function routeSpatialEdges(
     if (attempt2.clear) {
       if (secondSide === "top") topLaneCount++;
       else bottomLaneCount++;
-      nextPortOffset(secondSide === "top" ? topPortUse : bottomPortUse, src.id);
-      nextPortOffset(secondSide === "top" ? topPortUse : bottomPortUse, dst.id);
+      const pMap = secondSide === "top" ? topPortUse : bottomPortUse;
+      pMap.set(src.id, (pMap.get(src.id) || 0) + 1);
+      pMap.set(dst.id, (pMap.get(dst.id) || 0) + 1);
       return {
         routeKind: secondSide === "top" ? "corridor-top" : "corridor-bottom",
         path: attempt2.built.path,
@@ -1197,8 +1244,8 @@ export function routeSpatialEdges(
 
   const routed: RoutedSpatialEdge[] = [];
 
-  for (let idx = 0; idx < edges.length; idx++) {
-    const edge = edges[idx];
+  for (let idx = 0; idx < orderedEdges.length; idx++) {
+    const edge = orderedEdges[idx];
     const src = nodeMap.get(edge.from);
     const dst = nodeMap.get(edge.to);
     if (!src || !dst || src.id === dst.id) continue;

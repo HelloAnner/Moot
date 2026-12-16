@@ -87,8 +87,17 @@ test("L0 Edge Routing: 3 primary spine lines + collision-free staggered corridor
   assert.equal(prdToMb.routeKind, "elbow");
   assert.equal(fbTasks.routeKind, "corridor-top");
   assert.equal(fbBb.routeKind, "corridor-top");
-  // Feedback corridors must be cleanly staggered on separate parallel lanes
-  assert.ok(Math.abs(fbTasks.labelY - fbBb.labelY) >= 20, "feedback lanes should be staggered");
+  // Concentric rainbow nesting: shorter-span feedback sits strictly inside longer-span feedback with zero crossings
+  assert.ok(
+    fbTasks.labelY > fbBb.labelY + 20,
+    `shorter feedback (${fbTasks.labelY}) must sit inside/below longer feedback (${fbBb.labelY})`
+  );
+  const tasksArrivalX = fbTasks.points[fbTasks.points.length - 1].x;
+  const bbArrivalX = fbBb.points[fbBb.points.length - 1].x;
+  assert.ok(
+    bbArrivalX < tasksArrivalX - 10,
+    `outer feedback arrival (${bbArrivalX}) must land strictly left of inner feedback arrival (${tasksArrivalX}) so stems never cross`
+  );
 
   for (const r of routed) {
     assert.equal(
