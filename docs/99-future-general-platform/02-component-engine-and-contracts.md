@@ -1,5 +1,10 @@
 # 02 · 受控空间组件引擎与数据填充契约规范
 
+> [!WARNING]
+> **状态：Phase 2 远期通用底座设计（Phase 1 期间冻结参考）**
+> 本文档定义「通用自由组件蓝图引擎（`surface_code` / `interior_code` 沙箱生成、通用 `data_schema` 契约与全局配置台双态实景预览）」。
+> 当前 **Phase 1 垂直场景主线**已收刀聚焦单一产研协同场景的固定核心节点与确定性交互，详见 [00-vertical-scenario-roadmap.md](../00-vertical-scenario-roadmap.md)。仓库内已有的沙箱引擎与蓝图表作为 Phase 2 资产保留但**暂停新增开发**，待垂直场景做到每天可用并满足回归门槛后，再按 [99-future-general-platform/README.md](./README.md) 演进为「厚领域能力包 × 薄生成式空间视图」。
+
 > 本文档定义「美学护栏 + Moot 最高自由度生成空间 UI」的运行沙箱、双态预览协议，以及蓝图级 `data_schema` 字段填充契约。
 
 ---

@@ -2,6 +2,11 @@
 
 > 本文档定义 Moot 生产级数据底座的完整表结构、索引策略、超长文档分层切片机制以及大文件 Blob 存储分工。
 
+> [!NOTE]
+> **Phase 1 垂直主线 vs Phase 2 通用底座表边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
+> - **Phase 1 活跃主线表**：`users`、`sessions`、`projects`、`canvas_nodes` / `canvas_edges`（当前主要承载固定 4+1 产研根拓扑）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
+> - **Phase 2 通用底座预留表（保留结构与种子，Phase 1 冻结扩展）**：`visual_space_configs`（锁定 `swan_song_default` 基准令牌）、`connectors`（除 `bitbucket` 活跃外，其余生态占位暂冻结）、`component_blueprints`（仅消费 8 个内置蓝图元信息，冻结自由蓝图 JSX 生成）、`node_records`（通用分子组件结构化记录表，供 Phase 2 通用底座解冻后演进）。
+
 ---
 
 ## 1. 存储分工原则（PostgreSQL × Blob Volume）

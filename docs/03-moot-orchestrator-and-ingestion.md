@@ -2,6 +2,11 @@
 
 > 本文档定义 Moot 的双模式工具集、统筹者模式大文件/压缩包流式摄入流程，以及超长文档按章节切片的按需读写机制。
 
+> [!NOTE]
+> **Phase 1 垂直主线 vs Phase 2 通用底座能力边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
+> - **Phase 1 活跃主线能力**：项目空间大文件/压缩包流式摄入（实际路由 `POST /v1/projects/:slug/upload`、`GET /v1/projects/:slug/uploads`）、超长文档切片阅读接口，以及统筹者 Moot 的产研垂直工具（`list_project_uploads` / `read_upload_file`、`get_document_outline` / `read_document_section` / `search_document_sections` / `upsert_document_section` / `read_prd` / `save_prd`、`read_architecture` / `save_architecture` / `upsert_domain` / `save_domain_detail` / `upsert_edge` / `remove_domain`、`read_contracts` / `save_contracts`、`list_tasks` / `read_task` / `create_task_memo` / `update_task_memo` / `transition_task_status` / `delete_task_memo` / `detect_scope_conflicts`、`list_mailbox` / `send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory` / `append_memory`）。
+> - **Phase 2 通用底座预留能力（保留实现，Phase 1 冻结扩展）**：下方第 1 节「全局配置模式（装配师 Moot）」全部工具（`update_visual_space_config`、`upsert_connector_config`、`upsert_component_blueprint`、`delete_component_blueprint`），以及统筹者中面向任意自定义分子节点与多层自由子 DAG 的工具（`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record`、`mutate_molecule_node_data`、`apply_blueprint_to_current_canvas`、`upsert_dag_child_node`、`upsert_dag_child_edge`、`remove_dag_child_node`）；拓扑工具（`upsert_flow_node` 等）在 Phase 1 仅用于按需挂载/配置 Bitbucket 仓库节点，不再自由生成未定制分子节点。相关远期架构见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)。
+
 ---
 
 ## 1. 全局配置模式（装配师 Moot）工具集
