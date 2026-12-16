@@ -19,9 +19,15 @@ import type {
   DomainColorToken,
   EdgeKind,
   ScopeConflict,
+  SpatialFlowEdge,
   SpatialFlowNode,
   TaskMemo,
 } from '@/lib/moot-studio-types';
+import {
+  routeSpatialEdges,
+  type LayoutEdgeInput,
+  type RoutedSpatialEdge,
+} from '@/lib/spatial-layout';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
 import { useStageViewport } from './useStageViewport';
 
@@ -30,6 +36,7 @@ interface SpatialArchitectureCanvasProps {
   tasks: TaskMemo[];
   conflicts: ScopeConflict[];
   attachedDocNodes?: SpatialFlowNode[];
+  attachedDocEdges?: SpatialFlowEdge[];
   drillDomainId?: string | null;
   selectedEntityId: string | null;
   workingArchitecture: boolean;
@@ -89,83 +96,12 @@ const NODE_H = 168;
 const COMP_W = 290;
 const COMP_H = 178;
 
-interface RoutedEdge {
-  edge: ArchitectureEdge;
-  pathD: string;
-  labelX: number;
-  labelY: number;
-}
-
-function routeEdges(
-  nodes: Array<{ id: string; position: { x: number; y: number } }>,
-  edges: ArchitectureEdge[],
-  nodeW: number,
-  nodeH: number
-): RoutedEdge[] {
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const maxBottom = nodes.reduce((acc, n) => Math.max(acc, n.position.y + nodeH), 0);
-
-  return edges
-    .map((edge) => {
-      const src = nodeMap.get(edge.from);
-      const dst = nodeMap.get(edge.to);
-      if (!src || !dst) return null;
-
-      const sx = src.position.x + nodeW / 2;
-      const sy = src.position.y + nodeH / 2;
-      const tx = dst.position.x + nodeW / 2;
-      const ty = dst.position.y + nodeH / 2;
-      const dx = tx - sx;
-      const dy = ty - sy;
-
-      if (Math.abs(dx) > nodeW * 1.95) {
-        const startX = src.position.x + nodeW / 2;
-        const startY = src.position.y + nodeH;
-        const endX = dst.position.x + nodeW / 2;
-        const endY = dst.position.y + nodeH;
-        const apexY = maxBottom + 66;
-        const avgEndY = (startY + endY) / 2;
-        const ctrlY = (apexY - 0.25 * avgEndY) / 0.75;
-        return {
-          edge,
-          pathD: `M ${startX} ${startY} C ${startX} ${ctrlY}, ${endX} ${ctrlY}, ${endX} ${endY}`,
-          labelX: (startX + endX) / 2,
-          labelY: apexY,
-        };
-      }
-
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        const x1 = dx >= 0 ? src.position.x + nodeW : src.position.x;
-        const x2 = dx >= 0 ? dst.position.x : dst.position.x + nodeW;
-        const cx1 = x1 + (x2 - x1) * 0.46;
-        const cx2 = x2 - (x2 - x1) * 0.46;
-        return {
-          edge,
-          pathD: `M ${x1} ${sy} C ${cx1} ${sy}, ${cx2} ${ty}, ${x2} ${ty}`,
-          labelX: (x1 + x2) / 2,
-          labelY: (sy + ty) / 2,
-        };
-      }
-
-      const y1 = dy >= 0 ? src.position.y + nodeH : src.position.y;
-      const y2 = dy >= 0 ? dst.position.y : dst.position.y + nodeH;
-      const cy1 = y1 + (y2 - y1) * 0.46;
-      const cy2 = y2 - (y2 - y1) * 0.46;
-      return {
-        edge,
-        pathD: `M ${sx} ${y1} C ${sx} ${cy1}, ${tx} ${cy2}, ${tx} ${y2}`,
-        labelX: (sx + tx) / 2,
-        labelY: (y1 + y2) / 2,
-      };
-    })
-    .filter(Boolean) as RoutedEdge[];
-}
-
 export function SpatialArchitectureCanvas({
   architecture,
   tasks,
   conflicts,
   attachedDocNodes = [],
+  attachedDocEdges = [],
   drillDomainId,
   selectedEntityId,
   workingArchitecture,
@@ -245,10 +181,55 @@ export function SpatialArchitectureCanvas({
   const activeW = drillDomain ? COMP_W : NODE_W;
   const activeH = drillDomain ? COMP_H : NODE_H;
 
-  const routed = useMemo(
-    () => routeEdges(activeNodes, activeEdges, activeW, activeH),
-    [activeNodes, activeEdges, activeW, activeH]
-  );
+  const routed: RoutedSpatialEdge[] = useMemo(() => {
+    const rects = [
+      ...activeNodes.map((n) => ({
+        id: n.id,
+        type: drillDomain ? 'arch_component' : 'arch_domain',
+        x: n.position.x,
+        y: n.position.y,
+        w: activeW,
+        h: activeH,
+      })),
+      ...attachedDocNodes.map((d) => ({
+        id: d.id,
+        type: d.type,
+        x: d.position.x,
+        y: d.position.y,
+        w: d.size?.w || 264,
+        h: d.size?.h || 148,
+      })),
+    ];
+    const edgeInputs: LayoutEdgeInput[] = [
+      ...activeEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+      })),
+      ...attachedDocEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+        color: e.color,
+        dashed: e.dashed,
+      })),
+    ];
+    return routeSpatialEdges(rects, edgeInputs, {
+      mode: 'dag',
+      laneOffset: 22,
+      corridorClearance: 36,
+      obstaclePad: 6,
+    });
+  }, [activeNodes, activeEdges, activeW, activeH, attachedDocNodes, attachedDocEdges, drillDomain]);
+
+  const layoutPositionsKey = [
+    ...activeNodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`),
+    ...attachedDocNodes.map((d) => `${d.id}:${d.position.x},${d.position.y}`),
+  ].join('|');
 
   const {
     zoom,
@@ -272,14 +253,15 @@ export function SpatialArchitectureCanvas({
         maxY = Math.max(maxY, n.position.y + activeH);
       }
       for (const d of attachedDocNodes) {
-        const dw = d.size?.w || 272;
-        const dh = d.size?.h || 184;
+        const dw = d.size?.w || 264;
+        const dh = d.size?.h || 148;
         minX = Math.min(minX, d.position.x);
         minY = Math.min(minY, d.position.y);
         maxX = Math.max(maxX, d.position.x + dw);
         maxY = Math.max(maxY, d.position.y + dh);
       }
       for (const r of routed) {
+        minY = Math.min(minY, r.labelY - 22);
         maxY = Math.max(maxY, r.labelY + 24);
       }
       return {
@@ -289,12 +271,12 @@ export function SpatialArchitectureCanvas({
         contentH: Math.max(maxY - minY, 260),
         padX: 96,
         padTop: 74,
-        padBottom: 162,
+        padBottom: 148,
         minScale: 0.52,
         maxScale: 1.02,
       };
     },
-    [drillDomainId, activeNodes.length, attachedDocNodes.length],
+    [drillDomainId, layoutPositionsKey],
     fitSignal,
     onViewportModifiedChange
   );
@@ -463,8 +445,10 @@ export function SpatialArchitectureCanvas({
             )}
           </defs>
 
-          {routed.map(({ edge, pathD }) => {
-            const st = EDGE_STYLE[edge.kind] || EDGE_STYLE.api;
+          {routed.map((r) => {
+            const { edge, path: pathD } = r;
+            const kindKey = (edge.kind && edge.kind in EDGE_STYLE ? edge.kind : 'api') as EdgeKind;
+            const st = EDGE_STYLE[kindKey] || EDGE_STYLE.api;
             const isHighlighted =
               workingArchitecture ||
               hoveredId === edge.from ||
@@ -481,23 +465,25 @@ export function SpatialArchitectureCanvas({
                     d={pathD}
                     fill="none"
                     stroke={st.stroke}
-                    strokeWidth={6}
+                    strokeWidth={5.5}
                     strokeOpacity={0.14}
+                    strokeLinecap="round"
                   />
                 )}
                 <path
                   d={pathD}
                   fill="none"
                   stroke={st.stroke}
-                  strokeWidth={isHighlighted ? 2.2 : 1.6}
-                  strokeDasharray={st.dash || '8 8'}
-                  strokeOpacity={isHighlighted ? 0.92 : 0.65}
-                  markerEnd={`url(#sp-arch-arr-${edge.kind})`}
-                  className={workingArchitecture ? 'spatial-flow-dash-fast' : 'spatial-flow-dash'}
+                  strokeWidth={isHighlighted ? 2.0 : 1.5}
+                  strokeDasharray={r.dashed ? '5 5' : st.dash}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeOpacity={isHighlighted ? 0.92 : 0.58}
+                  markerEnd={`url(#sp-arch-arr-${kindKey})`}
                 />
-                <circle r={isHighlighted ? 3.5 : 2.6} fill={st.stroke} opacity={0.9}>
+                <circle r={isHighlighted ? 3.1 : 2.3} fill={st.stroke} opacity={isHighlighted ? 0.92 : 0.72}>
                   <animateMotion
-                    dur={workingArchitecture ? '1.3s' : '3.4s'}
+                    dur={workingArchitecture ? '1.3s' : '3.6s'}
                     repeatCount="indefinite"
                     path={pathD}
                   />
@@ -543,12 +529,11 @@ export function SpatialArchitectureCanvas({
                   if (e.key === 'Enter') onEnterDomain(domain.id);
                 }}
                 style={{
-                  left: domain.position.x,
-                  top: domain.position.y,
+                  transform: `translate3d(${domain.position.x}px, ${domain.position.y}px, 0)`,
                   width: NODE_W,
                   minHeight: NODE_H,
                 }}
-                className={`spatial-card absolute z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
                   isWorking
                     ? 'spatial-node-working'
                     : isUpdated
@@ -653,12 +638,11 @@ export function SpatialArchitectureCanvas({
                   if (e.key === 'Enter') onSelectEntity(comp.id, comp.name, 'component');
                 }}
                 style={{
-                  left: comp.position.x,
-                  top: comp.position.y,
+                  transform: `translate3d(${comp.position.x}px, ${comp.position.y}px, 0)`,
                   width: COMP_W,
                   minHeight: COMP_H,
                 }}
-                className={`spatial-card absolute z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
                   isWorkingComp
                     ? 'spatial-node-working'
                     : isUpdated
@@ -733,69 +717,71 @@ export function SpatialArchitectureCanvas({
           const analyzing = docNode.status === 'analyzing' || workingEntityIds.has(docNode.id);
           const updated = updatedEntityIds.has(docNode.id);
           return (
-            <div
-              key={docNode.id}
-              role="button"
-              tabIndex={0}
-              data-spatial-interactive="true"
-              data-spatial-node-id={docNode.id}
-              data-working={analyzing ? 'true' : 'false'}
-              onDoubleClick={() => onEnterDocument?.(docNode.id)}
-              onClick={() => onEnterDocument?.(docNode.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onEnterDocument?.(docNode.id);
-              }}
-              style={{
-                left: docNode.position.x,
-                top: docNode.position.y,
-                width: docNode.size?.w || 272,
-                minHeight: docNode.size?.h || 176,
-              }}
-              className={`spatial-card absolute z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
-                analyzing ? 'spatial-node-working' : updated ? 'spatial-node-updated' : ''
-              }`}
-            >
-              <div className="absolute inset-x-0 top-0 h-[3px] rounded-t-2xl bg-gradient-to-r from-[#3f76ff] to-[#16a34a]" />
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#eff4ff] px-1.5 py-0.5 text-[10px] font-medium text-[#2557d6]">
-                    <FileText className="h-3 w-3" />
-                    {docNode.subtitle || '设计文档'}
-                  </span>
-                  {analyzing && <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />}
+              <div
+                key={docNode.id}
+                role="button"
+                tabIndex={0}
+                data-spatial-interactive="true"
+                data-spatial-node-id={docNode.id}
+                data-working={analyzing ? 'true' : 'false'}
+                onMouseEnter={() => setHoveredId(docNode.id)}
+                onMouseLeave={() => setHoveredId(null)}
+                onDoubleClick={() => onEnterDocument?.(docNode.id)}
+                onClick={() => onEnterDocument?.(docNode.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onEnterDocument?.(docNode.id);
+                }}
+                style={{
+                  transform: `translate3d(${docNode.position.x}px, ${docNode.position.y}px, 0)`,
+                  width: docNode.size?.w || 264,
+                  minHeight: docNode.size?.h || 148,
+                }}
+                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                  analyzing ? 'spatial-node-working' : updated ? 'spatial-node-updated' : ''
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#64748b]">
+                      <FileText className="h-3.5 w-3.5 text-[#64748b]" strokeWidth={1.6} />
+                      <span className="truncate">{docNode.subtitle || '设计文档'}</span>
+                    </span>
+                    {analyzing && <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />}
+                  </div>
+                  <h3 className="mt-2 line-clamp-1 text-[13.5px] font-semibold text-[#0f172a]">
+                    {docNode.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#64748b]">
+                    {analyzing
+                      ? 'Moot 正在理解内容并更新关联…'
+                      : String(docNode.config?.summary || '双击进入画廊级文档阅读')}
+                  </p>
                 </div>
-                <h3 className="mt-2 line-clamp-1 text-[13.5px] font-semibold text-[#0f172a]">
-                  {docNode.title}
-                </h3>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#64748b]">
-                  {analyzing
-                    ? 'Moot 正在理解内容并更新关联…'
-                    : String(docNode.config?.summary || '双击进入画廊级文档阅读')}
-                </p>
+                <div className="mt-3 flex items-center justify-between border-t border-[#f1f5f9] pt-2 text-[10.5px]">
+                  <span className="font-studio-mono truncate text-[#94a3b8]">
+                    {String(docNode.config?.fileName || docNode.id)}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff]">
+                    阅读
+                    <ArrowUpRight className="h-3 w-3" />
+                  </span>
+                </div>
               </div>
-              <div className="mt-3 flex items-center justify-between border-t border-[#f1f5f9] pt-2 text-[10.5px]">
-                <span className="font-studio-mono truncate text-[#94a3b8]">
-                  {String(docNode.config?.fileName || docNode.id)}
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff]">
-                  阅读
-                  <ArrowUpRight className="h-3 w-3" />
-                </span>
-              </div>
-            </div>
           );
         })}
 
         {/* Floating Edge Labels */}
-        {routed.map(({ edge, labelX, labelY }) => (
-          <div
-            key={`lbl-${edge.id}`}
-            style={{ left: labelX, top: labelY }}
-            className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-0.5 text-[10.5px] font-medium text-[#475569] shadow-2xs"
-          >
-            {edge.label}
-          </div>
-        ))}
+        {routed.map(({ edge, labelX, labelY }) =>
+          edge.label ? (
+            <div
+              key={`lbl-${edge.id}`}
+              style={{ left: labelX, top: labelY }}
+              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-0.5 text-[10.5px] font-medium text-[#475569] shadow-2xs"
+            >
+              {edge.label}
+            </div>
+          ) : null
+        )}
       </div>
     </div>
   );

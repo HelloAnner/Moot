@@ -207,6 +207,25 @@ export const studioApi = {
       { method: 'DELETE' }
     ),
 
+  autoLayoutCanvas: (
+    slug: string,
+    opts?: { parentNodeId?: string | null; force?: boolean }
+  ) =>
+    apiFetch<{
+      ok: boolean;
+      parentNodeId: string | null;
+      mode: 'l0-root' | 'dag';
+      scope: 'root' | 'architecture' | 'domain' | 'subcanvas';
+      updatedCount: number;
+      nodes: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+    }>(`/v1/projects/${encodeURIComponent(slug)}/canvas/auto-layout`, {
+      method: 'POST',
+      body: JSON.stringify({
+        parentNodeId: opts?.parentNodeId ?? null,
+        force: opts?.force ?? true,
+      }),
+    }),
+
   markMailboxRead: (slug: string, letterId: string) =>
     apiFetch<{ ok: boolean }>(
       `/v1/projects/${encodeURIComponent(slug)}/mailbox/${encodeURIComponent(letterId)}/read`,

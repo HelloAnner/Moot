@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Eye,
   FileArchive,
+  LayoutGrid,
   LogOut,
   Maximize2,
   Plus,
@@ -37,7 +38,7 @@ import { SpatialPrdSpace } from './SpatialPrdSpace';
 import { SpatialMailboxSpace } from './SpatialMailboxSpace';
 import { SpatialBitbucketSpace } from './SpatialBitbucketSpace';
 import { SpatialMoleculeSpace } from './SpatialMoleculeSpace';
-import { SpatialMootDock } from './SpatialMootDock';
+import { SpatialMootDock, type SpatialAmbientNotice } from './SpatialMootDock';
 import { GlobalConfigStudio } from '../admin/GlobalConfigStudio';
 
 interface HistoryEntry {
@@ -92,12 +93,14 @@ export function SpatialWorkbench() {
   const [activeJobs, setActiveJobs] = useState<ActiveSpatialJob[]>([]);
   const [updatedBoards, setUpdatedBoards] = useState<Set<BoardId>>(new Set());
   const [updatedEntityIds, setUpdatedEntityIds] = useState<Set<string>>(new Set());
-  const [ambientNotice, setAmbientNotice] = useState<string | null>(null);
+  const [ambientNotice, setAmbientNotice] = useState<SpatialAmbientNotice | null>(null);
+  const [layouting, setLayouting] = useState(false);
 
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
   const highlightTimers = useRef<number[]>([]);
   const noticeTimerRef = useRef<number | null>(null);
+  const pushViewRef = useRef<(view: SpatialView) => void>(() => {});
 
   useEffect(() => {
     setViewportModified(false);
@@ -202,13 +205,18 @@ export function SpatialWorkbench() {
     highlightTimers.current.push(timer);
   }, []);
 
-  const showAmbientNotice = useCallback((msg: string) => {
-    setAmbientNotice(msg);
-    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => {
-      setAmbientNotice(null);
-    }, 5200);
-  }, []);
+  const showAmbientNotice = useCallback(
+    (input: string | SpatialAmbientNotice, durationMs = 3400) => {
+      const next: SpatialAmbientNotice =
+        typeof input === 'string' ? { message: input } : input;
+      setAmbientNotice(next);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = window.setTimeout(() => {
+        setAmbientNotice(null);
+      }, durationMs);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -276,7 +284,22 @@ export function SpatialWorkbench() {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
         if (data.slug !== activeSlug || !data.message) return;
-        showAmbientNotice(String(data.message));
+        if (data.highlightNodeId) {
+          flashHighlight(['topology'], [String(data.highlightNodeId)]);
+        }
+        const actionView = data.actionView as SpatialView | undefined;
+        const durationMs =
+          typeof data.durationMs === 'number' && data.durationMs >= 1500
+            ? data.durationMs
+            : 3400;
+        showAmbientNotice(
+          {
+            message: String(data.message),
+            actionLabel: data.actionLabel ? String(data.actionLabel) : undefined,
+            onAction: actionView ? () => pushViewRef.current(actionView) : undefined,
+          },
+          durationMs
+        );
       } catch {
         // ignore
       }
@@ -370,6 +393,7 @@ export function SpatialWorkbench() {
     },
     [clearSelections]
   );
+  pushViewRef.current = pushView;
 
   const goBack = useCallback(() => {
     if (historyIndexRef.current <= 0) return;
@@ -863,6 +887,55 @@ export function SpatialWorkbench() {
     [activeSlug, refreshSnapshot, showAmbientNotice]
   );
 
+  const handleMoveRootNode = useCallback(
+    async (nodeId: string, position: { x: number; y: number }) => {
+      if (!activeSlug) return;
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          topology: {
+            ...prev.topology,
+            nodes: prev.topology.nodes.map((n) =>
+              n.id === nodeId ? { ...n, position } : n
+            ),
+          },
+        };
+      });
+      try {
+        await studioApi.patchCanvasNode(activeSlug, nodeId, { position });
+      } catch {
+        void refreshSnapshot(activeSlug);
+      }
+    },
+    [activeSlug, refreshSnapshot]
+  );
+
+  const handleAutoLayout = useCallback(async () => {
+    if (!activeSlug || layouting) return;
+    const parentNodeId =
+      currentView.kind === 'root'
+        ? null
+        : currentView.kind === 'architecture'
+        ? 'node-architecture'
+        : currentView.kind === 'domain'
+        ? currentView.domainId
+        : currentView.kind === 'molecule'
+        ? currentView.nodeId
+        : null;
+    setLayouting(true);
+    try {
+      await studioApi.autoLayoutCanvas(activeSlug, { parentNodeId, force: true });
+      await refreshSnapshot(activeSlug);
+      setFitSignal((n) => n + 1);
+      setViewportModified(false);
+    } catch (err: any) {
+      toast.error(err?.message || '整理布局失败');
+    } finally {
+      setLayouting(false);
+    }
+  }, [activeSlug, currentView, layouting, refreshSnapshot]);
+
   const handleGlobalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDraggingFile(false);
@@ -936,6 +1009,11 @@ export function SpatialWorkbench() {
     currentView.kind === 'tasks' ||
     currentView.kind === 'architecture' ||
     currentView.kind === 'domain';
+  const canAutoLayout =
+    currentView.kind === 'root' ||
+    currentView.kind === 'architecture' ||
+    currentView.kind === 'domain' ||
+    currentView.kind === 'molecule';
 
   return (
     <div
@@ -1131,6 +1209,19 @@ export function SpatialWorkbench() {
           </button>
         )}
 
+        {canAutoLayout && (
+          <button
+            type="button"
+            disabled={layouting}
+            onClick={() => void handleAutoLayout()}
+            aria-label="整理布局"
+            title="整理布局"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#dde2ee] bg-white/92 text-[#475569] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff] disabled:opacity-45"
+          >
+            <LayoutGrid className={`h-3.5 w-3.5 ${layouting ? 'animate-pulse' : ''}`} strokeWidth={1.7} />
+          </button>
+        )}
+
         {canFit && viewportModified && (
           <button
             type="button"
@@ -1216,6 +1307,7 @@ export function SpatialWorkbench() {
                 onViewportModifiedChange={setViewportModified}
                 onSelectNode={setSelectedRootNode}
                 onEnterView={pushView}
+                onMoveNode={(nodeId, pos) => void handleMoveRootNode(nodeId, pos)}
                 onDropFiles={(files, worldPos) =>
                   void handleCanvasDropFiles(files, {
                     parentNodeId: null,
@@ -1318,6 +1410,9 @@ export function SpatialWorkbench() {
                 attachedDocNodes={(snapshot.topology?.childNodes || []).filter(
                   (n) => n.type === 'document' && n.parentNodeId === 'node-architecture'
                 )}
+                attachedDocEdges={(snapshot.topology?.childEdges || []).filter(
+                  (e) => e.parentNodeId === 'node-architecture'
+                )}
                 drillDomainId={null}
                 selectedEntityId={selectedArchEntity?.id || null}
                 workingArchitecture={workingBoards.has('architecture')}
@@ -1350,6 +1445,9 @@ export function SpatialWorkbench() {
                 conflicts={snapshot.conflicts}
                 attachedDocNodes={(snapshot.topology?.childNodes || []).filter(
                   (n) => n.type === 'document' && n.parentNodeId === currentView.domainId
+                )}
+                attachedDocEdges={(snapshot.topology?.childEdges || []).filter(
+                  (e) => e.parentNodeId === currentView.domainId
                 )}
                 drillDomainId={currentView.domainId}
                 selectedEntityId={selectedArchEntity?.id || null}
