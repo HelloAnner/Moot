@@ -41,20 +41,32 @@
   4. 立即广播 SSE board_mutated，HTTP 201 返回 { node, upload, document, job }
      └─▶ 前端毫秒级在落点绘出精雕文档节点，四周亮起旋转彩色流光环 (.spatial-node-working)
   │
-  ▼ [异步后台编排 · Moot Pi-Agent]
-  5. 向 Moot 注入：新文档大纲与正文前瞻 + 当前全局多层 DAG + 架构领域列表 + 任务列表
-  6. Moot 深度理解文档定位/作者/所属领域/与既有 PRD、架构、他人文档与任务的关系
-  7. Moot 调用 integrate_document_node_into_dag（或 DAG 节点/连线工具）：
+  ▼ [异步后台编排 · Moot Pi-Agent + 智能领域分流 + 确定性自动布局]
+  5. 向 Moot 注入：新文档大纲与正文前瞻 + 当前全局多层 DAG + 架构领域及其子模块列表 + 任务列表
+  6. Moot 深度理解文档定位/作者/所属领域/与既有 PRD、架构子模块、任务的关系
+  7. Moot 调用 integrate_document_node_into_dag（无需猜测坐标）：
      · 精炼标题/副标题/分类/作者/归属领域/摘要/标签；
-     · 按需微调位置并原子写入 1~3 条高信噪比有向逻辑连线 (canvas_edges)；
-     · 将节点状态置为 materialized，广播 board_mutated & spatial_job_finished
-     └─▶ 前端无刷新平滑更新卡片与贝塞尔光路，流光环淡去，双击节点立即可读
+     · 智能领域分流：若拖入在 L0 且属于具体架构领域（placement_scope='domain'，非总纲 PRD），自动将 parent_node_id 归位至对应领域 L2 子画布并清理 L0 残留边；仅全局顶层文档留在 L0 Rank 0 文档列；
+     · 原子写入 1~3 条高信噪比有向连线 (canvas_edges)，将状态置为 materialized；
+     · 服务端自动运行 spatial-layout.ts 对受影响画布重算零重叠坐标并落库，广播 board_mutated + 可点击 spatial_notice（L0 架构卡闪过柔光、3 秒自动淡出）
+     └─▶ 前端无刷新平滑弹簧归位，流光环淡去，点击提示或双击节点直达阅读
   │
   ▼ [优雅兜底 · LLM 不可用或超时保护]
   8. 若模型异常/未配置/未在轮次内完成状态收敛，后台 finally 自动执行确定性兜底：
-     将 canvas_nodes.status 收敛为 'materialized'、保留确定性切片与启发式关联连线，
+     执行同等领域关键词匹配分流与自动布局，将 canvas_nodes.status 收敛为 'materialized'，
      流光环优雅结束，文件与节点永不丢失、绝不白屏卡死。
 ```
+
+### 1.3 确定性空间 DAG 自动布局接口：`POST /v1/projects/:slug/canvas/auto-layout`
+
+| 字段名 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `parentNodeId` | `string \| null` | 否 | 留空或 `null` 表示整理 L0 产研全景（4+1 齐平主干模式）；传入 `node-architecture` 整理 L1 领域架构；传入 `domain-*` 整理 L2 单领域内部子模块与挂载文档；传入任意节点 ID 整理该嵌套子画布 |
+| `force` | `boolean` | 否 | 默认 `true`，强制按确定性算法重排全部节点坐标与标准尺寸并写入 PostgreSQL `canvas_nodes` / `project_architecture`，随后广播 SSE `board_mutated` 驱动前端 `420ms` 弹簧过渡平滑归位 |
+
+- **算法核心**（`workspace/server/src/layout/spatial-layout.ts` & `workspace/frontend/lib/spatial-layout.ts`）：
+  - **L0 主干模式**：4 张核心卡等宽等高水平齐平（`264×176`, `gapX=96px`），全局文档沿 Rank 0 下方整列堆叠（`264×148`, `gapY=36px`），`协作信箱与契约`作为单行浮岛居中排布（`460×76`, `gapY=76px`）；静止态仅展示 3 条主干微光实线，辅助线与外绕回流线及标签仅在 Hover/选中卡片时柔和浮现。
+  - **L1/L2 通用动态 DAG 模式**：DFS 破环回边识别 + Kahn 最长路径拓扑分层 + 4 轮 Barycenter 重心排序消交叉 + 光学居中（`gapX>=92px, gapY>=40px`）+ 包围盒零重叠断言；连线采用 Liang-Barsky 线段-包围盒碰撞检测，跨层/回流边自动走卡片外侧错轨走廊（`laneOffset=22px`），杜绝穿卡与叠字。
 
 ---
 
@@ -64,11 +76,11 @@
 
 | 核心 Tool | 职责与原子落库行为 |
 | :--- | :--- |
-| **`integrate_document_node_into_dag`** | **拖入文档专用原子编排工具**：一次事务内精炼文档节点元信息（`title` / `subtitle` / `doc_category` / `author` / `domain_id` / `domain_name` / `summary` / `tags` / `accent`）、按需防重叠调整位置、验证并写入该节点与全局 DAG 其他节点间的有向逻辑连线（`canvas_edges`），并将 `canvas_nodes.status` 置为 `materialized` |
+| **`integrate_document_node_into_dag`** | **拖入文档专用原子编排工具**：一次事务内精炼文档节点元信息（`title` / `subtitle` / `doc_category` / `author` / `domain_id` / `domain_name` / `placement_scope` / `summary` / `tags`）、智能将领域专项文档归位至对应 L2 领域子画布（或将顶层全局文档保留在 L0 Rank 0）、建立有向逻辑连线（`canvas_edges`）、收敛 `status='materialized'`，并自动调用 `spatial-layout.ts` 重算受影响画布坐标落库 |
 | `read_canvas_topology` / `read_dag_subtree` | 读取 L0 全局拓扑或任意 `parent_node_id` 下的多层级 DAG 子图、连线与外部连接器缓存 |
-| `upsert_flow_node` / `remove_flow_node` | 新增、调整或移除 L0 根画布动态节点（如 `document` 文档节点、`bitbucket` 仓库节点），自动防重叠避让 |
-| `upsert_flow_edge` / `remove_flow_edge` | 在 L0 根画布节点之间建立、更新或删除动态流光贝塞尔连线 |
-| `upsert_dag_child_node` / `upsert_dag_child_edge` / `remove_dag_child_node` | 在 L1 架构空间或 L2 单领域等父画布下动态挂载、连线或清理下级 DAG 子节点（如团队成员的个人设计文档与子模块关系） |
+| `upsert_flow_node` / `remove_flow_node` | 新增、调整或移除 L0 根画布动态节点（如 `document` 文档节点、`bitbucket` 仓库节点），落库后自动触发空间布局引擎排齐 |
+| `upsert_flow_edge` / `remove_flow_edge` | 在 L0 根画布节点之间建立、更新或删除有向逻辑连线，自动触发防穿卡重算 |
+| `upsert_dag_child_node` / `upsert_dag_child_edge` / `remove_dag_child_node` | 在 L1 架构空间或 L2 单领域等父画布下动态挂载、连线或清理下级 DAG 子节点，落库后自动执行 Sugiyama DAG 布局排齐 |
 
 ### 2.2 通用大文件摄入与产研垂直协作工具
 
