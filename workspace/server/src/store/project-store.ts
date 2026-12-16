@@ -31,6 +31,16 @@ import {
 import { listProjectUploads } from "./upload-store.js";
 import { getActiveVisualSpaceConfig } from "./visual-space-store.js";
 import { sanitizeSlug } from "./fs-utils.js";
+import {
+  applySpatialLayoutToFlowNodes,
+  computeSpatialLayout,
+  L0_DOC_CARD_H,
+  L0_DOC_CARD_W,
+  L0_MAILBOX_H,
+  L0_MAILBOX_W,
+  L0_SPINE_CARD_H,
+  L0_SPINE_CARD_W,
+} from "../layout/spatial-layout.js";
 
 export const DEFAULT_SOUL_MD = `# Moot · 全局架构与产研统筹中枢
 
@@ -84,132 +94,138 @@ export async function touchProjectUpdated(slug: string): Promise<void> {
 }
 
 export function buildDefaultTopology(): CanvasTopologyDoc {
+  const rawNodes: SpatialFlowNode[] = [
+    {
+      id: "node-prd",
+      type: "prd",
+      title: "PRD 需求",
+      subtitle: "需求真值",
+      accent: "blue",
+      position: { x: 0, y: 0 },
+      size: { w: L0_SPINE_CARD_W, h: L0_SPINE_CARD_H },
+      status: "materialized",
+    },
+    {
+      id: "node-architecture",
+      type: "architecture",
+      title: "系统架构",
+      subtitle: "领域与模块拓扑",
+      accent: "emerald",
+      position: { x: 360, y: 0 },
+      size: { w: L0_SPINE_CARD_W, h: L0_SPINE_CARD_H },
+      status: "materialized",
+    },
+    {
+      id: "node-mailbox",
+      type: "mailbox",
+      title: "协作信箱与契约",
+      subtitle: "契约对齐与预警",
+      accent: "amber",
+      position: { x: 442, y: 252 },
+      size: { w: L0_MAILBOX_W, h: L0_MAILBOX_H },
+      status: "materialized",
+    },
+    {
+      id: "node-tasks",
+      type: "tasks",
+      title: "任务分工",
+      subtitle: "按人透视与边界",
+      accent: "violet",
+      position: { x: 720, y: 0 },
+      size: { w: L0_SPINE_CARD_W, h: L0_SPINE_CARD_H },
+      status: "materialized",
+    },
+    {
+      id: "node-bitbucket",
+      type: "bitbucket",
+      title: "代码交付",
+      subtitle: "分支与 PR 回流",
+      accent: "cyan",
+      position: { x: 1080, y: 0 },
+      size: { w: L0_SPINE_CARD_W, h: L0_SPINE_CARD_H },
+      status: "materialized",
+    },
+  ];
+
+  const edges: SpatialFlowEdge[] = [
+    {
+      id: "edge-prd-arch",
+      from: "node-prd",
+      to: "node-architecture",
+      label: "需求建模",
+      kind: "flow",
+      color: "#3f76ff",
+    },
+    {
+      id: "edge-prd-mailbox",
+      from: "node-prd",
+      to: "node-mailbox",
+      label: "约束对齐",
+      kind: "event",
+      color: "#6366f1",
+      dashed: true,
+    },
+    {
+      id: "edge-arch-mailbox",
+      from: "node-architecture",
+      to: "node-mailbox",
+      label: "契约同步",
+      kind: "sync",
+      color: "#64748b",
+    },
+    {
+      id: "edge-arch-tasks",
+      from: "node-architecture",
+      to: "node-tasks",
+      label: "领域派单",
+      kind: "flow",
+      color: "#3f76ff",
+    },
+    {
+      id: "edge-mailbox-tasks",
+      from: "node-mailbox",
+      to: "node-tasks",
+      label: "冲突预警",
+      kind: "event",
+      color: "#6366f1",
+      dashed: true,
+    },
+    {
+      id: "edge-tasks-bitbucket",
+      from: "node-tasks",
+      to: "node-bitbucket",
+      label: "代码交付",
+      kind: "flow",
+      color: "#3f76ff",
+    },
+    {
+      id: "edge-tasks-feedback",
+      from: "node-tasks",
+      to: "node-architecture",
+      label: "进度回流",
+      kind: "feedback",
+      color: "#0d9488",
+      dashed: true,
+    },
+    {
+      id: "edge-bitbucket-feedback",
+      from: "node-bitbucket",
+      to: "node-architecture",
+      label: "合入回流",
+      kind: "feedback",
+      color: "#0d9488",
+      dashed: true,
+    },
+  ];
+
+  const { nodes } = applySpatialLayoutToFlowNodes(rawNodes, edges, { mode: "l0-root" });
+
   return {
     version: 1,
-    summary: "PRD 需求驱动架构与契约，按人派发无冲突任务并经 Bitbucket 交付回流，支持任意拖入文档动态生长 DAG",
+    summary: "PRD 需求驱动架构与契约，按人派发无冲突任务并经代码仓库交付回流，支持动态 DAG 自动布局",
     updatedAt: new Date().toISOString(),
-    nodes: [
-      {
-        id: "node-prd",
-        type: "prd",
-        title: "PRD 需求文档",
-        subtitle: "需求真值 · 分层切片",
-        accent: "blue",
-        position: { x: 0, y: 128 },
-        size: { w: 292, h: 276 },
-        status: "materialized",
-      },
-      {
-        id: "node-architecture",
-        type: "architecture",
-        title: "系统架构设计",
-        subtitle: "领域拓扑与子模块边界",
-        accent: "emerald",
-        position: { x: 392, y: 12 },
-        size: { w: 344, h: 268 },
-        status: "materialized",
-      },
-      {
-        id: "node-mailbox",
-        type: "mailbox",
-        title: "协作信箱与契约",
-        subtitle: "决策对齐 · 契约与冲突雷达",
-        accent: "amber",
-        position: { x: 392, y: 320 },
-        size: { w: 344, h: 232 },
-        status: "materialized",
-      },
-      {
-        id: "node-tasks",
-        type: "tasks",
-        title: "任务与人员分工",
-        subtitle: "按人透视 · 无冲突边界卡",
-        accent: "violet",
-        position: { x: 836, y: 68 },
-        size: { w: 332, h: 420 },
-        status: "materialized",
-      },
-      {
-        id: "node-bitbucket",
-        type: "bitbucket",
-        title: "Bitbucket 交付",
-        subtitle: "分支 · PR · 提交回流",
-        accent: "cyan",
-        position: { x: 1268, y: 136 },
-        size: { w: 304, h: 280 },
-        status: "materialized",
-      },
-    ],
-    edges: [
-      {
-        id: "edge-prd-arch",
-        from: "node-prd",
-        to: "node-architecture",
-        label: "需求拆解与建模",
-        kind: "flow",
-        color: "#3f76ff",
-      },
-      {
-        id: "edge-prd-mailbox",
-        from: "node-prd",
-        to: "node-mailbox",
-        label: "约束与决策对齐",
-        kind: "event",
-        color: "#6366f1",
-        dashed: true,
-      },
-      {
-        id: "edge-arch-mailbox",
-        from: "node-architecture",
-        to: "node-mailbox",
-        label: "共享契约同步",
-        kind: "sync",
-        color: "#d97706",
-      },
-      {
-        id: "edge-arch-tasks",
-        from: "node-architecture",
-        to: "node-tasks",
-        label: "领域分工派单",
-        kind: "flow",
-        color: "#3f76ff",
-      },
-      {
-        id: "edge-mailbox-tasks",
-        from: "node-mailbox",
-        to: "node-tasks",
-        label: "冲突拦截与通知",
-        kind: "event",
-        color: "#d97706",
-        dashed: true,
-      },
-      {
-        id: "edge-tasks-bitbucket",
-        from: "node-tasks",
-        to: "node-bitbucket",
-        label: "分支与 PR 交付",
-        kind: "flow",
-        color: "#0891b2",
-      },
-      {
-        id: "edge-tasks-feedback",
-        from: "node-tasks",
-        to: "node-architecture",
-        label: "进度回流",
-        kind: "feedback",
-        color: "#16a34a",
-        dashed: true,
-      },
-      {
-        id: "edge-bitbucket-feedback",
-        from: "node-bitbucket",
-        to: "node-architecture",
-        label: "代码合并回流",
-        kind: "feedback",
-        color: "#0891b2",
-        dashed: true,
-      },
-    ],
+    nodes,
+    edges,
   };
 }
 
@@ -1223,6 +1239,303 @@ export async function deleteDagNodeAndSubtree(slug: string, nodeId: string): Pro
     );
   });
   await touchProjectUpdated(slug);
+}
+
+export async function deleteEdgesTouchingNode(
+  slug: string,
+  nodeId: string,
+  parentNodeId?: string | null
+): Promise<void> {
+  const projectId = await getProjectIdBySlug(slug);
+  if (!projectId) return;
+  if (parentNodeId === undefined) {
+    await dbQuery(
+      "DELETE FROM canvas_edges WHERE project_id = $1 AND (from_node_id = $2 OR to_node_id = $2)",
+      [projectId, nodeId]
+    );
+  } else if (parentNodeId === null) {
+    await dbQuery(
+      "DELETE FROM canvas_edges WHERE project_id = $1 AND parent_node_id IS NULL AND (from_node_id = $2 OR to_node_id = $2)",
+      [projectId, nodeId]
+    );
+  } else {
+    await dbQuery(
+      "DELETE FROM canvas_edges WHERE project_id = $1 AND parent_node_id = $2 AND (from_node_id = $3 OR to_node_id = $3)",
+      [projectId, parentNodeId, nodeId]
+    );
+  }
+  await touchProjectUpdated(slug);
+}
+
+export interface AutoLayoutCanvasResult {
+  parentNodeId: string | null;
+  mode: "l0-root" | "dag";
+  scope: "root" | "architecture" | "domain" | "subcanvas";
+  updatedCount: number;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number };
+  nodes: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+}
+
+const ARCH_LAYER_RANK: Record<string, number> = {
+  experience: 0,
+  orchestration: 1,
+  domain: 1,
+  foundation: 2,
+};
+
+/**
+ * Deterministic spatial DAG auto-layout persisted atomically to PostgreSQL.
+ * Supports L0 root spine (`parentNodeId = null`), L1 architecture domains (`node-architecture`),
+ * L2 single domain subcanvas (`domain-*`), and any nested DAG subcanvas.
+ */
+export async function autoLayoutProjectCanvas(
+  slug: string,
+  options: { parentNodeId?: string | null; force?: boolean } = {}
+): Promise<AutoLayoutCanvasResult> {
+  const projectId = await requireProjectId(slug);
+  const parentNodeId = options.parentNodeId?.trim() || null;
+  const topology = await readTopology(slug);
+
+  // 1. L0 Root Panoramic Canvas (4+1 Swan Song Spine Layout)
+  if (!parentNodeId) {
+    const { nodes: laidOut, layout } = applySpatialLayoutToFlowNodes(
+      topology.nodes,
+      topology.edges,
+      { mode: "l0-root" }
+    );
+    await withTransaction(async (client) => {
+      for (const n of laidOut) {
+        await client.query(
+          `UPDATE canvas_nodes
+             SET pos_x = $3, pos_y = $4, width = $5, height = $6, updated_at = NOW()
+           WHERE project_id = $1 AND id = $2`,
+          [projectId, n.id, n.position.x, n.position.y, n.size?.w ?? null, n.size?.h ?? null]
+        );
+      }
+      await client.query(
+        "UPDATE projects SET topology_version = topology_version + 1, updated_at = NOW() WHERE id = $1",
+        [projectId]
+      );
+    });
+    return {
+      parentNodeId: null,
+      mode: "l0-root",
+      scope: "root",
+      updatedCount: laidOut.length,
+      bounds: layout.bounds,
+      nodes: laidOut.map((n) => ({
+        id: n.id,
+        x: n.position.x,
+        y: n.position.y,
+        w: n.size?.w ?? L0_SPINE_CARD_W,
+        h: n.size?.h ?? L0_SPINE_CARD_H,
+      })),
+    };
+  }
+
+  // 2. L1 Architecture Domains Canvas (`node-architecture`)
+  if (parentNodeId === "node-architecture") {
+    const arch = await readArchitecture(slug);
+    const childDocs = (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId);
+    const childEdges = (topology.childEdges || []).filter((e) => e.parentNodeId === parentNodeId);
+
+    const layoutInputs = [
+      ...arch.domains.map((d) => ({
+        id: d.id,
+        type: "arch_domain",
+        position: d.position,
+        size: { w: 282, h: 168 },
+        rankHint: d.layer ? ARCH_LAYER_RANK[d.layer] : undefined,
+      })),
+      ...childDocs.map((doc) => ({
+        id: doc.id,
+        type: doc.type,
+        position: doc.position,
+        size: doc.size || { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H },
+      })),
+    ];
+    const layoutEdges = [
+      ...arch.edges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+      })),
+      ...childEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+        dashed: e.dashed,
+      })),
+    ];
+
+    const layout = computeSpatialLayout({
+      mode: "dag",
+      nodes: layoutInputs,
+      edges: layoutEdges,
+      gapX: 112,
+      gapY: 48,
+      defaultWidth: 282,
+      defaultHeight: 168,
+    });
+
+    if (arch.domains.length > 0) {
+      arch.domains = arch.domains.map((d) => {
+        const pos = layout.positions.get(d.id);
+        return pos ? { ...d, position: { x: pos.x, y: pos.y } } : d;
+      });
+      await writeArchitecture(slug, arch);
+    }
+
+    if (childDocs.length > 0) {
+      await withTransaction(async (client) => {
+        for (const doc of childDocs) {
+          const pos = layout.positions.get(doc.id);
+          if (!pos) continue;
+          await client.query(
+            `UPDATE canvas_nodes
+               SET pos_x = $3, pos_y = $4, width = $5, height = $6, updated_at = NOW()
+             WHERE project_id = $1 AND id = $2`,
+            [projectId, doc.id, pos.x, pos.y, pos.w, pos.h]
+          );
+        }
+      });
+    }
+
+    return {
+      parentNodeId,
+      mode: "dag",
+      scope: "architecture",
+      updatedCount: layout.nodes.length,
+      bounds: layout.bounds,
+      nodes: layout.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h })),
+    };
+  }
+
+  // 3. L2 Single Architecture Domain Subcanvas (`domain-*`)
+  const arch = await readArchitecture(slug);
+  const targetDomain = arch.domains.find((d) => d.id === parentNodeId);
+  if (targetDomain) {
+    const components = targetDomain.components || [];
+    const internalEdges = targetDomain.internal_edges || [];
+    const childNodes = (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId);
+    const childEdges = (topology.childEdges || []).filter((e) => e.parentNodeId === parentNodeId);
+
+    const layoutInputs = [
+      ...components.map((c) => ({
+        id: c.id,
+        type: "arch_component",
+        position: c.position,
+        size: { w: 290, h: 178 },
+      })),
+      ...childNodes.map((n) => ({
+        id: n.id,
+        type: n.type,
+        position: n.position,
+        size: n.size || { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H },
+      })),
+    ];
+    const layoutEdges = [
+      ...internalEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+      })),
+      ...childEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+        dashed: e.dashed,
+      })),
+    ];
+
+    const layout = computeSpatialLayout({
+      mode: "dag",
+      nodes: layoutInputs,
+      edges: layoutEdges,
+      gapX: 116,
+      gapY: 48,
+      defaultWidth: 290,
+      defaultHeight: 178,
+    });
+
+    if (components.length > 0) {
+      targetDomain.components = components.map((c) => {
+        const pos = layout.positions.get(c.id);
+        return pos ? { ...c, position: { x: pos.x, y: pos.y } } : c;
+      });
+      await writeArchitecture(slug, arch);
+    }
+
+    if (childNodes.length > 0) {
+      await withTransaction(async (client) => {
+        for (const child of childNodes) {
+          const pos = layout.positions.get(child.id);
+          if (!pos) continue;
+          await client.query(
+            `UPDATE canvas_nodes
+               SET pos_x = $3, pos_y = $4, width = $5, height = $6, updated_at = NOW()
+             WHERE project_id = $1 AND id = $2`,
+            [projectId, child.id, pos.x, pos.y, pos.w, pos.h]
+          );
+        }
+      });
+    }
+
+    return {
+      parentNodeId,
+      mode: "dag",
+      scope: "domain",
+      updatedCount: layout.nodes.length,
+      bounds: layout.bounds,
+      nodes: layout.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h })),
+    };
+  }
+
+  // 4. Any Generic Nested DAG Subcanvas
+  const childNodes = (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId);
+  const childEdges = (topology.childEdges || []).filter((e) => e.parentNodeId === parentNodeId);
+  const { nodes: laidOut, layout } = applySpatialLayoutToFlowNodes(childNodes, childEdges, {
+    mode: "dag",
+    gapX: 96,
+    gapY: 44,
+  });
+
+  if (laidOut.length > 0) {
+    await withTransaction(async (client) => {
+      for (const n of laidOut) {
+        await client.query(
+          `UPDATE canvas_nodes
+             SET pos_x = $3, pos_y = $4, width = $5, height = $6, updated_at = NOW()
+           WHERE project_id = $1 AND id = $2`,
+          [projectId, n.id, n.position.x, n.position.y, n.size?.w ?? null, n.size?.h ?? null]
+        );
+      }
+      await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+    });
+  }
+
+  return {
+    parentNodeId,
+    mode: "dag",
+    scope: "subcanvas",
+    updatedCount: laidOut.length,
+    bounds: layout.bounds,
+    nodes: laidOut.map((n) => ({
+      id: n.id,
+      x: n.position.x,
+      y: n.position.y,
+      w: n.size?.w ?? L0_SPINE_CARD_W,
+      h: n.size?.h ?? L0_SPINE_CARD_H,
+    })),
+  };
 }
 
 export async function writeTopology(

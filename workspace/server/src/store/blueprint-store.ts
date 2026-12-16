@@ -49,7 +49,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "未命名文档",
     defaultSubtitle: "Markdown 文档",
     defaultAccent: "slate",
-    defaultSize: { w: 288, h: 218 },
+    defaultSize: { w: 264, h: 148 },
     configSchema: [],
     dataSchema: {
       recordKind: "document",
@@ -93,7 +93,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "PRD 需求源",
     defaultSubtitle: "PostgreSQL 分层切片",
     defaultAccent: "blue",
-    defaultSize: { w: 284, h: 248 },
+    defaultSize: { w: 264, h: 176 },
     configSchema: [],
     dataSchema: {
       recordKind: "document",
@@ -139,7 +139,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "系统领域架构",
     defaultSubtitle: "领域与契约拓扑",
     defaultAccent: "emerald",
-    defaultSize: { w: 340, h: 256 },
+    defaultSize: { w: 264, h: 176 },
     configSchema: [],
     dataSchema: {
       recordKind: "graph_node",
@@ -186,7 +186,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "契约与协作信箱",
     defaultSubtitle: "契约与冲突雷达",
     defaultAccent: "amber",
-    defaultSize: { w: 340, h: 214 },
+    defaultSize: { w: 460, h: 76 },
     configSchema: [],
     dataSchema: {
       recordKind: "event",
@@ -230,7 +230,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "悬浮任务空间",
     defaultSubtitle: "无冲突并行任务卡",
     defaultAccent: "violet",
-    defaultSize: { w: 312, h: 388 },
+    defaultSize: { w: 264, h: 176 },
     configSchema: [],
     dataSchema: {
       recordKind: "card",
@@ -278,7 +278,7 @@ export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
     defaultTitle: "Bitbucket 代码仓库",
     defaultSubtitle: "未绑定仓库",
     defaultAccent: "cyan",
-    defaultSize: { w: 300, h: 248 },
+    defaultSize: { w: 264, h: 176 },
     hasConnector: true,
     configSchema: getDataPrimitiveSpec("connector:bitbucket")?.configSchema || [],
     dataSchema: {

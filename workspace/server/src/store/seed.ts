@@ -4,10 +4,14 @@ import { ensureConnectorsSeed } from "./connector-catalog-store.js";
 import { ensureVisualSpaceSeed } from "./visual-space-store.js";
 import {
   appendMailboxLetter,
+  autoLayoutProjectCanvas,
   buildDefaultTopology,
   createProjectFolder,
+  deleteDagNodeAndSubtree,
+  deleteEdgesTouchingNode,
+  getProjectIdBySlug,
   listProjects,
-  pickNonOverlappingDropPosition,
+  readArchitecture,
   readTopology,
   upsertDagEdge,
   upsertDagNode,
@@ -17,31 +21,125 @@ import {
   writeTaskMemo,
 } from "./project-store.js";
 import { loadUsers } from "./user-store.js";
+import { findOverlappingNodePairs, getCanonicalL0NodeSize } from "../layout/spatial-layout.js";
+import { dbQuery } from "../db/pool.js";
 
 /**
- * Non-destructive reconciliation for existing demo project `spark-order-hub`:
- * Ensures all 5 core L0 R&D panoramic nodes exist and do not overlap,
- * while preserving all existing tasks, docs, mailbox letters, uploads, and custom nodes.
+ * Non-destructive Swan Song reconciliation for existing demo project `spark-order-hub`:
+ * 1. Evicts legacy Phase-2 `release_gate` nodes from L0 (preserving the frozen blueprint definition).
+ * 2. Relocates domain-specific document nodes off L0 into their matching L2 architecture domain subcanvas.
+ * 3. Ensures the 5 core L0 nodes (4 aligned spine cards + 1 centered mailbox island) & canonical edges exist.
+ * 4. Runs deterministic spatial auto-layout so L0 is strictly aligned and zero-overlap.
  */
 async function reconcileDemoPanoramicCanvas(slug: string): Promise<void> {
-  const topo = await readTopology(slug);
+  const [topo, arch] = await Promise.all([readTopology(slug), readArchitecture(slug)]);
   const defaults = buildDefaultTopology();
   const byId = new Map(topo.nodes.map((n) => [n.id, n]));
+  const domainById = new Map(arch.domains.map((d) => [d.id, d]));
+
+  const legacyReleaseGates = topo.nodes.filter(
+    (n) => n.type === "release_gate" || n.id === "node-release_gate"
+  );
+  const misplacedDomainDocs = topo.nodes.filter((n) => {
+    if (n.type !== "document") return false;
+    const cat = String(n.config?.docCategory || "");
+    if (cat === "prd") return false;
+    const domId = typeof n.config?.domainId === "string" ? n.config.domainId.trim() : "";
+    return Boolean(domId && domainById.has(domId));
+  });
+
   const missingCore = defaults.nodes.filter((d) => !byId.has(d.id));
-  const bitbucketNode = byId.get("node-bitbucket");
-  const bitbucketMisplaced = Boolean(bitbucketNode && bitbucketNode.position.y > 540);
+  const coreMisaligned = defaults.nodes.some((core) => {
+    const existing = byId.get(core.id);
+    if (!existing) return true;
+    const expectedDim = getCanonicalL0NodeSize(core.type);
+    return (
+      existing.size?.w !== expectedDim.w ||
+      existing.size?.h !== expectedDim.h ||
+      Math.abs(existing.position.x - core.position.x) > 2 ||
+      Math.abs(existing.position.y - core.position.y) > 2
+    );
+  });
+  const overlaps = findOverlappingNodePairs(
+    topo.nodes.map((n) => ({
+      id: n.id,
+      x: n.position.x,
+      y: n.position.y,
+      w: n.size?.w || 264,
+      h: n.size?.h || 176,
+    })),
+    16
+  );
 
-  if (missingCore.length === 0 && !bitbucketMisplaced) return;
+  if (
+    legacyReleaseGates.length === 0 &&
+    misplacedDomainDocs.length === 0 &&
+    missingCore.length === 0 &&
+    !coreMisaligned &&
+    overlaps.length === 0
+  ) {
+    return;
+  }
 
-  // Upsert missing core L0 nodes cleanly
+  // 1. Remove legacy `release_gate` nodes from L0 (blueprint remains preserved for Phase 2)
+  for (const legacy of legacyReleaseGates) {
+    await deleteDagNodeAndSubtree(slug, legacy.id);
+    byId.delete(legacy.id);
+  }
+
+  // 2. Relocate domain-specific docs cleanly into their L2 domain subcanvas
+  const relocatedDomains = new Set<string>();
+  for (const doc of misplacedDomainDocs) {
+    const domId = String(doc.config?.domainId || "").trim();
+    const dom = domainById.get(domId);
+    if (!dom) continue;
+    await deleteEdgesTouchingNode(slug, doc.id, null);
+    await upsertDagNode(slug, {
+      ...doc,
+      parentNodeId: dom.id,
+      size: getCanonicalL0NodeSize("document"),
+    });
+    const firstComp = dom.components?.[dom.components.length - 1] || dom.components?.[0];
+    if (firstComp) {
+      await upsertDagEdge(slug, {
+        id: `subedge-${doc.id}-${firstComp.id}`,
+        parentNodeId: dom.id,
+        from: doc.id,
+        to: firstComp.id,
+        label: "设计方案输入",
+        kind: "flow",
+        color: "#3f76ff",
+      });
+    }
+    byId.delete(doc.id);
+    relocatedDomains.add(dom.id);
+  }
+
+  // 3. Upsert/normalize the 5 core L0 nodes (preserve connector config, normalize verbose legacy titles/sizes)
+  const LEGACY_VERBOSE_TITLES = new Set([
+    "PRD 需求源",
+    "PRD 需求文档",
+    "系统领域架构",
+    "系统架构设计",
+    "任务看板 · 成员在手任务",
+    "任务与人员分工",
+    "代码仓库 · 交付物落地",
+    "Bitbucket 交付",
+    "Bitbucket 代码仓库",
+  ]);
   for (const core of defaults.nodes) {
     const existing = byId.get(core.id);
     if (!existing) {
       await upsertDagNode(slug, core);
       byId.set(core.id, core);
-    } else if (core.id === "node-bitbucket" && bitbucketMisplaced) {
+    } else {
+      const normalizedTitle = LEGACY_VERBOSE_TITLES.has(existing.title)
+        ? core.title
+        : existing.title;
       const updated = {
         ...existing,
+        title: normalizedTitle,
+        subtitle: core.subtitle,
         position: core.position,
         size: core.size,
       };
@@ -50,36 +148,43 @@ async function reconcileDemoPanoramicCanvas(slug: string): Promise<void> {
     }
   }
 
-  // Ensure any extra legacy node (e.g. node-release_gate) never overlaps the restored 5-node L0 layout
-  const coreIds = new Set(defaults.nodes.map((n) => n.id));
-  const placedNodes = Array.from(byId.values()).filter((n) => coreIds.has(n.id));
-  for (const extra of Array.from(byId.values()).filter((n) => !coreIds.has(n.id))) {
-    const dim = extra.size || { w: 300, h: 248 };
-    const overlapsCore = placedNodes.some((c) => {
-      const cd = c.size || { w: 300, h: 248 };
-      return (
-        extra.position.x < c.position.x + cd.w + 20 &&
-        extra.position.x + dim.w + 20 > c.position.x &&
-        extra.position.y < c.position.y + cd.h + 20 &&
-        extra.position.y + dim.h + 20 > c.position.y
-      );
-    });
-    if (overlapsCore) {
-      const safePos = pickNonOverlappingDropPosition(placedNodes, dim, extra.position.x, 456, extra.id);
-      const moved = { ...extra, position: safePos };
-      await upsertDagNode(slug, moved);
-      placedNodes.push(moved);
-    } else {
-      placedNodes.push(extra);
+  // 4. Deduplicate & normalize core L0 edges cleanly
+  const refreshed = await readTopology(slug);
+  const canonicalPairMap = new Map(defaults.edges.map((e) => [`${e.from}->${e.to}`, e]));
+  const seenPairs = new Set<string>();
+  const duplicateEdgeIds: string[] = [];
+  for (const e of refreshed.edges) {
+    const key = `${e.from}->${e.to}`;
+    const canonical = canonicalPairMap.get(key);
+    if (seenPairs.has(key)) {
+      duplicateEdgeIds.push(e.id);
+      continue;
+    }
+    seenPairs.add(key);
+    if (canonical) {
+      if (e.id !== canonical.id) duplicateEdgeIds.push(e.id);
+      await upsertDagEdge(slug, canonical);
+    }
+  }
+  if (duplicateEdgeIds.length > 0) {
+    const projectId = await getProjectIdBySlug(slug);
+    if (projectId) {
+      await dbQuery("DELETE FROM canvas_edges WHERE project_id = $1 AND id = ANY($2::text[])", [
+        projectId,
+        duplicateEdgeIds,
+      ]);
+    }
+  }
+  for (const edge of defaults.edges) {
+    if (byId.has(edge.from) && byId.has(edge.to) && !seenPairs.has(`${edge.from}->${edge.to}`)) {
+      await upsertDagEdge(slug, edge);
     }
   }
 
-  // Ensure core L0 edges exist if their endpoints are present
-  const existingEdgePairs = new Set(topo.edges.map((e) => `${e.from}->${e.to}`));
-  for (const edge of defaults.edges) {
-    if (byId.has(edge.from) && byId.has(edge.to) && !existingEdgePairs.has(`${edge.from}->${edge.to}`)) {
-      await upsertDagEdge(slug, edge);
-    }
+  // 5. Run deterministic spatial layout on L0 and any affected L2 domains
+  await autoLayoutProjectCanvas(slug, { parentNodeId: null, force: true });
+  for (const domId of relocatedDomains) {
+    await autoLayoutProjectCanvas(slug, { parentNodeId: domId, force: true });
   }
 }
 

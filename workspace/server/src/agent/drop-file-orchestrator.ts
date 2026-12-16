@@ -1,12 +1,15 @@
 import type { SpatialFlowEdge, SpatialFlowNode } from "../types.js";
 import type { UniversalIngestResult } from "../store/upload-store.js";
 import {
+  autoLayoutProjectCanvas,
+  deleteEdgesTouchingNode,
   getDagNodeById,
   loadProjectSnapshot,
   readTopology,
   upsertDagEdge,
   upsertDagNode,
 } from "../store/project-store.js";
+import { L0_DOC_CARD_H, L0_DOC_CARD_W } from "../layout/spatial-layout.js";
 import { sseHub } from "../sse/hub.js";
 import { sendMessageToMoot, type ActiveSpatialJob } from "./moot-runtime.js";
 
@@ -22,9 +25,11 @@ export interface DispatchDropFileInput {
 /**
  * Deterministic fallback materializer:
  * Runs after the background Moot job settles (or if LLM is unavailable/errors).
- * If the node is still in `analyzing`, cleanly converges it to `materialized`
- * with heuristic domain matching + 1-2 sensible edges so the node NEVER hangs
- * in a spinning state and NEVER loses uploaded content.
+ * - If the node is still `analyzing`, cleanly converges it to `materialized`.
+ * - If dropped on L0 and matched to a concrete architecture domain (and not a global PRD),
+ *   automatically files it into that domain's L2 subcanvas, wires a clean component edge,
+ *   auto-layouts both L2 and L0, and broadcasts a clickable ambient notice.
+ * - Otherwise keeps it on the current canvas, wires sensible default edge(s), and runs auto-layout.
  */
 export async function fallbackMaterializeDroppedNode(
   slug: string,
@@ -39,15 +44,7 @@ export async function fallbackMaterializeDroppedNode(
   }
 
   const snap = await loadProjectSnapshot(slug);
-  const parentNodeId = current.parentNodeId || null;
-  const siblingNodes = parentNodeId
-    ? (snap?.topology?.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
-    : snap?.topology?.nodes || [];
-  const siblingEdges = parentNodeId
-    ? (snap?.topology?.childEdges || []).filter((e) => e.parentNodeId === parentNodeId)
-    : snap?.topology?.edges || [];
-  const siblingIds = new Set(siblingNodes.map((n) => n.id));
-  siblingIds.add(nodeId);
+  const originalParentId = current.parentNodeId || null;
 
   // Best-effort match against existing architecture domains
   const sampleLower = `${ingest.fileName}\n${ingest.textPreview}`.toLowerCase();
@@ -60,13 +57,23 @@ export async function fallbackMaterializeDroppedNode(
     );
   });
 
+  const cat = ingest.classification.docCategory;
+  const shouldRouteToDomain = Boolean(!originalParentId && matchedDomain && cat !== "prd");
+  const targetParentId = shouldRouteToDomain ? matchedDomain!.id : originalParentId;
+
   const existingSummary =
     current.config?.summary ||
     ingest.document?.summary ||
     ingest.summaryText.slice(0, 140);
 
+  if (shouldRouteToDomain) {
+    await deleteEdgesTouchingNode(slug, nodeId, null);
+  }
+
   const materialized: SpatialFlowNode = {
     ...current,
+    parentNodeId: targetParentId,
+    size: { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H },
     status: "materialized",
     config: {
       ...(current.config || {}),
@@ -77,117 +84,151 @@ export async function fallbackMaterializeDroppedNode(
       analysisStatus: "fallback",
       analysisSummary: reason
         ? `已落库切片并完成本地规则关联（${reason.slice(0, 60)}）`
+        : shouldRouteToDomain && matchedDomain
+        ? `已理解并归位至「${matchedDomain.name}」子空间，双击即可阅读完整内容。`
         : "已落库切片并完成默认拓扑关联，双击即可阅读完整内容。",
       analyzedAt: new Date().toISOString(),
     },
   };
   await upsertDagNode(slug, materialized);
 
-  // Wire sensible default edges ONLY if this node has no edges yet on its canvas
-  const hasAnyEdge = siblingEdges.some((e) => e.from === nodeId || e.to === nodeId);
   const touchedIds = new Set<string>([nodeId]);
 
-  if (!hasAnyEdge && !parentNodeId) {
-    const candidateEdges: Array<{
-      from: string;
-      to: string;
-      label: string;
-      kind: SpatialFlowEdge["kind"];
-      color: string;
-      dashed?: boolean;
-    }> = [];
-    const cat = ingest.classification.docCategory;
+  if (shouldRouteToDomain && matchedDomain) {
+    const targetComp =
+      matchedDomain.components?.find((c) =>
+        sampleLower.includes(c.name.toLowerCase())
+      ) || matchedDomain.components?.[0];
+    if (targetComp) {
+      await upsertDagEdge(slug, {
+        id: `subedge-${nodeId}-${targetComp.id}`,
+        parentNodeId: matchedDomain.id,
+        from: nodeId,
+        to: targetComp.id,
+        label: "设计方案输入",
+        kind: "flow",
+        color: "#3f76ff",
+      });
+      touchedIds.add(targetComp.id);
+    }
+    touchedIds.add("node-architecture");
+    touchedIds.add(matchedDomain.id);
 
-    if (cat === "prd" || cat === "meeting") {
-      if (siblingIds.has("node-prd")) {
+    await autoLayoutProjectCanvas(slug, { parentNodeId: matchedDomain.id, force: true });
+    await autoLayoutProjectCanvas(slug, { parentNodeId: null, force: true });
+
+    sseHub.broadcast(slug, "spatial_notice", {
+      slug,
+      tone: "info",
+      message: `「${materialized.title}」已理解并归位至 ${matchedDomain.name}`,
+      actionLabel: "查看文档",
+      actionView: { kind: "document", nodeId: materialized.id },
+      highlightNodeId: "node-architecture",
+      durationMs: 3200,
+      ts: Date.now(),
+    });
+  } else {
+    const siblingNodes = targetParentId
+      ? (snap?.topology?.childNodes || []).filter((n) => n.parentNodeId === targetParentId)
+      : snap?.topology?.nodes || [];
+    const siblingEdges = targetParentId
+      ? (snap?.topology?.childEdges || []).filter((e) => e.parentNodeId === targetParentId)
+      : snap?.topology?.edges || [];
+    const siblingIds = new Set(siblingNodes.map((n) => n.id));
+    siblingIds.add(nodeId);
+
+    const hasAnyEdge = siblingEdges.some((e) => e.from === nodeId || e.to === nodeId);
+    if (!hasAnyEdge && !targetParentId) {
+      const candidateEdges: Array<{
+        from: string;
+        to: string;
+        label: string;
+        kind: SpatialFlowEdge["kind"];
+        color: string;
+        dashed?: boolean;
+      }> = [];
+
+      if (cat === "prd" || cat === "meeting") {
+        if (siblingIds.has("node-prd")) {
+          candidateEdges.push({
+            from: nodeId,
+            to: "node-prd",
+            label: cat === "meeting" ? "评审补充" : "需求细化",
+            kind: "flow",
+            color: "#3f76ff",
+          });
+        }
+      } else if (cat === "architecture" || cat === "design" || cat === "api_spec") {
+        if (siblingIds.has("node-prd")) {
+          candidateEdges.push({
+            from: "node-prd",
+            to: nodeId,
+            label: "需求依据",
+            kind: "event",
+            color: "#6366f1",
+            dashed: true,
+          });
+        }
+        if (siblingIds.has("node-architecture")) {
+          candidateEdges.push({
+            from: nodeId,
+            to: "node-architecture",
+            label: "架构输入",
+            kind: "flow",
+            color: "#3f76ff",
+          });
+        }
+      } else if (siblingIds.has("node-prd")) {
         candidateEdges.push({
           from: nodeId,
           to: "node-prd",
-          label: cat === "meeting" ? "评审结论补充" : "需求细化输入",
-          kind: "flow",
-          color: "#3f76ff",
-        });
-      }
-      if (siblingIds.has("node-mailbox") && cat === "meeting") {
-        candidateEdges.push({
-          from: nodeId,
-          to: "node-mailbox",
-          label: "决策同步",
-          kind: "event",
-          color: "#d97706",
-          dashed: true,
-        });
-      }
-    } else if (cat === "architecture" || cat === "design" || cat === "api_spec") {
-      if (siblingIds.has("node-prd")) {
-        candidateEdges.push({
-          from: "node-prd",
-          to: nodeId,
-          label: "需求依据",
+          label: "参考输入",
           kind: "event",
           color: "#6366f1",
           dashed: true,
         });
       }
-      if (siblingIds.has("node-architecture")) {
-        candidateEdges.push({
+
+      for (const c of candidateEdges.slice(0, 2)) {
+        await upsertDagEdge(slug, {
+          id: `edge-${c.from}-${c.to}`,
+          parentNodeId: null,
+          from: c.from,
+          to: c.to,
+          label: c.label,
+          kind: c.kind,
+          color: c.color,
+          dashed: c.dashed,
+        });
+        touchedIds.add(c.from);
+        touchedIds.add(c.to);
+      }
+    } else if (!hasAnyEdge && targetParentId) {
+      // Inside a specific domain subcanvas, link to first matching component if any
+      const dom = (snap?.architecture?.domains || []).find((d) => d.id === targetParentId);
+      const targetComp =
+        dom?.components?.find((c) => sampleLower.includes(c.name.toLowerCase())) ||
+        dom?.components?.[0];
+      if (targetComp) {
+        await upsertDagEdge(slug, {
+          id: `subedge-${nodeId}-${targetComp.id}`,
+          parentNodeId: targetParentId,
           from: nodeId,
-          to: "node-architecture",
-          label: matchedDomain ? `${matchedDomain.name.slice(0, 6)}方案` : "架构方案输入",
+          to: targetComp.id,
+          label: "设计输入",
           kind: "flow",
-          color: "#16a34a",
-        });
-      }
-      if (cat === "api_spec" && siblingIds.has("node-mailbox")) {
-        candidateEdges.push({
-          from: nodeId,
-          to: "node-mailbox",
-          label: "契约约束同步",
-          kind: "sync",
-          color: "#d97706",
-        });
-      }
-    } else {
-      if (siblingIds.has("node-architecture")) {
-        candidateEdges.push({
-          from: nodeId,
-          to: "node-architecture",
-          label: "技术设计参考",
-          kind: "event",
           color: "#3f76ff",
-          dashed: true,
         });
-      }
-      if (siblingIds.has("node-tasks")) {
-        candidateEdges.push({
-          from: nodeId,
-          to: "node-tasks",
-          label: "研发实现参考",
-          kind: "flow",
-          color: "#6366f1",
-        });
+        touchedIds.add(targetComp.id);
       }
     }
 
-    for (const c of candidateEdges.slice(0, 2)) {
-      await upsertDagEdge(slug, {
-        id: `edge-${c.from}-${c.to}`,
-        parentNodeId: null,
-        from: c.from,
-        to: c.to,
-        label: c.label,
-        kind: c.kind,
-        color: c.color,
-        dashed: c.dashed,
-      });
-      touchedIds.add(c.from);
-      touchedIds.add(c.to);
-    }
+    await autoLayoutProjectCanvas(slug, { parentNodeId: targetParentId, force: true });
   }
 
   sseHub.broadcast(slug, "board_mutated", {
     slug,
-    boards: ["topology"],
+    boards: shouldRouteToDomain ? ["topology", "architecture"] : ["topology"],
     entityIds: Array.from(touchedIds),
     tool: "drop_file_fallback_materialize",
     summary: `文档节点「${materialized.title}」已就绪`,
@@ -215,7 +256,7 @@ async function buildDropFileOrchestrationPrompt(
   const nodesList = siblingNodes
     .map(
       (n) =>
-        `- \`${n.id}\` [${n.type}] 「${n.title}」(${n.subtitle || ""}) @(${n.position.x},${n.position.y})${
+        `- \`${n.id}\` [${n.type}] 「${n.title}」${
           n.id === input.node.id ? " ◀══ 【刚刚拖入的新文档节点】" : ""
         }`
     )
@@ -226,10 +267,14 @@ async function buildDropFileOrchestrationPrompt(
     .join("\n");
 
   const domainsList = (snap?.architecture?.domains || [])
-    .map(
-      (d) =>
-        `- \`${d.id}\`「${d.name}」(负责人:${d.owner}, 分层:${d.layer || "domain"})：${d.responsibility} | roots:[${d.code_roots.join(", ")}]`
-    )
+    .map((d) => {
+      const comps = (d.components || [])
+        .map((c) => `${c.id}(${c.name})`)
+        .join(", ");
+      return `- \`${d.id}\`「${d.name}」(负责人:${d.owner}, 分层:${d.layer || "domain"})：${d.responsibility} | roots:[${d.code_roots.join(", ")}]${
+        comps ? ` | 子模块:[${comps}]` : ""
+      }`;
+    })
     .join("\n");
 
   const tasksList = (snap?.tasks || [])
@@ -259,27 +304,31 @@ async function buildDropFileOrchestrationPrompt(
     preview || "(二进制/无纯文本前瞻)",
     "```",
     "",
-    "### 当前同层画布 DAG 既有节点（连线端点必须来自以下节点 ID）",
+    "### 当前同层画布 DAG 既有节点",
     nodesList || "(无)",
     "",
     "### 当前同层既有逻辑连线",
     edgesList || "(无)",
     "",
-    "### 项目现有架构领域",
+    "### 项目现有架构领域及其内部子模块（领域专项文档将自动归位到对应领域 L2 子空间）",
     domainsList || "(暂无领域)",
     "",
     "### 项目现有任务卡",
     tasksList || "(暂无任务)",
     "",
     "### 请你立即执行以下操作（必须调用工具落库！）",
-    `1. 深度理解这份文档：它是什么类型（需求补充 / 架构设计 / 个人技术方案 / 接口规格 / 评审决策 / 研发笔记）、作者是谁（优先从正文识别，否则填上传人 ${input.actorName}）、属于哪个业务领域、与现有 PRD / 系统架构 / 协作契约 / 任务卡 / 其他文档节点的真实上下游关系。`,
+    `1. 深度理解这份文档：判断它是 **归属于某个具体架构领域的专项设计/开发/接口文档**，还是 **全系统级的顶层全局文档**（如总纲 PRD、全系统级 RFC）。`,
     `2. **立刻调用 \`integrate_document_node_into_dag\`**，传入 \`node_id="${input.node.id}"\`：`,
-    "   - 给出精炼的 `title`（≤24字）、`subtitle`（如 `支付域方案 · Levy`）、`doc_category`、`author`、`domain_id`、`domain_name`、`summary`（高密度 1-2 句摘要，严禁空话）、`tags`（2-4 个词）与合适 `accent`；",
-    "   - `suggested_placement` 默认填 `\"keep\"`（尊重用户手拖落点；仅当该文档与某节点强绑定且当前位置很远时才微调）；",
-    "   - 在 `edges` 中建立 **1~3 条高信噪比有向逻辑连线**（每条必须包含 `" +
-      input.node.id +
-      "` 作为 `from` 或 `to`，另一端为上方同层既有节点 ID；标签严格控制在 **3~8 个汉字**，如 `支付重试方案`、`需求细化`、`指导 T-002 实现`、`接口约束同步`）。",
-    "3. 只需聚焦于理解文档并更新全局 DAG 节点元信息与连线，不要擅自重写原有 PRD 或删除既有任务。",
+    "   - 给出精炼的 `title`（≤24字）、`subtitle`（如 `支付域方案 · Levy`）、`doc_category`、`author`、`domain_id`、`domain_name`、`summary`（高密度 1-2 句摘要）、`tags`（2-3 个词）；",
+    parentNodeId
+      ? `   - 本文件拖入在子画布 \`${parentNodeId}\` 内部，保持留在当前子画布，并建立 1~2 条与当前子空间模块/节点的高信噪比有向连线（标签 3~6 字）；`
+      : [
+          "   - **智能领域分流规则（保持 L0 静谧整洁）**：",
+          "     - 若该文档明确归属于上方某个具体架构领域（如 `domain-payment`），请正确填写 `domain_id` 与 `domain_name` 且设置 `placement_scope=\"domain\"`——系统会自动将其优雅归位至对应领域的 L2 子画布并排齐，同时在 `edges` 中填写与该领域内部子模块 ID（如 `comp-pay-dedup`）的 1~2 条连线；",
+          "     - 只有**真正的全系统顶层全局文档**（如新总纲 PRD、全局技术规范 RFC）才设置 `placement_scope=\"root\"` 留在 L0 Rank 0 文档列，并连接 `node-prd` 或相关顶层节点；",
+        ].join("\n"),
+    "   - **无需猜测或传入任何像素坐标**，系统会在落库后自动运行确定性空间 DAG 布局算法完成对齐与零重叠排布。",
+    "3. 只需聚焦于理解文档并更新 DAG 节点归属、元信息与连线，不要擅自重写原有 PRD 或删除既有任务。",
   ].join("\n");
 }
 

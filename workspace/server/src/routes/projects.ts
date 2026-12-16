@@ -6,6 +6,7 @@ import multer from "multer";
 import { Router } from "express";
 import { requireAuth } from "./auth.js";
 import {
+  autoLayoutProjectCanvas,
   buildDownloadableTaskSpec,
   createProjectFolder,
   deleteDagNodeAndSubtree,
@@ -24,6 +25,7 @@ import {
   writeConnectorCache,
   writeTopology,
 } from "../store/project-store.js";
+import { L0_DOC_CARD_H, L0_DOC_CARD_W } from "../layout/spatial-layout.js";
 import {
   getDocumentSectionByIdOrSlug,
   getDocumentSummary,
@@ -425,7 +427,7 @@ projectsRouter.post("/:slug/canvas/drop-file", upload.single("file"), async (req
     });
 
     // 2. Atomically create the dynamic `document` node in PostgreSQL canvas_nodes with collision avoidance
-    const nodeSize = { w: 288, h: 218 };
+    const nodeSize = { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H };
     const createdNode = await withProjectLock(slug, async () => {
       const topology = await readTopology(slug);
       const siblingNodes = parentNodeId
@@ -556,6 +558,43 @@ projectsRouter.delete("/:slug/canvas/nodes/:nodeId", async (req, res) => {
     res.json({ ok: true, deletedNodeId: nodeId });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "删除节点失败" });
+  }
+});
+
+projectsRouter.post("/:slug/canvas/auto-layout", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const meta = await getProjectMeta(slug);
+    if (!meta) {
+      res.status(404).json({ error: "项目不存在" });
+      return;
+    }
+    const parentNodeIdRaw =
+      typeof req.body?.parentNodeId === "string" ? req.body.parentNodeId.trim() : "";
+    const parentNodeId = parentNodeIdRaw || null;
+    const force = req.body?.force !== false;
+
+    const result = await withProjectLock(slug, () =>
+      autoLayoutProjectCanvas(slug, { parentNodeId, force })
+    );
+
+    const boards: import("../types.js").BoardId[] =
+      result.scope === "architecture" || result.scope === "domain"
+        ? ["architecture", "topology"]
+        : ["topology"];
+
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards,
+      entityIds: result.nodes.map((n) => n.id),
+      tool: "canvas_auto_layout",
+      summary: `已整理画布布局（${result.updatedCount} 个节点）`,
+      ts: Date.now(),
+    });
+
+    res.json({ ok: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "自动布局失败" });
   }
 });
 

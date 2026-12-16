@@ -17,8 +17,10 @@ import type {
 import {
   appendMailboxLetter,
   appendMemoryNote,
+  autoLayoutProjectCanvas,
   deleteConnectorCache,
   deleteDagNodeAndSubtree,
+  deleteEdgesTouchingNode,
   deleteTaskMemo,
   detectScopeConflicts,
   getDagNodeById,
@@ -47,6 +49,11 @@ import {
   writeTaskMemo,
   writeTopology,
 } from "../store/project-store.js";
+import {
+  computeSpatialLayout,
+  L0_DOC_CARD_H,
+  L0_DOC_CARD_W,
+} from "../layout/spatial-layout.js";
 import {
   getDocumentSectionByIdOrSlug,
   getDocumentSummary,
@@ -140,25 +147,41 @@ async function emitMutation(
   });
 }
 
-function autoPositionDomains(domains: ArchitectureDomain[]): ArchitectureDomain[] {
-  const layerX: Record<string, number> = {
-    experience: 40,
-    orchestration: 460,
-    domain: 460,
-    foundation: 880,
+function autoPositionDomains(
+  domains: ArchitectureDomain[],
+  edges: ArchitectureEdge[] = []
+): ArchitectureDomain[] {
+  if (domains.length === 0) return [];
+  const layerRank: Record<string, number> = {
+    experience: 0,
+    orchestration: 1,
+    domain: 1,
+    foundation: 2,
   };
-  const layerCounts = new Map<number, number>();
-  return domains.map((d, idx) => {
-    const hasPos =
-      d.position &&
-      Number.isFinite(d.position.x) &&
-      Number.isFinite(d.position.y) &&
-      (d.position.x !== 0 || d.position.y !== 0);
-    if (hasPos) return d;
-    const col = d.layer && layerX[d.layer] !== undefined ? layerX[d.layer] : 40 + (idx % 3) * 420;
-    const count = layerCounts.get(col) || 0;
-    layerCounts.set(col, count + 1);
-    return { ...d, position: { x: col, y: 60 + count * 250 } };
+  const layout = computeSpatialLayout({
+    mode: "dag",
+    nodes: domains.map((d) => ({
+      id: d.id,
+      type: "arch_domain",
+      position: d.position,
+      size: { w: 282, h: 168 },
+      rankHint: d.layer ? layerRank[d.layer] : undefined,
+    })),
+    edges: edges.map((e) => ({
+      id: e.id,
+      from: e.from,
+      to: e.to,
+      label: e.label,
+      kind: e.kind,
+    })),
+    gapX: 112,
+    gapY: 48,
+    defaultWidth: 282,
+    defaultHeight: 168,
+  });
+  return domains.map((d) => {
+    const pos = layout.positions.get(d.id);
+    return pos ? { ...d, position: { x: pos.x, y: pos.y } } : d;
   });
 }
 
@@ -627,6 +650,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         }
 
         await writeTopology(ctx.slug, topology);
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
 
         if (blueprint.hasConnector || blueprint.connectorType) {
           const syncData = await runNodeConnectorSync(nextNode);
@@ -677,6 +701,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           (e) => e.from !== params.node_id && e.to !== params.node_id
         );
         await writeTopology(ctx.slug, topology);
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
         await deleteConnectorCache(ctx.slug, params.node_id);
         const projectId = await getProjectIdBySlug(ctx.slug);
         if (projectId) await deleteAllRecordsForNode(projectId, params.node_id);
@@ -741,6 +766,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         if (idx >= 0) topology.edges[idx] = nextEdge;
         else topology.edges.push(nextEdge);
         await writeTopology(ctx.slug, topology);
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
         await emitMutation(
           ctx,
           "upsert_flow_edge",
@@ -759,7 +785,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
       name: "integrate_document_node_into_dag",
       label: "理解拖入文档并原子更新全局 DAG 节点与连线",
       description:
-        "在成员向画布拖入本地文件并自动生成文档节点后调用！原子更新该文档节点的标题、副标题、分类、作者、归属领域、核心摘要、标签、空间位置，并建立它与全局 DAG 相关节点之间的 1~3 条有向逻辑连线，最后将节点状态收敛为 materialized。",
+        "在成员向画布拖入本地文件并自动生成文档节点后调用！原子更新该文档节点的标题、副标题、分类、作者、归属领域、核心摘要、标签，智能将其归位至对应架构领域 L2 子空间（或保留为 L0 全局文档），建立 1~3 条高信噪比有向逻辑连线，收敛状态为 materialized，并由服务端确定性 DAG 布局引擎自动排齐坐标（无需手填坐标）。",
       parameters: {
         type: "object",
         properties: {
@@ -774,6 +800,12 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           author: { type: "string", description: "文档作者或提交人" },
           domain_id: { type: "string", description: "若属于某个现有架构域，填入其 domain_id（如 domain-payment）" },
           domain_name: { type: "string", description: "对应架构域中文名" },
+          placement_scope: {
+            type: "string",
+            enum: ["domain", "root"],
+            description:
+              "智能归位策略：domain=归位到 domain_id 对应架构领域 L2 子画布（领域技术/开发/接口文档默认采用）；root=仅限总纲 PRD 或全系统级 RFC 保留在 L0 根画布 Rank 0 文档列",
+          },
           summary: { type: "string", description: "高密度核心摘要（1-2 句，110 字以内）" },
           tags: { type: "array", items: { type: "string" }, description: "2-4 个简短语义标签" },
           accent: {
@@ -784,19 +816,19 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           suggested_placement: {
             type: "string",
             enum: ["keep", "near_prd", "near_architecture", "near_tasks", "near_mailbox", "near_bitbucket"],
-            description: "是否保持用户拖入落点（默认 keep），或微调靠近关联核心节点",
+            description: "兼容字段（坐标现由确定性 DAG 布局引擎自动计算，无需手猜坐标）",
           },
-          pos_x: { type: "number", description: "可选显式 X 坐标" },
-          pos_y: { type: "number", description: "可选显式 Y 坐标" },
+          pos_x: { type: "number", description: "已废弃：坐标由空间布局引擎自动计算" },
+          pos_y: { type: "number", description: "已废弃：坐标由空间布局引擎自动计算" },
           edges: {
             type: "array",
-            description: "建立该文档节点与同层既有 DAG 节点之间的有向逻辑连线（1-3 条，标签简洁 3-8 字）",
+            description: "建立该文档节点与目标画布既有节点/子模块之间的有向逻辑连线（1-3 条，标签简洁 3-6 字）",
             items: {
               type: "object",
               properties: {
-                from: { type: "string", description: "起点节点 ID" },
-                to: { type: "string", description: "终点节点 ID" },
-                label: { type: "string", description: "简洁连线标签（3-8 字，如 需求细化 / 支付域方案输入 / 指导 T-002 实现）" },
+                from: { type: "string", description: "起点节点/模块 ID" },
+                to: { type: "string", description: "终点节点/模块 ID" },
+                label: { type: "string", description: "简洁连线标签（3-6 字，如 需求细化 / 重试方案 / 契约约束）" },
                 kind: { type: "string", enum: ["flow", "sync", "event", "feedback"] },
                 dashed: { type: "boolean" },
               },
@@ -817,6 +849,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           author?: string;
           domain_id?: string;
           domain_name?: string;
+          placement_scope?: "domain" | "root";
           summary: string;
           tags?: string[];
           accent?: SpatialFlowNode["accent"];
@@ -839,48 +872,34 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         const targetNode = await getDagNodeById(ctx.slug, params.node_id);
         if (!targetNode) return textResult(`未找到文档节点 ${params.node_id}`, {}, true);
 
-        const topology = await readTopology(ctx.slug);
+        const [topology, arch] = await Promise.all([
+          readTopology(ctx.slug),
+          readArchitecture(ctx.slug),
+        ]);
         const before = JSON.stringify(topology);
-        const parentNodeId = targetNode.parentNodeId || null;
-        const siblingNodes = parentNodeId
-          ? (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
-          : topology.nodes;
-        const siblingEdges = parentNodeId
-          ? (topology.childEdges || []).filter((e) => e.parentNodeId === parentNodeId)
-          : topology.edges;
-        const siblingIds = new Set(siblingNodes.map((n) => n.id));
-        siblingIds.add(targetNode.id);
+        const originalParentId = targetNode.parentNodeId || null;
 
-        const size = targetNode.size || { w: 288, h: 218 };
-        let nextPos = targetNode.position;
-        if (typeof params.pos_x === "number" && typeof params.pos_y === "number") {
-          nextPos = pickNonOverlappingDropPosition(
-            siblingNodes,
-            size,
-            params.pos_x,
-            params.pos_y,
-            targetNode.id
-          );
-        } else if (params.suggested_placement && params.suggested_placement !== "keep") {
-          const anchorMap: Record<string, { id: string; dx: number; dy: number }> = {
-            near_prd: { id: "node-prd", dx: 0, dy: 316 },
-            near_architecture: { id: "node-architecture", dx: 24, dy: -260 },
-            near_tasks: { id: "node-tasks", dx: 12, dy: 454 },
-            near_mailbox: { id: "node-mailbox", dx: 24, dy: 268 },
-            near_bitbucket: { id: "node-bitbucket", dx: 0, dy: 318 },
-          };
-          const hint = anchorMap[params.suggested_placement];
-          const anchorNode = hint ? siblingNodes.find((n) => n.id === hint.id) : null;
-          if (anchorNode && hint) {
-            nextPos = pickNonOverlappingDropPosition(
-              siblingNodes,
-              size,
-              anchorNode.position.x + hint.dx,
-              anchorNode.position.y + hint.dy,
-              targetNode.id
-            );
-          }
+        // Smart domain routing:
+        // If dropped on L0 (parentNodeId === null) and matched to an existing architecture domain
+        // (and not explicitly a top-level global PRD/root doc), file it cleanly into that domain's L2 subcanvas!
+        const requestedDomainId = params.domain_id?.trim() || "";
+        const resolvedDomain = requestedDomainId
+          ? arch.domains.find((d) => d.id === requestedDomainId) || null
+          : null;
+        const effectiveCategory = params.doc_category || String(targetNode.config?.docCategory || "dev_note");
+        const shouldRouteToDomain = Boolean(
+          !originalParentId &&
+            resolvedDomain &&
+            params.placement_scope !== "root" &&
+            effectiveCategory !== "prd"
+        );
+        const targetParentId = shouldRouteToDomain ? resolvedDomain!.id : originalParentId;
+
+        if (shouldRouteToDomain) {
+          await deleteEdgesTouchingNode(ctx.slug, targetNode.id, null);
         }
+
+        const size = { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H };
 
         const cleanTags = Array.isArray(params.tags)
           ? params.tags
@@ -893,8 +912,10 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           ...(targetNode.config || {}),
           ...(params.doc_category ? { docCategory: params.doc_category } : {}),
           ...(params.author ? { author: params.author.trim() } : {}),
-          ...(params.domain_id ? { domainId: params.domain_id.trim() } : {}),
-          ...(params.domain_name ? { domainName: params.domain_name.trim() } : {}),
+          ...(requestedDomainId ? { domainId: requestedDomainId } : {}),
+          ...(params.domain_name || resolvedDomain?.name
+            ? { domainName: (params.domain_name || resolvedDomain?.name || "").trim() }
+            : {}),
           summary: String(params.summary || "").trim().slice(0, 220),
           tags: cleanTags,
           analysisStatus: "materialized",
@@ -904,10 +925,11 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
 
         const updatedNode: SpatialFlowNode = {
           ...targetNode,
+          parentNodeId: targetParentId,
           title: params.title?.trim() ? params.title.trim().slice(0, 40) : targetNode.title,
           subtitle: params.subtitle?.trim() ? params.subtitle.trim().slice(0, 44) : targetNode.subtitle,
-          accent: params.accent || targetNode.accent || "blue",
-          position: nextPos,
+          accent: params.accent || targetNode.accent || "slate",
+          position: targetNode.position,
           size,
           status: "materialized",
           config: nextConfig,
@@ -919,9 +941,26 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           summary: nextConfig.summary,
         }).catch(() => {});
 
+        // Compute valid endpoint IDs on the target canvas (including domain components when inside L2 domain)
+        const targetSiblingNodes = targetParentId
+          ? (topology.childNodes || []).filter((n) => n.parentNodeId === targetParentId)
+          : topology.nodes;
+        const targetSiblingEdges = targetParentId
+          ? (topology.childEdges || []).filter((e) => e.parentNodeId === targetParentId)
+          : topology.edges;
+        const targetDomainObj = targetParentId
+          ? arch.domains.find((d) => d.id === targetParentId) || null
+          : null;
+        const validIds = new Set<string>([
+          targetNode.id,
+          ...targetSiblingNodes.map((n) => n.id),
+          ...(targetDomainObj?.components || []).map((c) => c.id),
+          ...(targetParentId === "node-architecture" ? arch.domains.map((d) => d.id) : []),
+        ]);
+
         const edgeColorFor = (kind?: string) => {
-          if (kind === "feedback") return "#16a34a";
-          if (kind === "sync") return "#d97706";
+          if (kind === "feedback") return "#0d9488";
+          if (kind === "sync") return "#64748b";
           if (kind === "event") return "#6366f1";
           return "#3f76ff";
         };
@@ -935,17 +974,17 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           const to = String(raw.to || "").trim();
           const label = String(raw.label || "").trim().slice(0, 24);
           if (!from || !to || !label || from === to) continue;
-          if (!siblingIds.has(from) || !siblingIds.has(to)) continue;
+          if (!validIds.has(from) || !validIds.has(to)) continue;
           if (from !== targetNode.id && to !== targetNode.id) continue;
           const pairKey = `${from}->${to}`;
           if (seenPairs.has(pairKey)) continue;
           seenPairs.add(pairKey);
 
-          const existing = siblingEdges.find((e) => e.from === from && e.to === to);
+          const existing = targetSiblingEdges.find((e) => e.from === from && e.to === to);
           const edgeKind = (raw.kind || "flow") as SpatialFlowEdge["kind"];
           const edge: SpatialFlowEdge = {
-            id: existing?.id || `edge-${from}-${to}`,
-            parentNodeId,
+            id: existing?.id || `${targetParentId ? "subedge" : "edge"}-${from}-${to}`,
+            parentNodeId: targetParentId,
             from,
             to,
             label,
@@ -959,23 +998,68 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           touchedIds.add(to);
         }
 
+        // If filed into a domain subcanvas and Moot supplied L0 edge IDs instead of L2 component IDs,
+        // automatically connect to the domain's best-matching component so L2 DAG is cleanly wired.
+        if (targetDomainObj && createdEdges.length === 0 && (targetDomainObj.components || []).length > 0) {
+          const summaryLower = `${updatedNode.title} ${nextConfig.summary}`.toLowerCase();
+          const bestComp =
+            targetDomainObj.components!.find((c) =>
+              summaryLower.includes(c.name.toLowerCase())
+            ) || targetDomainObj.components![targetDomainObj.components!.length - 1];
+          const autoEdge: SpatialFlowEdge = {
+            id: `subedge-${targetNode.id}-${bestComp.id}`,
+            parentNodeId: targetDomainObj.id,
+            from: targetNode.id,
+            to: bestComp.id,
+            label: "方案输入",
+            kind: "flow",
+            color: "#3f76ff",
+          };
+          await upsertDagEdge(ctx.slug, autoEdge);
+          createdEdges.push(autoEdge);
+          touchedIds.add(bestComp.id);
+        }
+
+        // Always run deterministic spatial DAG auto-layout on affected canvas(es)
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: targetParentId, force: true });
+        if (shouldRouteToDomain && resolvedDomain) {
+          await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
+          touchedIds.add("node-architecture");
+          touchedIds.add(resolvedDomain.id);
+          sseHub.broadcast(ctx.slug, "spatial_notice", {
+            slug: ctx.slug,
+            tone: "info",
+            message: `「${updatedNode.title}」已理解并归位至 ${resolvedDomain.name}`,
+            actionLabel: "查看文档",
+            actionView: { kind: "document", nodeId: updatedNode.id },
+            highlightNodeId: "node-architecture",
+            durationMs: 3200,
+            ts: Date.now(),
+          });
+        }
+
         await emitMutation(
           ctx,
           "integrate_document_node_into_dag",
-          `理解文档「${updatedNode.title}」并更新 ${createdEdges.length} 条 DAG 连线：${params.analysis_summary}`,
-          ["topology"],
+          shouldRouteToDomain && resolvedDomain
+            ? `理解文档「${updatedNode.title}」并归位至「${resolvedDomain.name}」：${params.analysis_summary}`
+            : `理解文档「${updatedNode.title}」并更新 ${createdEdges.length} 条 DAG 连线：${params.analysis_summary}`,
+          shouldRouteToDomain ? ["topology", "architecture"] : ["topology"],
           [`node:${updatedNode.id}`, ...createdEdges.map((e) => `edge:${e.id}`)],
           { topology: before },
           Array.from(touchedIds)
         );
 
         return textResult(
-          `已完成文档节点「${updatedNode.title}」(${updatedNode.id}) 的语义理解与全局 DAG 编排：状态已收敛为 materialized，共建立/更新 ${createdEdges.length} 条逻辑连线（${createdEdges
-            .map((e) => `${e.from} → ${e.to} [${e.label}]`)
-            .join("；") || "无新增连线"}）。`,
+          shouldRouteToDomain && resolvedDomain
+            ? `已完成文档「${updatedNode.title}」(${updatedNode.id}) 的语义理解，已自动归位至领域「${resolvedDomain.name}」(${resolvedDomain.id}) 并完成 L2/L0 自动布局，共建立 ${createdEdges.length} 条连线。`
+            : `已完成文档节点「${updatedNode.title}」(${updatedNode.id}) 的语义理解与自动布局编排：状态已收敛为 materialized，共建立/更新 ${createdEdges.length} 条逻辑连线（${createdEdges
+                .map((e) => `${e.from} → ${e.to} [${e.label}]`)
+                .join("；") || "无新增连线"}）。`,
           {
-            boardsAffected: ["topology"],
+            boardsAffected: shouldRouteToDomain ? ["topology", "architecture"] : ["topology"],
             nodeId: updatedNode.id,
+            parentNodeId: targetParentId,
             edgesCount: createdEdges.length,
           }
         );
@@ -998,6 +1082,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         const before = JSON.stringify(topology);
         topology.edges = topology.edges.filter((e) => e.id !== params.edge_id);
         await writeTopology(ctx.slug, topology);
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
         await emitMutation(
           ctx,
           "remove_flow_edge",
@@ -1447,8 +1532,12 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
             x: params.x ?? 40 + col * 340,
             y: params.y ?? 40 + row * 280,
           },
-          size: bp.defaultSize || { w: 300, h: 240 },
+          size: bp.defaultSize || { w: 264, h: 176 },
           config: params.config || {},
+        });
+        await autoLayoutProjectCanvas(ctx.slug, {
+          parentNodeId: params.parent_node_id,
+          force: true,
         });
         await emitMutation(
           ctx,
@@ -1492,6 +1581,10 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           kind: params.kind || "flow",
           dashed: Boolean(params.dashed),
         });
+        await autoLayoutProjectCanvas(ctx.slug, {
+          parentNodeId: params.parent_node_id,
+          force: true,
+        });
         await emitMutation(
           ctx,
           "upsert_dag_child_edge",
@@ -1519,7 +1612,14 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         required: ["node_id", "change_summary"],
       },
       execute: async (_id, params: { node_id: string; change_summary: string }) => {
+        const existing = await getDagNodeById(ctx.slug, params.node_id);
         await deleteDagNodeAndSubtree(ctx.slug, params.node_id);
+        if (existing?.parentNodeId) {
+          await autoLayoutProjectCanvas(ctx.slug, {
+            parentNodeId: existing.parentNodeId,
+            force: true,
+          });
+        }
         await emitMutation(
           ctx,
           "remove_dag_child_node",
@@ -1682,6 +1782,14 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
       },
       execute: async (_id, params: any) => {
         const prev = await readArchitecture(ctx.slug);
+        const edges: ArchitectureEdge[] = (params.edges || []).map((e: any, idx: number) => ({
+          id: e.id || `edge-${idx + 1}`,
+          from: e.from,
+          to: e.to,
+          kind: (e.kind || "api") as EdgeKind,
+          label: e.label || "",
+          contract_ref: e.contract_ref,
+        }));
         const domains: ArchitectureDomain[] = autoPositionDomains(
           (params.domains || []).map((d: any, idx: number) => ({
             id: d.id || `domain-${sanitizeSlug(d.name || `d${idx + 1}`)}`,
@@ -1695,16 +1803,9 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
             position: d.position || { x: 0, y: 0 },
             components: d.components,
             internal_edges: d.internal_edges,
-          }))
+          })),
+          edges
         );
-        const edges: ArchitectureEdge[] = (params.edges || []).map((e: any, idx: number) => ({
-          id: e.id || `edge-${idx + 1}`,
-          from: e.from,
-          to: e.to,
-          kind: (e.kind || "api") as EdgeKind,
-          label: e.label || "",
-          contract_ref: e.contract_ref,
-        }));
         const saved = await writeArchitecture(ctx.slug, {
           version: prev.version,
           updated_at: new Date().toISOString(),
@@ -1765,7 +1866,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         };
         if (idx >= 0) arch.domains[idx] = nextDomain;
         else arch.domains.push(nextDomain);
-        arch.domains = autoPositionDomains(arch.domains);
+        arch.domains = autoPositionDomains(arch.domains, arch.edges);
         await writeArchitecture(ctx.slug, arch);
         await emitMutation(
           ctx,
@@ -1821,6 +1922,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           }));
         }
         await writeArchitecture(ctx.slug, arch);
+        await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: params.domain_id, force: true });
         await emitMutation(
           ctx,
           "save_domain_detail",
