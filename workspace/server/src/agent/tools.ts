@@ -21,11 +21,13 @@ import {
   deleteDagNodeAndSubtree,
   deleteTaskMemo,
   detectScopeConflicts,
+  getDagNodeById,
   getProjectIdBySlug,
   listMailboxLetters,
   listTasks,
   loadProjectSnapshot,
   nextTaskId,
+  pickNonOverlappingDropPosition,
   readAllConnectorCaches,
   readArchitecture,
   readContracts,
@@ -49,6 +51,7 @@ import {
   getDocumentSectionByIdOrSlug,
   getDocumentSummary,
   searchDocumentSections,
+  updateDocumentMetadata,
   upsertSingleDocumentSection,
 } from "../store/document-store.js";
 import {
@@ -226,6 +229,7 @@ const WRITE_TOOL_NAMES = new Set([
   "remove_flow_node",
   "upsert_flow_edge",
   "remove_flow_edge",
+  "integrate_document_node_into_dag",
   "sync_connector_node",
   "upsert_node_record",
   "batch_upsert_node_records",
@@ -574,9 +578,12 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           type,
           title: params.title?.trim() || (existingIdx >= 0 ? topology.nodes[existingIdx].title : blueprint.defaultTitle),
           subtitle: params.subtitle?.trim() || (existingIdx >= 0 ? topology.nodes[existingIdx].subtitle : autoSubtitle),
-          accent: blueprint.defaultAccent,
+          accent: (existingIdx >= 0 ? topology.nodes[existingIdx].accent : undefined) || blueprint.defaultAccent,
           position: pos,
           size: existingIdx >= 0 ? topology.nodes[existingIdx].size || defaultSize : defaultSize,
+          status: existingIdx >= 0 ? topology.nodes[existingIdx].status || "materialized" : "materialized",
+          uploadId: existingIdx >= 0 ? topology.nodes[existingIdx].uploadId ?? null : null,
+          documentId: existingIdx >= 0 ? topology.nodes[existingIdx].documentId ?? null : null,
           config: cleanConfig,
         };
 
@@ -746,6 +753,232 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         return textResult(`已更新连线 ${params.from} → ${params.to}（${params.label}）。`, {
           boardsAffected: ["topology"],
         });
+      },
+    },
+    {
+      name: "integrate_document_node_into_dag",
+      label: "理解拖入文档并原子更新全局 DAG 节点与连线",
+      description:
+        "在成员向画布拖入本地文件并自动生成文档节点后调用！原子更新该文档节点的标题、副标题、分类、作者、归属领域、核心摘要、标签、空间位置，并建立它与全局 DAG 相关节点之间的 1~3 条有向逻辑连线，最后将节点状态收敛为 materialized。",
+      parameters: {
+        type: "object",
+        properties: {
+          node_id: { type: "string", description: "拖入生成的文档节点 ID（如 doc-xxx）" },
+          title: { type: "string", description: "精炼后的简明标题（建议 24 字以内）" },
+          subtitle: { type: "string", description: "简明副标题（如 支付域技术方案 · Levy）" },
+          doc_category: {
+            type: "string",
+            enum: ["prd", "architecture", "design", "api_spec", "dev_note", "meeting", "reference"],
+            description: "文档分类",
+          },
+          author: { type: "string", description: "文档作者或提交人" },
+          domain_id: { type: "string", description: "若属于某个现有架构域，填入其 domain_id（如 domain-payment）" },
+          domain_name: { type: "string", description: "对应架构域中文名" },
+          summary: { type: "string", description: "高密度核心摘要（1-2 句，110 字以内）" },
+          tags: { type: "array", items: { type: "string" }, description: "2-4 个简短语义标签" },
+          accent: {
+            type: "string",
+            enum: ["blue", "emerald", "amber", "violet", "cyan", "slate", "rose"],
+            description: "卡片强调色",
+          },
+          suggested_placement: {
+            type: "string",
+            enum: ["keep", "near_prd", "near_architecture", "near_tasks", "near_mailbox", "near_bitbucket"],
+            description: "是否保持用户拖入落点（默认 keep），或微调靠近关联核心节点",
+          },
+          pos_x: { type: "number", description: "可选显式 X 坐标" },
+          pos_y: { type: "number", description: "可选显式 Y 坐标" },
+          edges: {
+            type: "array",
+            description: "建立该文档节点与同层既有 DAG 节点之间的有向逻辑连线（1-3 条，标签简洁 3-8 字）",
+            items: {
+              type: "object",
+              properties: {
+                from: { type: "string", description: "起点节点 ID" },
+                to: { type: "string", description: "终点节点 ID" },
+                label: { type: "string", description: "简洁连线标签（3-8 字，如 需求细化 / 支付域方案输入 / 指导 T-002 实现）" },
+                kind: { type: "string", enum: ["flow", "sync", "event", "feedback"] },
+                dashed: { type: "boolean" },
+              },
+              required: ["from", "to", "label"],
+            },
+          },
+          analysis_summary: { type: "string", description: "一句话说明理解结论与 DAG 关联逻辑" },
+        },
+        required: ["node_id", "summary", "edges", "analysis_summary"],
+      },
+      execute: async (
+        _id,
+        params: {
+          node_id: string;
+          title?: string;
+          subtitle?: string;
+          doc_category?: string;
+          author?: string;
+          domain_id?: string;
+          domain_name?: string;
+          summary: string;
+          tags?: string[];
+          accent?: SpatialFlowNode["accent"];
+          suggested_placement?: string;
+          pos_x?: number;
+          pos_y?: number;
+          edges: Array<{
+            from: string;
+            to: string;
+            label: string;
+            kind?: SpatialFlowEdge["kind"];
+            dashed?: boolean;
+          }>;
+          analysis_summary: string;
+        }
+      ) => {
+        const projectId = await getProjectIdBySlug(ctx.slug);
+        if (!projectId) return textResult("项目不存在", {}, true);
+
+        const targetNode = await getDagNodeById(ctx.slug, params.node_id);
+        if (!targetNode) return textResult(`未找到文档节点 ${params.node_id}`, {}, true);
+
+        const topology = await readTopology(ctx.slug);
+        const before = JSON.stringify(topology);
+        const parentNodeId = targetNode.parentNodeId || null;
+        const siblingNodes = parentNodeId
+          ? (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
+          : topology.nodes;
+        const siblingEdges = parentNodeId
+          ? (topology.childEdges || []).filter((e) => e.parentNodeId === parentNodeId)
+          : topology.edges;
+        const siblingIds = new Set(siblingNodes.map((n) => n.id));
+        siblingIds.add(targetNode.id);
+
+        const size = targetNode.size || { w: 288, h: 218 };
+        let nextPos = targetNode.position;
+        if (typeof params.pos_x === "number" && typeof params.pos_y === "number") {
+          nextPos = pickNonOverlappingDropPosition(
+            siblingNodes,
+            size,
+            params.pos_x,
+            params.pos_y,
+            targetNode.id
+          );
+        } else if (params.suggested_placement && params.suggested_placement !== "keep") {
+          const anchorMap: Record<string, { id: string; dx: number; dy: number }> = {
+            near_prd: { id: "node-prd", dx: 0, dy: 316 },
+            near_architecture: { id: "node-architecture", dx: 24, dy: -260 },
+            near_tasks: { id: "node-tasks", dx: 12, dy: 454 },
+            near_mailbox: { id: "node-mailbox", dx: 24, dy: 268 },
+            near_bitbucket: { id: "node-bitbucket", dx: 0, dy: 318 },
+          };
+          const hint = anchorMap[params.suggested_placement];
+          const anchorNode = hint ? siblingNodes.find((n) => n.id === hint.id) : null;
+          if (anchorNode && hint) {
+            nextPos = pickNonOverlappingDropPosition(
+              siblingNodes,
+              size,
+              anchorNode.position.x + hint.dx,
+              anchorNode.position.y + hint.dy,
+              targetNode.id
+            );
+          }
+        }
+
+        const cleanTags = Array.isArray(params.tags)
+          ? params.tags
+              .map((t) => String(t).trim())
+              .filter(Boolean)
+              .slice(0, 4)
+          : targetNode.config?.tags || [];
+
+        const nextConfig = {
+          ...(targetNode.config || {}),
+          ...(params.doc_category ? { docCategory: params.doc_category } : {}),
+          ...(params.author ? { author: params.author.trim() } : {}),
+          ...(params.domain_id ? { domainId: params.domain_id.trim() } : {}),
+          ...(params.domain_name ? { domainName: params.domain_name.trim() } : {}),
+          summary: String(params.summary || "").trim().slice(0, 220),
+          tags: cleanTags,
+          analysisStatus: "materialized",
+          analysisSummary: String(params.analysis_summary || "").trim().slice(0, 240),
+          analyzedAt: new Date().toISOString(),
+        };
+
+        const updatedNode: SpatialFlowNode = {
+          ...targetNode,
+          title: params.title?.trim() ? params.title.trim().slice(0, 40) : targetNode.title,
+          subtitle: params.subtitle?.trim() ? params.subtitle.trim().slice(0, 44) : targetNode.subtitle,
+          accent: params.accent || targetNode.accent || "blue",
+          position: nextPos,
+          size,
+          status: "materialized",
+          config: nextConfig,
+        };
+
+        await upsertDagNode(ctx.slug, updatedNode);
+        await updateDocumentMetadata(projectId, targetNode.id, {
+          title: updatedNode.title,
+          summary: nextConfig.summary,
+        }).catch(() => {});
+
+        const edgeColorFor = (kind?: string) => {
+          if (kind === "feedback") return "#16a34a";
+          if (kind === "sync") return "#d97706";
+          if (kind === "event") return "#6366f1";
+          return "#3f76ff";
+        };
+
+        const createdEdges: SpatialFlowEdge[] = [];
+        const touchedIds = new Set<string>([targetNode.id]);
+        const seenPairs = new Set<string>();
+
+        for (const raw of Array.isArray(params.edges) ? params.edges.slice(0, 4) : []) {
+          const from = String(raw.from || "").trim();
+          const to = String(raw.to || "").trim();
+          const label = String(raw.label || "").trim().slice(0, 24);
+          if (!from || !to || !label || from === to) continue;
+          if (!siblingIds.has(from) || !siblingIds.has(to)) continue;
+          if (from !== targetNode.id && to !== targetNode.id) continue;
+          const pairKey = `${from}->${to}`;
+          if (seenPairs.has(pairKey)) continue;
+          seenPairs.add(pairKey);
+
+          const existing = siblingEdges.find((e) => e.from === from && e.to === to);
+          const edgeKind = (raw.kind || "flow") as SpatialFlowEdge["kind"];
+          const edge: SpatialFlowEdge = {
+            id: existing?.id || `edge-${from}-${to}`,
+            parentNodeId,
+            from,
+            to,
+            label,
+            kind: edgeKind,
+            color: edgeColorFor(edgeKind),
+            dashed: raw.dashed ?? (edgeKind === "event" || edgeKind === "feedback"),
+          };
+          await upsertDagEdge(ctx.slug, edge);
+          createdEdges.push(edge);
+          touchedIds.add(from);
+          touchedIds.add(to);
+        }
+
+        await emitMutation(
+          ctx,
+          "integrate_document_node_into_dag",
+          `理解文档「${updatedNode.title}」并更新 ${createdEdges.length} 条 DAG 连线：${params.analysis_summary}`,
+          ["topology"],
+          [`node:${updatedNode.id}`, ...createdEdges.map((e) => `edge:${e.id}`)],
+          { topology: before },
+          Array.from(touchedIds)
+        );
+
+        return textResult(
+          `已完成文档节点「${updatedNode.title}」(${updatedNode.id}) 的语义理解与全局 DAG 编排：状态已收敛为 materialized，共建立/更新 ${createdEdges.length} 条逻辑连线（${createdEdges
+            .map((e) => `${e.from} → ${e.to} [${e.label}]`)
+            .join("；") || "无新增连线"}）。`,
+          {
+            boardsAffected: ["topology"],
+            nodeId: updatedNode.id,
+            edgesCount: createdEdges.length,
+          }
+        );
       },
     },
     {

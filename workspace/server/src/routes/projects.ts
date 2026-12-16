@@ -1,20 +1,26 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import multer from "multer";
 import { Router } from "express";
 import { requireAuth } from "./auth.js";
 import {
   buildDownloadableTaskSpec,
   createProjectFolder,
+  deleteDagNodeAndSubtree,
+  getDagNodeById,
   getProjectIdBySlug,
   getProjectMeta,
   listProjects,
   loadProjectSnapshot,
   markMailboxLetterRead,
+  patchDagNode,
+  pickNonOverlappingDropPosition,
   readTopology,
   recordAuditEvent,
   undoLastMutation,
+  upsertDagNode,
   writeConnectorCache,
   writeTopology,
 } from "../store/project-store.js";
@@ -31,7 +37,7 @@ import {
   resolveBlobFilePath,
 } from "../store/upload-store.js";
 import { listNodeRecords } from "../store/node-instance-store.js";
-import { withProjectLock } from "../store/fs-utils.js";
+import { sanitizeSlug, withProjectLock } from "../store/fs-utils.js";
 import {
   getBlueprintByType,
   runNodeConnectorSync,
@@ -40,6 +46,7 @@ import {
 import { listPublicUsers } from "../store/user-store.js";
 import { sseHub } from "../sse/hub.js";
 import { sendMessageToMoot } from "../agent/moot-runtime.js";
+import { dispatchDropFileAnalysisJob } from "../agent/drop-file-orchestrator.js";
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -352,6 +359,203 @@ projectsRouter.post("/:slug/upload", upload.single("file"), async (req, res) => 
     res.status(400).json({ error: err?.message || "上传解析失败" });
   } finally {
     await fs.unlink(file.path).catch(() => {});
+  }
+});
+
+// ======================== Canvas Drop-File -> Instant Document Node -> Moot Global DAG ========================
+
+function decodeUploadedFilename(raw: string): string {
+  try {
+    const decoded = Buffer.from(raw, "latin1").toString("utf8");
+    if (/[\u4e00-\u9fa5]/.test(decoded) && !/[\u4e00-\u9fa5]/.test(raw)) {
+      return decoded;
+    }
+  } catch {
+    // keep raw
+  }
+  return raw;
+}
+
+const PROTECTED_CORE_NODE_IDS = new Set([
+  "node-prd",
+  "node-architecture",
+  "node-mailbox",
+  "node-tasks",
+  "node-bitbucket",
+]);
+
+projectsRouter.post("/:slug/canvas/drop-file", upload.single("file"), async (req, res) => {
+  const slug = String(req.params.slug);
+  const file = req.file;
+  if (!file) {
+    res.status(400).json({ error: "请拖入要生成节点的本地文件" });
+    return;
+  }
+  try {
+    const meta = await getProjectMeta(slug);
+    if (!meta || !meta.id) {
+      res.status(404).json({ error: "项目不存在" });
+      return;
+    }
+
+    const user = req.currentUser!;
+    const originalName = decodeUploadedFilename(file.originalname);
+    const parentNodeIdRaw = req.body?.parentNodeId ? String(req.body.parentNodeId).trim() : "";
+    const parentNodeId = parentNodeIdRaw || null;
+    const scope = req.body?.scope ? String(req.body.scope).trim() : parentNodeId ? "subcanvas" : "root";
+    const parsedDropX = req.body?.dropX !== undefined && req.body?.dropX !== "" ? Number(req.body.dropX) : undefined;
+    const parsedDropY = req.body?.dropY !== undefined && req.body?.dropY !== "" ? Number(req.body.dropY) : undefined;
+    const dropX = typeof parsedDropX === "number" && Number.isFinite(parsedDropX) ? parsedDropX : undefined;
+    const dropY = typeof parsedDropY === "number" && Number.isFinite(parsedDropY) ? parsedDropY : undefined;
+
+    const stemSlug = sanitizeSlug(path.basename(originalName, path.extname(originalName))).slice(0, 26) || "file";
+    const nodeId = `doc-${stemSlug}-${crypto.randomBytes(2).toString("hex")}`;
+
+    // 1. Stream file to Blob volume, extract/chunk into PostgreSQL documents + document_sections
+    const ingest = await ingestProjectUpload({
+      projectId: meta.id,
+      slug,
+      uploadedBy: user.name,
+      tempFilePath: file.path,
+      originalName,
+      sizeBytes: file.size,
+      scopeNodeId: parentNodeId || "root",
+      ingestAsDocumentNodeId: nodeId,
+      createFallbackDocument: true,
+    });
+
+    // 2. Atomically create the dynamic `document` node in PostgreSQL canvas_nodes with collision avoidance
+    const nodeSize = { w: 288, h: 218 };
+    const createdNode = await withProjectLock(slug, async () => {
+      const topology = await readTopology(slug);
+      const siblingNodes = parentNodeId
+        ? (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
+        : topology.nodes;
+      const position = pickNonOverlappingDropPosition(siblingNodes, nodeSize, dropX, dropY);
+      const node: import("../types.js").SpatialFlowNode = {
+        id: nodeId,
+        type: "document",
+        parentNodeId,
+        title: ingest.inferredTitle.slice(0, 40),
+        subtitle: `${ingest.classification.categoryLabel} · ${user.name}`,
+        accent: ingest.classification.accent,
+        position,
+        size: nodeSize,
+        status: "analyzing",
+        uploadId: ingest.upload.id,
+        documentId: ingest.document?.id || null,
+        config: {
+          fileName: originalName,
+          fileExt: ingest.fileExt,
+          docCategory: ingest.classification.docCategory,
+          author: user.name,
+          summary: ingest.document?.summary || ingest.summaryText.slice(0, 140),
+          tags: [],
+          blobKey: ingest.primaryBlobKey || null,
+          analysisStatus: "analyzing",
+        },
+      };
+      await upsertDagNode(slug, node);
+      return node;
+    });
+
+    await recordAuditEvent(slug, {
+      actor: user.name,
+      tool: "canvas_drop_file",
+      summary: `拖入文件「${originalName}」生成文档节点「${createdNode.title}」(${createdNode.id})`,
+      boardsAffected: ["topology"],
+      changedFiles: [`node:${createdNode.id}`, ingest.upload.id],
+    });
+
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards: ["topology"],
+      entityIds: [createdNode.id],
+      tool: "canvas_drop_file",
+      summary: `已生成文档节点「${createdNode.title}」，Moot 正在理解并更新全局 DAG…`,
+      ts: Date.now(),
+    });
+
+    // 3. Immediately kick off async Moot comprehension & global DAG wiring (non-blocking)
+    const job = await dispatchDropFileAnalysisJob({
+      slug,
+      actorId: user.id,
+      actorName: user.name,
+      node: createdNode,
+      ingest,
+      scope,
+    });
+
+    res.status(201).json({
+      node: createdNode,
+      upload: ingest,
+      document: ingest.document || null,
+      job,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "拖入文件生成节点失败" });
+  } finally {
+    await fs.unlink(file.path).catch(() => {});
+  }
+});
+
+projectsRouter.patch("/:slug/canvas/nodes/:nodeId", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const nodeId = String(req.params.nodeId);
+    const existing = await getDagNodeById(slug, nodeId);
+    if (!existing) {
+      res.status(404).json({ error: "未找到该画布节点" });
+      return;
+    }
+    const { title, subtitle, position, config } = req.body || {};
+    const updated = await patchDagNode(slug, nodeId, {
+      ...(typeof title === "string" && title.trim() ? { title: title.trim().slice(0, 48) } : {}),
+      ...(typeof subtitle === "string" ? { subtitle: subtitle.trim().slice(0, 60) } : {}),
+      ...(position && typeof position.x === "number" && typeof position.y === "number"
+        ? { position: { x: Math.round(position.x), y: Math.round(position.y) } }
+        : {}),
+      ...(config && typeof config === "object" ? { config } : {}),
+    });
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards: ["topology"],
+      entityIds: [nodeId],
+      tool: "patch_canvas_node",
+      summary: `已更新画布节点「${updated?.title || nodeId}」`,
+      ts: Date.now(),
+    });
+    res.json({ node: updated });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "更新节点失败" });
+  }
+});
+
+projectsRouter.delete("/:slug/canvas/nodes/:nodeId", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const nodeId = String(req.params.nodeId);
+    if (PROTECTED_CORE_NODE_IDS.has(nodeId)) {
+      res.status(400).json({ error: "产研全景核心节点不可删除" });
+      return;
+    }
+    const existing = await getDagNodeById(slug, nodeId);
+    if (!existing) {
+      res.status(404).json({ error: "未找到该画布节点" });
+      return;
+    }
+    await deleteDagNodeAndSubtree(slug, nodeId);
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards: ["topology"],
+      entityIds: [nodeId],
+      tool: "delete_canvas_node",
+      summary: `已移除节点「${existing.title}」`,
+      ts: Date.now(),
+    });
+    res.json({ ok: true, deletedNodeId: nodeId });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "删除节点失败" });
   }
 });
 

@@ -4,14 +4,84 @@ import { ensureConnectorsSeed } from "./connector-catalog-store.js";
 import { ensureVisualSpaceSeed } from "./visual-space-store.js";
 import {
   appendMailboxLetter,
+  buildDefaultTopology,
   createProjectFolder,
   listProjects,
+  pickNonOverlappingDropPosition,
+  readTopology,
+  upsertDagEdge,
+  upsertDagNode,
   writeArchitecture,
   writeContracts,
   writePrd,
   writeTaskMemo,
 } from "./project-store.js";
 import { loadUsers } from "./user-store.js";
+
+/**
+ * Non-destructive reconciliation for existing demo project `spark-order-hub`:
+ * Ensures all 5 core L0 R&D panoramic nodes exist and do not overlap,
+ * while preserving all existing tasks, docs, mailbox letters, uploads, and custom nodes.
+ */
+async function reconcileDemoPanoramicCanvas(slug: string): Promise<void> {
+  const topo = await readTopology(slug);
+  const defaults = buildDefaultTopology();
+  const byId = new Map(topo.nodes.map((n) => [n.id, n]));
+  const missingCore = defaults.nodes.filter((d) => !byId.has(d.id));
+  const bitbucketNode = byId.get("node-bitbucket");
+  const bitbucketMisplaced = Boolean(bitbucketNode && bitbucketNode.position.y > 540);
+
+  if (missingCore.length === 0 && !bitbucketMisplaced) return;
+
+  // Upsert missing core L0 nodes cleanly
+  for (const core of defaults.nodes) {
+    const existing = byId.get(core.id);
+    if (!existing) {
+      await upsertDagNode(slug, core);
+      byId.set(core.id, core);
+    } else if (core.id === "node-bitbucket" && bitbucketMisplaced) {
+      const updated = {
+        ...existing,
+        position: core.position,
+        size: core.size,
+      };
+      await upsertDagNode(slug, updated);
+      byId.set(core.id, updated);
+    }
+  }
+
+  // Ensure any extra legacy node (e.g. node-release_gate) never overlaps the restored 5-node L0 layout
+  const coreIds = new Set(defaults.nodes.map((n) => n.id));
+  const placedNodes = Array.from(byId.values()).filter((n) => coreIds.has(n.id));
+  for (const extra of Array.from(byId.values()).filter((n) => !coreIds.has(n.id))) {
+    const dim = extra.size || { w: 300, h: 248 };
+    const overlapsCore = placedNodes.some((c) => {
+      const cd = c.size || { w: 300, h: 248 };
+      return (
+        extra.position.x < c.position.x + cd.w + 20 &&
+        extra.position.x + dim.w + 20 > c.position.x &&
+        extra.position.y < c.position.y + cd.h + 20 &&
+        extra.position.y + dim.h + 20 > c.position.y
+      );
+    });
+    if (overlapsCore) {
+      const safePos = pickNonOverlappingDropPosition(placedNodes, dim, extra.position.x, 456, extra.id);
+      const moved = { ...extra, position: safePos };
+      await upsertDagNode(slug, moved);
+      placedNodes.push(moved);
+    } else {
+      placedNodes.push(extra);
+    }
+  }
+
+  // Ensure core L0 edges exist if their endpoints are present
+  const existingEdgePairs = new Set(topo.edges.map((e) => `${e.from}->${e.to}`));
+  for (const edge of defaults.edges) {
+    if (byId.has(edge.from) && byId.has(edge.to) && !existingEdgePairs.has(`${edge.from}->${edge.to}`)) {
+      await upsertDagEdge(slug, edge);
+    }
+  }
+}
 
 export async function ensureDemoSeed(): Promise<void> {
   await ensureDatabaseSchema();
@@ -22,7 +92,14 @@ export async function ensureDemoSeed(): Promise<void> {
     loadUsers(),
   ]);
   const projects = await listProjects();
-  if (projects.length > 0) return;
+  if (projects.length > 0) {
+    if (projects.some((p) => p.slug === "spark-order-hub")) {
+      await reconcileDemoPanoramicCanvas("spark-order-hub").catch((err) => {
+        console.warn("[seed] reconcileDemoPanoramicCanvas skipped:", err?.message || err);
+      });
+    }
+    return;
+  }
 
   const slug = "spark-order-hub";
   await createProjectFolder({

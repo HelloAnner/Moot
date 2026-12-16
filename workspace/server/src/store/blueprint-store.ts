@@ -31,6 +31,51 @@ function defaultDataPrimitiveFor(kind: DataModelKind, connectorType?: string): D
 
 export const BUILTIN_BLUEPRINTS: ComponentBlueprint[] = [
   {
+    id: "document",
+    type: "document",
+    name: "文档节点",
+    label: "文档节点",
+    description:
+      "承载团队成员拖入任意层级画布的个人开发设计、架构方案、接口规格、调研报告、PDF/YAML/JSON 或图文资料，自动分层切片入库并由 Moot 关联至全局 DAG。",
+    builtin: true,
+    icon: "file-text",
+    accent: "slate",
+    viewPrimitive: "gallery-doc",
+    dataPrimitive: "storage:markdown",
+    dataModelKind: "document",
+    allowedScopes: ["root", "architecture", "domain", "tasks", "mailbox", "document"],
+    allowedChildren: [],
+    cardinality: "multi",
+    defaultTitle: "未命名文档",
+    defaultSubtitle: "Markdown 文档",
+    defaultAccent: "slate",
+    defaultSize: { w: 288, h: 218 },
+    configSchema: [],
+    dataSchema: {
+      recordKind: "document",
+      fields: [
+        { key: "docCategory", label: "文档分类", type: "enum", enumValues: ["prd", "architecture", "design", "api_spec", "dev_note", "meeting", "reference"], description: "文档业务分类" },
+        { key: "author", label: "作者/上传人", type: "string", description: "文档作者或提交成员" },
+        { key: "domainId", label: "归属领域 ID", type: "string", description: "关联的架构领域 ID" },
+        { key: "summary", label: "核心摘要", type: "string", description: "1-2 句高密度摘要" },
+      ],
+    },
+    fillingInstructions:
+      "拖入画布自动切片入库 PostgreSQL documents/document_sections，并通过 integrate_document_node_into_dag 更新元信息与全局 DAG 逻辑连线。",
+    previewMock: {
+      title: "支付回调重试与幂等增强方案",
+      docCategory: "design",
+      author: "Levy",
+      domainName: "支付回调与验签域",
+      summary: "针对第三方支付通道超时抖动，引入指数退避重试队列与死信补偿巡检。",
+      tags: ["支付重试", "幂等设计", "Wave 2"],
+      sectionCount: 4,
+      totalChars: 3420,
+    },
+    version: 1,
+    agentHint: "支持无限多例动态生长，拖入本地文件瞬间创建并自动关联全局 DAG。",
+  },
+  {
     id: "prd",
     type: "prd",
     name: "PRD 需求源",

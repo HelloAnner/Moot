@@ -86,44 +86,58 @@ export async function touchProjectUpdated(slug: string): Promise<void> {
 export function buildDefaultTopology(): CanvasTopologyDoc {
   return {
     version: 1,
-    summary: "需求驱动架构与契约，派发无冲突悬浮任务并实时回流交付进度",
+    summary: "PRD 需求驱动架构与契约，按人派发无冲突任务并经 Bitbucket 交付回流，支持任意拖入文档动态生长 DAG",
     updatedAt: new Date().toISOString(),
     nodes: [
       {
         id: "node-prd",
         type: "prd",
-        title: "PRD 需求源",
-        subtitle: "PostgreSQL 分层切片",
+        title: "PRD 需求文档",
+        subtitle: "需求真值 · 分层切片",
         accent: "blue",
-        position: { x: 0, y: 146 },
-        size: { w: 284, h: 248 },
+        position: { x: 0, y: 128 },
+        size: { w: 292, h: 276 },
+        status: "materialized",
       },
       {
         id: "node-architecture",
         type: "architecture",
-        title: "系统领域架构",
-        subtitle: "领域与契约拓扑",
+        title: "系统架构设计",
+        subtitle: "领域拓扑与子模块边界",
         accent: "emerald",
-        position: { x: 388, y: 20 },
-        size: { w: 340, h: 256 },
+        position: { x: 392, y: 12 },
+        size: { w: 344, h: 268 },
+        status: "materialized",
       },
       {
         id: "node-mailbox",
         type: "mailbox",
-        title: "契约与协作信箱",
-        subtitle: "契约与冲突雷达",
+        title: "协作信箱与契约",
+        subtitle: "决策对齐 · 契约与冲突雷达",
         accent: "amber",
-        position: { x: 388, y: 318 },
-        size: { w: 340, h: 214 },
+        position: { x: 392, y: 320 },
+        size: { w: 344, h: 232 },
+        status: "materialized",
       },
       {
         id: "node-tasks",
         type: "tasks",
-        title: "悬浮任务空间",
-        subtitle: "无冲突并行任务卡",
+        title: "任务与人员分工",
+        subtitle: "按人透视 · 无冲突边界卡",
         accent: "violet",
-        position: { x: 832, y: 82 },
-        size: { w: 312, h: 388 },
+        position: { x: 836, y: 68 },
+        size: { w: 332, h: 420 },
+        status: "materialized",
+      },
+      {
+        id: "node-bitbucket",
+        type: "bitbucket",
+        title: "Bitbucket 交付",
+        subtitle: "分支 · PR · 提交回流",
+        accent: "cyan",
+        position: { x: 1268, y: 136 },
+        size: { w: 304, h: 280 },
+        status: "materialized",
       },
     ],
     edges: [
@@ -139,7 +153,7 @@ export function buildDefaultTopology(): CanvasTopologyDoc {
         id: "edge-prd-mailbox",
         from: "node-prd",
         to: "node-mailbox",
-        label: "接口约束提取",
+        label: "约束与决策对齐",
         kind: "event",
         color: "#6366f1",
         dashed: true,
@@ -148,7 +162,7 @@ export function buildDefaultTopology(): CanvasTopologyDoc {
         id: "edge-arch-mailbox",
         from: "node-architecture",
         to: "node-mailbox",
-        label: "契约同步",
+        label: "共享契约同步",
         kind: "sync",
         color: "#d97706",
       },
@@ -156,7 +170,7 @@ export function buildDefaultTopology(): CanvasTopologyDoc {
         id: "edge-arch-tasks",
         from: "node-architecture",
         to: "node-tasks",
-        label: "领域边界派单",
+        label: "领域分工派单",
         kind: "flow",
         color: "#3f76ff",
       },
@@ -164,18 +178,35 @@ export function buildDefaultTopology(): CanvasTopologyDoc {
         id: "edge-mailbox-tasks",
         from: "node-mailbox",
         to: "node-tasks",
-        label: "防冲突协同通知",
+        label: "冲突拦截与通知",
         kind: "event",
         color: "#d97706",
         dashed: true,
       },
       {
+        id: "edge-tasks-bitbucket",
+        from: "node-tasks",
+        to: "node-bitbucket",
+        label: "分支与 PR 交付",
+        kind: "flow",
+        color: "#0891b2",
+      },
+      {
         id: "edge-tasks-feedback",
         from: "node-tasks",
         to: "node-architecture",
-        label: "交付进度实时回流",
+        label: "进度回流",
         kind: "feedback",
         color: "#16a34a",
+        dashed: true,
+      },
+      {
+        id: "edge-bitbucket-feedback",
+        from: "node-bitbucket",
+        to: "node-architecture",
+        label: "代码合并回流",
+        kind: "feedback",
+        color: "#0891b2",
         dashed: true,
       },
     ],
@@ -230,8 +261,8 @@ export async function createProjectFolder(input: {
     for (const n of defaultTopology.nodes) {
       await client.query(
         `INSERT INTO canvas_nodes
-          (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, config)
-         VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
+          (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, status, upload_id, document_id, config)
+         VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,
         [
           n.id,
           projectId,
@@ -243,6 +274,9 @@ export async function createProjectFolder(input: {
           n.position.y,
           n.size?.w || null,
           n.size?.h || null,
+          n.status || "materialized",
+          n.uploadId || null,
+          n.documentId || null,
           JSON.stringify(n.config || {}),
         ]
       );
@@ -938,6 +972,9 @@ export async function readTopology(slug: string): Promise<CanvasTopologyDoc> {
     accent: r.accent || undefined,
     position: { x: Number(r.pos_x || 0), y: Number(r.pos_y || 0) },
     size: r.width && r.height ? { w: Number(r.width), h: Number(r.height) } : undefined,
+    status: (r.status || "materialized") as SpatialFlowNode["status"],
+    uploadId: r.upload_id || null,
+    documentId: r.document_id || null,
     config: r.config && typeof r.config === "object" ? r.config : {},
   });
 
@@ -965,6 +1002,104 @@ export async function readTopology(slug: string): Promise<CanvasTopologyDoc> {
   };
 }
 
+export function pickNonOverlappingDropPosition(
+  existingNodes: SpatialFlowNode[],
+  desiredSize: { w: number; h: number },
+  requestedX?: number,
+  requestedY?: number,
+  excludeNodeId?: string
+): { x: number; y: number } {
+  const peers = excludeNodeId
+    ? existingNodes.filter((n) => n.id !== excludeNodeId)
+    : existingNodes;
+  const margin = 26;
+  const overlaps = (x: number, y: number) =>
+    peers.some((n) => {
+      const nw = n.size?.w || 300;
+      const nh = n.size?.h || 248;
+      return (
+        x < n.position.x + nw + margin &&
+        x + desiredSize.w + margin > n.position.x &&
+        y < n.position.y + nh + margin &&
+        y + desiredSize.h + margin > n.position.y
+      );
+    });
+
+  if (
+    typeof requestedX === "number" &&
+    Number.isFinite(requestedX) &&
+    typeof requestedY === "number" &&
+    Number.isFinite(requestedY)
+  ) {
+    const rx = Math.round(requestedX);
+    const ry = Math.round(requestedY);
+    if (!overlaps(rx, ry)) return { x: rx, y: ry };
+    // Spiral search cleanly around user's exact drop point
+    const radii = [70, 140, 220, 310, 410, 520];
+    const dirs = [
+      [0, 1],
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ];
+    for (const r of radii) {
+      for (const [dx, dy] of dirs) {
+        const cx = Math.round(rx + dx * r);
+        const cy = Math.round(ry + dy * r);
+        if (!overlaps(cx, cy)) return { x: cx, y: cy };
+      }
+    }
+  }
+
+  // Default fallback slots: neat row beneath PRD / Mailbox, then right flank
+  const preferredSlots: Array<[number, number]> = [
+    [0, 444],
+    [332, 592],
+    [664, 592],
+    [996, 530],
+    [1268, 456],
+    [0, -148],
+    [392, -252],
+  ];
+  for (const [sx, sy] of preferredSlots) {
+    if (!overlaps(sx, sy)) return { x: sx, y: sy };
+  }
+  const maxX = peers.reduce((m, n) => Math.max(m, n.position.x + (n.size?.w || 300)), 0);
+  return { x: Math.round(maxX + 84), y: 128 };
+}
+
+export async function getDagNodeById(
+  slug: string,
+  nodeId: string
+): Promise<SpatialFlowNode | null> {
+  const projectId = await getProjectIdBySlug(slug);
+  if (!projectId) return null;
+  const res = await dbQuery(
+    "SELECT * FROM canvas_nodes WHERE project_id = $1 AND id = $2 LIMIT 1",
+    [projectId, nodeId]
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    type: r.blueprint_id,
+    parentNodeId: r.parent_node_id || null,
+    title: r.title,
+    subtitle: r.subtitle || undefined,
+    accent: r.accent || undefined,
+    position: { x: Number(r.pos_x || 0), y: Number(r.pos_y || 0) },
+    size: r.width && r.height ? { w: Number(r.width), h: Number(r.height) } : undefined,
+    status: (r.status || "materialized") as SpatialFlowNode["status"],
+    uploadId: r.upload_id || null,
+    documentId: r.document_id || null,
+    config: r.config && typeof r.config === "object" ? r.config : {},
+  };
+}
+
 export async function upsertDagNode(
   slug: string,
   node: SpatialFlowNode
@@ -972,8 +1107,8 @@ export async function upsertDagNode(
   const projectId = await requireProjectId(slug);
   await dbQuery(
     `INSERT INTO canvas_nodes
-      (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, config, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NOW())
+      (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, status, upload_id, document_id, config, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,NOW())
      ON CONFLICT (project_id, id) DO UPDATE SET
        blueprint_id = EXCLUDED.blueprint_id,
        parent_node_id = EXCLUDED.parent_node_id,
@@ -984,6 +1119,9 @@ export async function upsertDagNode(
        pos_y = EXCLUDED.pos_y,
        width = EXCLUDED.width,
        height = EXCLUDED.height,
+       status = EXCLUDED.status,
+       upload_id = COALESCE(EXCLUDED.upload_id, canvas_nodes.upload_id),
+       document_id = COALESCE(EXCLUDED.document_id, canvas_nodes.document_id),
        config = EXCLUDED.config,
        updated_at = NOW()`,
     [
@@ -998,11 +1136,32 @@ export async function upsertDagNode(
       node.position?.y ?? 0,
       node.size?.w ?? null,
       node.size?.h ?? null,
+      node.status || "materialized",
+      node.uploadId ?? null,
+      node.documentId ?? null,
       JSON.stringify(node.config || {}),
     ]
   );
   await touchProjectUpdated(slug);
   return node;
+}
+
+export async function patchDagNode(
+  slug: string,
+  nodeId: string,
+  patch: Partial<Omit<SpatialFlowNode, "id">>
+): Promise<SpatialFlowNode | null> {
+  const existing = await getDagNodeById(slug, nodeId);
+  if (!existing) return null;
+  const merged: SpatialFlowNode = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    position: patch.position ? { ...existing.position, ...patch.position } : existing.position,
+    size: patch.size ? { ...existing.size, ...patch.size } : existing.size,
+    config: patch.config ? { ...(existing.config || {}), ...patch.config } : existing.config,
+  };
+  return upsertDagNode(slug, merged);
 }
 
 export async function upsertDagEdge(
@@ -1090,8 +1249,8 @@ export async function writeTopology(
     for (const n of doc.nodes) {
       await client.query(
         `INSERT INTO canvas_nodes
-          (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, config, updated_at)
-         VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,NOW())`,
+          (id, project_id, blueprint_id, parent_node_id, title, subtitle, accent, pos_x, pos_y, width, height, status, upload_id, document_id, config, updated_at)
+         VALUES ($1,$2,$3,NULL,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,NOW())`,
         [
           n.id,
           projectId,
@@ -1103,6 +1262,9 @@ export async function writeTopology(
           n.position?.y ?? 0,
           n.size?.w ?? null,
           n.size?.h ?? null,
+          n.status || "materialized",
+          n.uploadId ?? null,
+          n.documentId ?? null,
           JSON.stringify(n.config || {}),
         ]
       );

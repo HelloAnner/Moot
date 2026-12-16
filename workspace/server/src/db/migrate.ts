@@ -110,6 +110,9 @@ CREATE TABLE IF NOT EXISTS canvas_nodes (
   pos_y DOUBLE PRECISION NOT NULL DEFAULT 0,
   width INTEGER,
   height INTEGER,
+  status TEXT NOT NULL DEFAULT 'materialized',
+  upload_id TEXT,
+  document_id TEXT,
   config JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -195,6 +198,13 @@ CREATE TABLE IF NOT EXISTS project_uploads (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_project_uploads_proj ON project_uploads(project_id, created_at DESC);
+
+-- Idempotent evolution for existing PostgreSQL 17 databases (dynamic drop-file document nodes)
+ALTER TABLE canvas_nodes ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'materialized';
+ALTER TABLE canvas_nodes ADD COLUMN IF NOT EXISTS upload_id TEXT REFERENCES project_uploads(id) ON DELETE SET NULL;
+ALTER TABLE canvas_nodes ADD COLUMN IF NOT EXISTS document_id TEXT REFERENCES documents(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_canvas_nodes_upload ON canvas_nodes(project_id, upload_id) WHERE upload_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_canvas_nodes_doc ON canvas_nodes(project_id, document_id) WHERE document_id IS NOT NULL;
 
 -- 9. Core Engineering Domain Tables
 CREATE TABLE IF NOT EXISTS project_architecture (

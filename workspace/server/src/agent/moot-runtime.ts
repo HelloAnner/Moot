@@ -47,6 +47,12 @@ export interface SendChatInput {
   focusContext?: SpatialFocusContext;
   mode?: "auto" | "steer" | "followUp";
   sessionId?: string;
+  allowGlobalDagOrchestration?: boolean;
+  postJobHook?: (outcome: {
+    succeeded: boolean;
+    error?: string;
+    mutatedEntityIds: string[];
+  }) => Promise<void>;
 }
 
 export interface ActiveSpatialJob {
@@ -116,6 +122,8 @@ function removeJob(slug: string, jobId: string): ActiveSpatialJob[] {
 function inferToolBoards(toolName: string): BoardId[] {
   if (
     toolName.includes("flow_") ||
+    toolName.includes("dag_") ||
+    toolName === "integrate_document_node_into_dag" ||
     toolName.includes("connector") ||
     toolName.includes("topology") ||
     toolName.includes("molecule")
@@ -150,6 +158,12 @@ function extractEntityIdsFromArgs(args: any): string[] {
       if (c && typeof c.id === "string") ids.push(c.id);
     }
   }
+  if (Array.isArray(args.edges)) {
+    for (const e of args.edges) {
+      if (e && typeof e.from === "string") ids.push(e.from);
+      if (e && typeof e.to === "string") ids.push(e.to);
+    }
+  }
   return ids;
 }
 
@@ -172,7 +186,12 @@ function inferInitialTargets(input: SendChatInput): {
   if (scopeType === "prd") {
     boards.add("prd");
     entityIds.add("prd");
-  } else if (scopeType === "bitbucket" || scopeType === "molecule" || scopeType === "molecule_item") {
+  } else if (
+    scopeType === "document" ||
+    scopeType === "bitbucket" ||
+    scopeType === "molecule" ||
+    scopeType === "molecule_item"
+  ) {
     boards.add("topology");
     if (scopeId) entityIds.add(scopeId);
   } else if (scopeType === "architecture" || scopeType === "domain" || scopeType === "component") {
@@ -238,8 +257,10 @@ function checkCanvasScopeGuardrail(
   toolName: string,
   args: any,
   userPrompt: string,
-  fc?: SpatialFocusContext
+  fc?: SpatialFocusContext,
+  allowGlobalDagOrchestration = false
 ): string | null {
+  if (allowGlobalDagOrchestration) return null;
   const canvasKind = fc?.canvasKind || fc?.scopeType || "root";
   const depth = fc?.canvasDepth ?? (canvasKind === "root" ? 0 : 1);
   if (depth <= 0 || canvasKind === "root") return null;
@@ -415,10 +436,10 @@ async function buildSystemPrompt(
     "## 已注册组件蓝图与 PostgreSQL 数据填充契约（严格遵守！）",
     rootNodeTypes,
     "",
-    "## 分层作用域与数据落库铁律",
-    "- **严禁凭空捏造未注册节点类型**：若用户请求未注册类型，调 `upsert_flow_node` 触发拦截，绝不造假。",
-    "- **表现层归组件，数据归 PostgreSQL**：每当你创建或填充一个自定义组件节点（如 `release_gate` / `feishu_issue` 等），必须严格遵循它的 `dataSchema` 与 `fillingInstructions`，调用 `batch_upsert_node_records` / `upsert_node_record` 或 `apply_blueprint_to_current_canvas` 落库 PostgreSQL！",
-    "- **超长文档分层切片读写**：PRD 与文档节点按章节切片存在 PostgreSQL；读改长文优先用 `get_document_outline` → `read_document_section` / `search_document_sections` → `upsert_document_section`。",
+    "## 分层作用域与数据落库铁律（静态精雕组件 × 动态多层级 DAG）",
+    "- **严禁凭空捏造未注册节点类型**：Phase 1 核心组件类型（`prd`、`document`、`architecture`、`tasks`、`mailbox`、`bitbucket`）均由纯代码精雕呈现，而画布与子空间中的 DAG 节点数量与连线永远动态数据驱动。",
+    "- **拖入文档自动编排全局 DAG**：当收到画布拖入文档分析任务时，务必结合全局拓扑、架构域与任务列表调用 `integrate_document_node_into_dag`，精炼文档标题/分类/作者/归属域/摘要，并建立 1~3 条高信噪比有向逻辑连线，同时收敛节点状态为 `materialized`。",
+    "- **超长文档分层切片读写**：PRD 与所有动态 `document` 节点均按章节切片存在 PostgreSQL；读改长文优先用 `get_document_outline` → `read_document_section` / `search_document_sections` → `upsert_document_section`。",
     "",
     "## 项目长期记忆（PostgreSQL 热加载）",
     memory.trim() || "(暂无记录)",
@@ -599,7 +620,8 @@ async function executeJob(input: SendChatInput, job: ActiveSpatialJob): Promise<
           toolCall.name,
           args,
           input.text,
-          input.focusContext
+          input.focusContext,
+          Boolean(input.allowGlobalDagOrchestration)
         );
         if (scopeViolation) {
           blockedCalls.push({
@@ -708,6 +730,17 @@ async function executeJob(input: SendChatInput, job: ActiveSpatialJob): Promise<
     unsubscribe?.();
     if (agent) {
       runningAgents.get(input.slug)?.delete(agent);
+    }
+    if (input.postJobHook) {
+      await input
+        .postJobHook({
+          succeeded: traceStatus === "completed",
+          error: traceError,
+          mutatedEntityIds: Array.from(mutatedEntityIds),
+        })
+        .catch((hookErr) => {
+          console.error(`[moot-job:${job.jobId}] postJobHook failed:`, hookErr?.message || hookErr);
+        });
     }
     if (traceId) {
       await finishConversationTrace({

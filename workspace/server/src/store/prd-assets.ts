@@ -3,7 +3,7 @@ import { resolveDocumentAssetBlobKey, splitMarkdownIntoSections } from "./docume
 import { ingestProjectUpload, resolveBlobFilePath } from "./upload-store.js";
 
 export interface PrdUploadResult {
-  kind: "zip" | "markdown" | "image" | "file";
+  kind: "zip" | "markdown" | "image" | "pdf" | "spec" | "file";
   fileName: string;
   sizeBytes: number;
   prdChars?: number;

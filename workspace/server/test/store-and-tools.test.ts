@@ -10,11 +10,14 @@ import { ensureDemoSeed } from "../src/store/seed.js";
 import {
   buildDownloadableTaskSpec,
   createProjectFolder,
+  getDagNodeById,
   getProjectIdBySlug,
   loadProjectSnapshot,
   readTopology,
   undoLastMutation,
+  upsertDagNode,
 } from "../src/store/project-store.js";
+import { fallbackMaterializeDroppedNode } from "../src/agent/drop-file-orchestrator.js";
 import {
   getDocumentSummary,
   listDocumentSections,
@@ -343,6 +346,133 @@ test("PostgreSQL 17: high-freedom custom blueprint (JSX + data_schema) & schema-
     assert.equal(detail.afterSnapshot.snapshot.childNodes.length, 1);
   } finally {
     await deleteCustomBlueprint(bpId);
+    await dbQuery("DELETE FROM projects WHERE slug = $1", [slug]);
+  }
+});
+
+test("PostgreSQL 17: canvas drop-file document node -> integrate_document_node_into_dag & deterministic fallback", async () => {
+  const slug = `pg-drop-${Date.now().toString(36)}`;
+  await createProjectFolder({ slug, name: "拖文件DAG测试", createdBy: "Anner" });
+  const projectId = (await getProjectIdBySlug(slug))!;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "moot-drop-test-"));
+
+  try {
+    // 1. Default L0 panoramic topology has all 5 core nodes
+    const topoInit = await readTopology(slug);
+    assert.equal(topoInit.nodes.length, 5);
+    assert.ok(topoInit.nodes.some((n) => n.id === "node-bitbucket"));
+
+    // 2. Simulate dropping a Markdown design doc -> instant analyzing node
+    const mdPath = path.join(tmpDir, "payment-retry-design.md");
+    await fs.writeFile(
+      mdPath,
+      "# 支付回调重试与死信补偿方案\n\n作者：Levy\n\n## 1. 背景\n解决第三方支付回调网络超时问题。\n\n## 2. 指数退避重试队列\n失败后按 1m / 5m / 15m 重试，超过 5 次进死信表告警。\n",
+      "utf-8"
+    );
+    const stat = await fs.stat(mdPath);
+    const nodeId = "doc-payment-retry-t1";
+    const ingest = await ingestProjectUpload({
+      projectId,
+      slug,
+      uploadedBy: "Levy",
+      tempFilePath: mdPath,
+      originalName: "payment-retry-design.md",
+      sizeBytes: stat.size,
+      scopeNodeId: "root",
+      ingestAsDocumentNodeId: nodeId,
+      createFallbackDocument: true,
+    });
+    assert.ok(ingest.document && ingest.document.sectionCount >= 2);
+
+    await upsertDagNode(slug, {
+      id: nodeId,
+      type: "document",
+      parentNodeId: null,
+      title: ingest.inferredTitle,
+      subtitle: `${ingest.classification.categoryLabel} · Levy`,
+      accent: ingest.classification.accent,
+      position: { x: 20, y: 448 },
+      size: { w: 288, h: 218 },
+      status: "analyzing",
+      uploadId: ingest.upload.id,
+      documentId: ingest.document!.id,
+      config: { fileName: "payment-retry-design.md", author: "Levy", analysisStatus: "analyzing" },
+    });
+
+    // 3. Moot calls integrate_document_node_into_dag
+    const tools = createMootTools({ slug, actorName: "Moot" });
+    const integrate = tools.find((t) => t.name === "integrate_document_node_into_dag")!;
+    const res = await integrate.execute("tc-drop-1", {
+      node_id: nodeId,
+      title: "支付回调重试与死信方案",
+      subtitle: "技术方案 · Levy",
+      doc_category: "design",
+      author: "Levy",
+      domain_id: "domain-payment",
+      domain_name: "支付回调与验签域",
+      summary: "针对第三方支付通道超时抖动引入指数退避重试与死信补偿。",
+      tags: ["支付重试", "死信队列"],
+      accent: "emerald",
+      suggested_placement: "keep",
+      edges: [
+        { from: "node-prd", to: nodeId, label: "需求细化", kind: "flow" },
+        { from: nodeId, to: "node-architecture", label: "支付域方案输入", kind: "flow" },
+      ],
+      analysis_summary: "已识别为 Levy 编写的支付域技术设计并关联 PRD 与架构。",
+    });
+    assert.equal((res as any).isError, false);
+
+    const updatedNode = await getDagNodeById(slug, nodeId);
+    assert.equal(updatedNode?.status, "materialized");
+    assert.equal(updatedNode?.title, "支付回调重试与死信方案");
+    assert.equal(updatedNode?.config?.domainName, "支付回调与验签域");
+
+    const topoAfter = await readTopology(slug);
+    assert.ok(topoAfter.edges.some((e) => e.from === "node-prd" && e.to === nodeId));
+    assert.ok(topoAfter.edges.some((e) => e.from === nodeId && e.to === "node-architecture"));
+
+    // 4. Verify deterministic fallback materializer converges an analyzing PDF node gracefully
+    const pdfPath = path.join(tmpDir, "api-spec.pdf");
+    await fs.writeFile(
+      pdfPath,
+      "%PDF-1.4\n1 0 obj << /Type /Page >>\n(OpenAPI Payment Callback Contract) Tj\nendobj\n%%EOF",
+      "latin1"
+    );
+    const pdfStat = await fs.stat(pdfPath);
+    const pdfNodeId = "doc-api-spec-fb";
+    const pdfIngest = await ingestProjectUpload({
+      projectId,
+      slug,
+      uploadedBy: "Anner",
+      tempFilePath: pdfPath,
+      originalName: "api-spec.pdf",
+      sizeBytes: pdfStat.size,
+      scopeNodeId: "root",
+      ingestAsDocumentNodeId: pdfNodeId,
+      createFallbackDocument: true,
+    });
+    await upsertDagNode(slug, {
+      id: pdfNodeId,
+      type: "document",
+      parentNodeId: null,
+      title: pdfIngest.inferredTitle,
+      subtitle: "PDF 文档 · Anner",
+      accent: "slate",
+      position: { x: 350, y: 580 },
+      size: { w: 288, h: 218 },
+      status: "analyzing",
+      uploadId: pdfIngest.upload.id,
+      documentId: pdfIngest.document?.id || null,
+      config: { fileName: "api-spec.pdf", analysisStatus: "analyzing" },
+    });
+
+    const didFallback = await fallbackMaterializeDroppedNode(slug, pdfNodeId, pdfIngest, "LLM offline");
+    assert.equal(didFallback, true);
+    const fbNode = await getDagNodeById(slug, pdfNodeId);
+    assert.equal(fbNode?.status, "materialized");
+    assert.equal(fbNode?.config?.analysisStatus, "fallback");
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
     await dbQuery("DELETE FROM projects WHERE slug = $1", [slug]);
   }
 });

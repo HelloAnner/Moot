@@ -29,14 +29,24 @@ export function sanitizeNodeConfig(
   rawConfig?: Record<string, any>
 ): Record<string, any> {
   if (!rawConfig || typeof rawConfig !== "object") return {};
-  const allowed = new Set((blueprint.configSchema || []).map((f) => f.key));
+  const schemaKeys = (blueprint.configSchema || []).map((f) => f.key);
+  const allowed = new Set(schemaKeys);
   allowed.add("displayBlueprintId");
+  const restrictKeys = schemaKeys.length > 0;
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(rawConfig)) {
-    if (allowed.size > 1 && !allowed.has(k)) continue;
+    if (restrictKeys && !allowed.has(k)) continue;
     if (v === undefined || v === null) continue;
-    const str = String(v).trim();
-    if (str) out[k] = str;
+    if (typeof v === "string") {
+      const str = v.trim();
+      if (str) out[k] = str;
+    } else if (typeof v === "boolean" || typeof v === "number") {
+      out[k] = v;
+    } else if (Array.isArray(v)) {
+      out[k] = v.filter((item) => item !== undefined && item !== null);
+    } else if (typeof v === "object") {
+      out[k] = v;
+    }
   }
   return out;
 }

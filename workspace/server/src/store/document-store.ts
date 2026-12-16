@@ -511,6 +511,25 @@ export async function assembleFullDocumentMarkdown(
   return acc;
 }
 
+export async function updateDocumentMetadata(
+  projectId: string,
+  nodeId: string,
+  patch: { title?: string; summary?: string }
+): Promise<DocumentSummary | null> {
+  const existing = await getDocumentSummary(projectId, nodeId);
+  if (!existing) return null;
+  const nextTitle = patch.title?.trim() || existing.title;
+  const nextSummary = patch.summary?.trim() || existing.summary;
+  const res = await dbQuery(
+    `UPDATE documents
+     SET title = $3, summary = $4, updated_at = NOW()
+     WHERE project_id = $1 AND node_id = $2
+     RETURNING *`,
+    [projectId, nodeId, nextTitle, nextSummary]
+  );
+  return res.rows[0] ? mapDocRow(res.rows[0]) : null;
+}
+
 export async function resolveDocumentAssetBlobKey(
   projectId: string,
   relPath: string

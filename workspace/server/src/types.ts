@@ -306,6 +306,17 @@ export interface MoleculeNodeData {
   updatedAt?: string;
 }
 
+export type SpatialNodeLifecycleStatus = "analyzing" | "materialized" | "error";
+
+export type DocumentCategory =
+  | "prd"
+  | "architecture"
+  | "design"
+  | "api_spec"
+  | "dev_note"
+  | "meeting"
+  | "reference";
+
 export interface SpatialFlowNode {
   id: string;
   type: FlowNodeType;
@@ -315,6 +326,9 @@ export interface SpatialFlowNode {
   accent?: SpatialNodeAccent;
   position: { x: number; y: number };
   size?: { w: number; h: number };
+  status?: SpatialNodeLifecycleStatus;
+  uploadId?: string | null;
+  documentId?: string | null;
   config?: Record<string, any>;
 }
 
