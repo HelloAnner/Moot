@@ -3,6 +3,7 @@ import type {
   FlowNodeType,
   SpatialFlowNode,
   SpatialScope,
+  TaskMemo,
 } from "../types.js";
 import { runDataPrimitiveSync } from "../primitives/catalog.js";
 import {
@@ -89,7 +90,8 @@ export async function validateFlowNodeCreation(
 }
 
 export async function runNodeConnectorSync(
-  node: SpatialFlowNode
+  node: SpatialFlowNode,
+  options?: { tasks?: TaskMemo[] }
 ): Promise<Record<string, any> | null> {
   const bp = await getBlueprintByType(node.type);
   if (!bp || (!bp.hasConnector && !bp.connectorType)) return null;
@@ -99,5 +101,5 @@ export async function runNodeConnectorSync(
       : bp.connectorType === "webhook"
       ? "connector:webhook"
       : bp.dataPrimitive;
-  return runDataPrimitiveSync(primitiveId, node.config || {});
+  return runDataPrimitiveSync(primitiveId, node.config || {}, options);
 }

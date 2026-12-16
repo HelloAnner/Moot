@@ -501,7 +501,11 @@ export async function ensureBuiltinBlueprintsSeed(): Promise<void> {
          allowed_scopes, allowed_children, cardinality, default_title, default_subtitle, default_size,
          config_schema, data_schema, filling_instructions, recommended_edges, surface_code, interior_code, preview_mock, agent_hint, version)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23::jsonb,$24,$25)
-       ON CONFLICT (id) DO NOTHING`,
+       ON CONFLICT (id) DO UPDATE SET
+         config_schema = CASE
+           WHEN component_blueprints.is_builtin AND component_blueprints.id = 'bitbucket' THEN EXCLUDED.config_schema
+           ELSE component_blueprints.config_schema
+         END`,
       [
         bp.id,
         bp.name,

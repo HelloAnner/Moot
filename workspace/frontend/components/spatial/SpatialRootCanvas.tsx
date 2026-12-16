@@ -9,6 +9,7 @@ import {
   FileCode2,
   FileText,
   GitBranch,
+  GitCommitHorizontal,
   GitPullRequest,
   Inbox,
   Kanban,
@@ -759,6 +760,19 @@ export function SpatialRootCanvas({
       const status = bb?.status || 'awaiting_config';
       const prs = bb?.pullRequests || [];
       const branches = bb?.branches || [];
+      const commits = bb?.commits || [];
+      const openPrCount =
+        bb?.counts?.openPrs ?? prs.filter((p) => String(p.state).toUpperCase() === 'OPEN').length;
+      const mergedPrCount =
+        bb?.counts?.mergedPrs ??
+        prs.filter((p) => String(p.state).toUpperCase() === 'MERGED').length;
+      const branchCount = bb?.counts?.branches ?? branches.length;
+      const primaryPr =
+        prs.find((p) => String(p.state).toUpperCase() === 'OPEN') || prs[0] || null;
+      const latestCommit = commits[0] || null;
+      const formattedRepoDisplay = (bb?.repoDisplay || node.subtitle || '')
+        .replace(/\s*\/\s*/g, ' / ')
+        .trim();
 
       return (
         <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden">
@@ -777,32 +791,68 @@ export function SpatialRootCanvas({
                     : status === 'error'
                     ? '#ef4444'
                     : undefined,
-                subtleTitle: status === 'connected' ? '仓库已连接' : '连接异常',
+                subtleTitle: status === 'connected' ? '仓库已实时连接' : '连接异常',
               })}
             </div>
 
             <div className="mt-1.5 truncate text-[11.5px] text-[#64748b] tabular-nums">
               {status === 'connected'
-                ? `${branches.length} 分支 · ${prs.length} PR`
+                ? `${branchCount} 分支 · ${openPrCount} 开放 · ${mergedPrCount} 已合并`
+                : status === 'error'
+                ? `${formattedRepoDisplay || '仓库'} · 连接异常`
                 : '未绑定仓库'}
             </div>
           </div>
 
           {status === 'connected' ? (
             <div className="min-w-0 space-y-1.5">
-              <div className="font-studio-mono truncate text-[11px] text-[#64748b]">
-                {bb?.repoDisplay || node.subtitle}
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span className="font-studio-mono truncate text-[11px] font-medium text-[#334155]">
+                  {formattedRepoDisplay || '已绑定仓库'}
+                </span>
+                {bb?.defaultBranch && (
+                  <span className="font-studio-mono shrink-0 rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[9.5px] text-[#64748b]">
+                    {bb.defaultBranch}
+                  </span>
+                )}
               </div>
-              {prs[0] ? (
-                <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-[#475569]">
-                  <GitPullRequest className="h-3 w-3 shrink-0 text-[#94a3b8]" strokeWidth={1.7} />
-                  <span className="truncate">{prs[0].title}</span>
+              {primaryPr ? (
+                <div
+                  title={`#${primaryPr.id} ${primaryPr.title}`}
+                  className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-[#475569]"
+                >
+                  <GitPullRequest
+                    className={`h-3 w-3 shrink-0 ${
+                      String(primaryPr.state).toUpperCase() === 'OPEN'
+                        ? 'text-[#0891b2]'
+                        : 'text-[#94a3b8]'
+                    }`}
+                    strokeWidth={1.7}
+                  />
+                  <span className="truncate">{primaryPr.title}</span>
+                </div>
+              ) : latestCommit ? (
+                <div
+                  title={`${latestCommit.hash} ${latestCommit.message}`}
+                  className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-[#475569]"
+                >
+                  <GitCommitHorizontal className="h-3 w-3 shrink-0 text-[#94a3b8]" strokeWidth={1.7} />
+                  <span className="truncate">{latestCommit.message}</span>
                 </div>
               ) : (
                 <div className="truncate text-[11.5px] text-[#94a3b8]">
-                  主干 {bb?.defaultBranch || 'main'} · 无待合并 PR
+                  主干 {bb?.defaultBranch || 'main'} · 暂无新提交
                 </div>
               )}
+            </div>
+          ) : status === 'error' ? (
+            <div className="min-w-0 space-y-1">
+              <div className="font-studio-mono truncate text-[11px] text-[#475569]">
+                {formattedRepoDisplay || '待核对仓库地址'}
+              </div>
+              <div className="truncate text-[11px] text-[#b91c1c]">
+                {bb?.message ? bb.message.replace(/<[^>]+>/g, '').slice(0, 60) : '双击查看诊断并重连'}
+              </div>
             </div>
           ) : (
             <div className="min-w-0 space-y-2.5">

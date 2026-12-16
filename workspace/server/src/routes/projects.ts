@@ -14,6 +14,7 @@ import {
   getProjectIdBySlug,
   getProjectMeta,
   listProjects,
+  listTasks,
   loadProjectSnapshot,
   markMailboxLetterRead,
   patchDagNode,
@@ -26,6 +27,11 @@ import {
   writeConnectorCache,
   writeTopology,
 } from "../store/project-store.js";
+import {
+  normalizeBitbucketConfigForStorage,
+  parseBitbucketTarget,
+  redactNodeForClient,
+} from "../connectors/bitbucket.js";
 import { L0_DOC_CARD_H, L0_DOC_CARD_W } from "../layout/spatial-layout.js";
 import {
   getDocumentSectionByIdOrSlug,
@@ -630,7 +636,7 @@ projectsRouter.patch("/:slug/canvas/nodes/:nodeId", async (req, res) => {
       summary: `已更新画布节点「${updated?.title || nodeId}」`,
       ts: Date.now(),
     });
-    res.json({ node: updated });
+    res.json({ node: updated ? redactNodeForClient(updated) : null });
   } catch (err: any) {
     handleRouteError(res, err, "更新节点失败");
   }
@@ -767,11 +773,16 @@ projectsRouter.patch("/:slug/connectors/:nodeId/config", async (req, res) => {
         const node = topology.nodes[idx];
         const bp = await getBlueprintByType(node.type);
         if (!bp) return null;
-        const cleanConfig = sanitizeNodeConfig(bp, { ...(node.config || {}), ...(rawConfig || {}) });
-        const repoSubtitle =
-          node.type === "bitbucket"
-            ? [cleanConfig.projectKey, cleanConfig.repoSlug].filter(Boolean).join("/") || "未绑定仓库"
-            : node.subtitle;
+
+        let cleanConfig: Record<string, any>;
+        let repoSubtitle = node.subtitle;
+        if (node.type === "bitbucket") {
+          cleanConfig = normalizeBitbucketConfigForStorage(node.config || {}, rawConfig || {});
+          const parsed = parseBitbucketTarget(cleanConfig);
+          repoSubtitle = parsed.repoDisplay || "未绑定仓库";
+        } else {
+          cleanConfig = sanitizeNodeConfig(bp, { ...(node.config || {}), ...(rawConfig || {}) });
+        }
 
         topology.nodes[idx] = {
           ...node,
@@ -780,11 +791,25 @@ projectsRouter.patch("/:slug/connectors/:nodeId/config", async (req, res) => {
           config: cleanConfig,
         };
         await writeTopology(slug, topology);
-        const syncData = await runNodeConnectorSync(topology.nodes[idx]);
+
+        const tasks = await listTasks(slug);
+        const syncData = await runNodeConnectorSync(topology.nodes[idx], { tasks });
         if (syncData) {
+          if (node.type === "bitbucket" && syncData.status === "connected") {
+            const nextCfg = { ...topology.nodes[idx].config };
+            if (syncData.repo?.projectKey) nextCfg.projectKey = syncData.repo.projectKey;
+            if (syncData.repo?.slug) nextCfg.repoSlug = syncData.repo.slug;
+            if (syncData.defaultBranch) nextCfg.defaultBranch = syncData.defaultBranch;
+            topology.nodes[idx] = {
+              ...topology.nodes[idx],
+              subtitle: syncData.repoDisplay || repoSubtitle,
+              config: nextCfg,
+            };
+            await writeTopology(slug, topology);
+          }
           await writeConnectorCache(slug, nodeId, syncData, bp.connectorType || node.type);
         }
-        return { node: topology.nodes[idx], data: syncData };
+        return { node: redactNodeForClient(topology.nodes[idx]), data: syncData };
       }
     );
 
@@ -811,29 +836,65 @@ projectsRouter.post("/:slug/connectors/:nodeId/sync", async (req, res) => {
   try {
     const slug = String(req.params.slug);
     const nodeId = String(req.params.nodeId);
-    const topology = await readTopology(slug);
-    const node = topology.nodes.find((n) => n.id === nodeId);
-    if (!node) {
+
+    const synced = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, "dag:root"),
+      webActor(req),
+      { reason: `同步连接器 ${nodeId}` },
+      async () => {
+        const topology = await readTopology(slug);
+        const idx = topology.nodes.findIndex((n) => n.id === nodeId);
+        if (idx < 0) return { notFound: true as const };
+        const node = topology.nodes[idx];
+        const tasks = await listTasks(slug);
+        const syncData = await runNodeConnectorSync(node, { tasks });
+        if (!syncData) return { unsupported: true as const, nodeType: node.type };
+
+        let finalNode = node;
+        if (node.type === "bitbucket" && syncData.status === "connected") {
+          const nextCfg = { ...(node.config || {}) };
+          if (syncData.repo?.projectKey) nextCfg.projectKey = syncData.repo.projectKey;
+          if (syncData.repo?.slug) nextCfg.repoSlug = syncData.repo.slug;
+          if (syncData.defaultBranch) nextCfg.defaultBranch = syncData.defaultBranch;
+          finalNode = {
+            ...node,
+            subtitle: syncData.repoDisplay || node.subtitle,
+            config: nextCfg,
+          };
+          topology.nodes[idx] = finalNode;
+          await writeTopology(slug, topology);
+        }
+
+        await writeConnectorCache(slug, nodeId, syncData, node.type);
+        return {
+          notFound: false as const,
+          unsupported: false as const,
+          node: redactNodeForClient(finalNode),
+          data: syncData,
+        };
+      }
+    );
+
+    if (synced.notFound) {
       res.status(404).json({ error: "未找到该连接器节点" });
       return;
     }
-    const syncData = await runNodeConnectorSync(node);
-    if (!syncData) {
-      res.status(400).json({ error: `节点类型 ${node.type} 不包含外部连接器` });
+    if (synced.unsupported) {
+      res.status(400).json({ error: `节点类型 ${synced.nodeType} 不包含外部连接器` });
       return;
     }
-    await writeConnectorCache(slug, nodeId, syncData, node.type);
+
     sseHub.broadcast(slug, "board_mutated", {
       slug,
       boards: ["topology"],
       entityIds: [nodeId],
       tool: "sync_connector_node",
-      summary: `已同步「${node.title}」实时数据`,
+      summary: `已同步「${synced.node.title}」实时数据`,
       ts: Date.now(),
     });
-    res.json({ node, data: syncData });
+    res.json({ node: synced.node, data: synced.data });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "同步连接器失败" });
+    handleRouteError(res, err, "同步连接器失败");
   }
 });
 

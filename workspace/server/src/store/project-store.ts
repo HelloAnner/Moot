@@ -20,6 +20,10 @@ import type {
 } from "../types.js";
 import { listAllBlueprints } from "../nodes/registry.js";
 import {
+  normalizeBitbucketConfigForStorage,
+  redactNodeForClient,
+} from "../connectors/bitbucket.js";
+import {
   deriveMoleculeNodeDataFromRecords,
   listAllProjectNodeRecords,
 } from "./node-instance-store.js";
@@ -1209,13 +1213,18 @@ export async function patchDagNode(
 ): Promise<SpatialFlowNode | null> {
   const existing = await getDagNodeById(slug, nodeId);
   if (!existing) return null;
+  const nextConfig = patch.config
+    ? existing.type === "bitbucket"
+      ? normalizeBitbucketConfigForStorage(existing.config || {}, patch.config)
+      : { ...(existing.config || {}), ...patch.config }
+    : existing.config;
   const merged: SpatialFlowNode = {
     ...existing,
     ...patch,
     id: existing.id,
     position: patch.position ? { ...existing.position, ...patch.position } : existing.position,
     size: patch.size ? { ...existing.size, ...patch.size } : existing.size,
-    config: patch.config ? { ...(existing.config || {}), ...patch.config } : existing.config,
+    config: nextConfig,
   };
   return upsertDagNode(slug, merged);
 }
@@ -1649,6 +1658,14 @@ export async function writeTopology(
   };
 }
 
+export function redactTopologyForClient(topology: CanvasTopologyDoc): CanvasTopologyDoc {
+  return {
+    ...topology,
+    nodes: (topology.nodes || []).map((n) => redactNodeForClient(n)),
+    childNodes: (topology.childNodes || []).map((n) => redactNodeForClient(n)),
+  };
+}
+
 // --- Connector Snapshots ---
 
 export async function writeConnectorCache(
@@ -1658,16 +1675,18 @@ export async function writeConnectorCache(
   connectorType = "bitbucket"
 ): Promise<void> {
   const projectId = await requireProjectId(slug);
+  const status = data?.status === "error" ? "error" : "ok";
+  const errorMessage = status === "error" ? String(data?.message || "").slice(0, 500) || null : null;
   await dbQuery(
-    `INSERT INTO connector_snapshots (project_id, node_id, connector_type, payload, status, synced_at)
-     VALUES ($1,$2,$3,$4::jsonb,'ok',NOW())
+    `INSERT INTO connector_snapshots (project_id, node_id, connector_type, payload, status, error_message, synced_at)
+     VALUES ($1,$2,$3,$4::jsonb,$5,$6,NOW())
      ON CONFLICT (project_id, node_id) DO UPDATE SET
        connector_type = EXCLUDED.connector_type,
        payload = EXCLUDED.payload,
-       status = 'ok',
-       error_message = NULL,
+       status = EXCLUDED.status,
+       error_message = EXCLUDED.error_message,
        synced_at = NOW()`,
-    [projectId, nodeId, connectorType, JSON.stringify(data)]
+    [projectId, nodeId, connectorType, JSON.stringify(data), status, errorMessage]
   );
 }
 
@@ -1800,7 +1819,7 @@ export async function loadProjectSnapshot(
 
   return {
     meta,
-    topology,
+    topology: redactTopologyForClient(topology),
     nodeRegistry,
     visualSpace,
     connectorData,

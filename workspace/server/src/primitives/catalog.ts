@@ -1,6 +1,7 @@
 import type {
   AtomicPrimitiveSpec,
   DataPrimitiveId,
+  TaskMemo,
   ViewPrimitiveId,
 } from "../types.js";
 import { syncBitbucketConnector } from "../connectors/bitbucket.js";
@@ -112,11 +113,17 @@ export const DATA_PRIMITIVES: AtomicPrimitiveSpec[] = [
     accent: "cyan",
     bestFor: ["connector-hub"],
     configSchema: [
-      { key: "baseUrl", label: "服务地址", placeholder: "留空为 Cloud，或填 https://git.corp.com" },
-      { key: "projectKey", label: "Workspace / Project Key", placeholder: "MOOT", required: true },
-      { key: "repoSlug", label: "仓库 Slug", placeholder: "spark-order-hub", required: true },
+      { key: "repoUrl", label: "仓库完整地址或简写", placeholder: "完整 URL、SSH Clone 地址或 PROJECT/repo" },
+      { key: "baseUrl", label: "服务地址（可选）", placeholder: "留空读服务端 BITBUCKET_BASE_URL 或默认 Cloud" },
+      { key: "projectKey", label: "Workspace / Project Key", placeholder: "例如 TEAM 或 ~username", required: true },
+      { key: "repoSlug", label: "仓库 Slug", placeholder: "例如 spark-order-hub", required: true },
       { key: "defaultBranch", label: "默认主分支", placeholder: "main" },
+      { key: "token", label: "个人 Access Token（可选）", placeholder: "留空则使用服务端环境变量" },
       { key: "tokenEnv", label: "凭证环境变量名", placeholder: "BITBUCKET_TOKEN" },
+      { key: "username", label: "用户名（Basic Auth 可选）", placeholder: "仅 Basic Auth 时填写" },
+      { key: "password", label: "密码 / App Password（可选）", placeholder: "仅 Basic Auth 时填写" },
+      { key: "provider", label: "模式（可选）", placeholder: "server 或 cloud（自动识别）" },
+      { key: "repoKind", label: "仓库类型（自动识别）", placeholder: "project / user / cloud" },
     ],
   },
   {
@@ -156,10 +163,11 @@ export function getDataPrimitiveSpec(id: string): AtomicPrimitiveSpec | null {
 
 export async function runDataPrimitiveSync(
   dataPrimitive: DataPrimitiveId,
-  config: Record<string, any> = {}
+  config: Record<string, any> = {},
+  options?: { tasks?: TaskMemo[] }
 ): Promise<Record<string, any> | null> {
   if (dataPrimitive === "connector:bitbucket") {
-    return (await syncBitbucketConnector(config)) as unknown as Record<string, any>;
+    return (await syncBitbucketConnector(config, { tasks: options?.tasks })) as unknown as Record<string, any>;
   }
   if (dataPrimitive === "connector:webhook") {
     const endpoint = String(config.endpoint || "").trim();

@@ -371,15 +371,25 @@ export interface CanvasTopologyDoc {
   updatedAt: string;
 }
 
+export interface BitbucketReviewer {
+  name: string;
+  slug?: string;
+  approved: boolean;
+  status: 'APPROVED' | 'NEEDS_WORK' | 'UNAPPROVED' | string;
+}
+
 export interface BitbucketPullRequest {
   id: string;
   title: string;
-  state: string;
+  state: 'OPEN' | 'MERGED' | 'DECLINED' | string;
   author: string;
   sourceBranch: string;
   targetBranch: string;
   url?: string;
+  createdAt?: string;
   updatedAt?: string;
+  commentCount?: number;
+  reviewers?: BitbucketReviewer[];
   linkedTaskIds: string[];
 }
 
@@ -387,6 +397,11 @@ export interface BitbucketBranch {
   name: string;
   isDefault?: boolean;
   latestCommit?: string;
+  latestCommitMessage?: string;
+  latestCommitAuthor?: string;
+  latestCommitAt?: string;
+  associatedPrId?: string;
+  associatedPrState?: 'OPEN' | 'MERGED' | 'DECLINED' | string;
   linkedTaskIds: string[];
 }
 
@@ -395,7 +410,36 @@ export interface BitbucketCommit {
   message: string;
   author: string;
   date?: string;
+  branchHints?: string[];
   linkedTaskIds: string[];
+}
+
+export interface BitbucketRepoInfo {
+  name: string;
+  projectKey: string;
+  slug: string;
+  repoKind?: 'project' | 'user' | 'cloud';
+  defaultBranch: string;
+  browseUrl?: string;
+  description?: string;
+}
+
+export interface BitbucketAuthSummary {
+  hasToken: boolean;
+  hasNodeToken: boolean;
+  usingServerToken: boolean;
+  authKind: 'bearer' | 'basic' | 'none';
+  hasServerDefaultBaseUrl: boolean;
+  serverDefaultBaseUrlHint?: string;
+}
+
+export interface BitbucketSyncCounts {
+  branches: number;
+  pullRequestsTotal: number;
+  openPrs: number;
+  mergedPrs: number;
+  declinedPrs: number;
+  commits: number;
 }
 
 export interface BitbucketSyncData {
@@ -404,6 +448,11 @@ export interface BitbucketSyncData {
   syncedAt: string;
   repoDisplay: string;
   defaultBranch: string;
+  baseUrl?: string;
+  browseUrl?: string;
+  repo?: BitbucketRepoInfo;
+  counts?: BitbucketSyncCounts;
+  auth?: BitbucketAuthSummary;
   message?: string;
   pullRequests: BitbucketPullRequest[];
   branches: BitbucketBranch[];

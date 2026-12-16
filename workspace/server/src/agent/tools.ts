@@ -38,6 +38,7 @@ import {
   readTask,
   readTopology,
   recordAuditEvent,
+  redactTopologyForClient,
   undoLastMutation,
   updateProjectMeta,
   upsertDagEdge,
@@ -87,6 +88,10 @@ import {
 import type { LockHolderSource } from "../types.js";
 import { getSkillById, listAllSkills } from "../store/skill-store.js";
 import { sseHub } from "../sse/hub.js";
+import {
+  normalizeBitbucketConfigForStorage,
+  parseBitbucketTarget,
+} from "../connectors/bitbucket.js";
 
 export interface MootToolContext {
   slug: string;
@@ -528,7 +533,9 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           readTopology(ctx.slug),
           readAllConnectorCaches(ctx.slug),
         ]);
-        return textResult(JSON.stringify({ topology, connectors: caches }, null, 2));
+        return textResult(
+          JSON.stringify({ topology: redactTopologyForClient(topology), connectors: caches }, null, 2)
+        );
       },
     },
     {
@@ -586,10 +593,16 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
             ? `node-${type}`
             : `node-${type}-${Date.now().toString(36).slice(-4)}`);
 
-        const cleanConfig = sanitizeNodeConfig(blueprint, {
-          ...(existingIdx >= 0 ? topology.nodes[existingIdx].config : {}),
-          ...(params.config || {}),
-        });
+        const cleanConfig =
+          type === "bitbucket"
+            ? normalizeBitbucketConfigForStorage(
+                existingIdx >= 0 ? topology.nodes[existingIdx].config || {} : {},
+                params.config || {}
+              )
+            : sanitizeNodeConfig(blueprint, {
+                ...(existingIdx >= 0 ? topology.nodes[existingIdx].config : {}),
+                ...(params.config || {}),
+              });
 
         const defaultSize = blueprint.defaultSize || { w: 304, h: 252 };
         const pos =
@@ -602,7 +615,7 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
 
         const autoSubtitle =
           type === "bitbucket"
-            ? [cleanConfig.projectKey, cleanConfig.repoSlug].filter(Boolean).join("/") || "未绑定仓库"
+            ? parseBitbucketTarget(cleanConfig).repoDisplay || "未绑定仓库"
             : blueprint.defaultSubtitle || blueprint.name;
 
         const nextNode: SpatialFlowNode = {
@@ -662,7 +675,8 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         await autoLayoutProjectCanvas(ctx.slug, { parentNodeId: null, force: true });
 
         if (blueprint.hasConnector || blueprint.connectorType) {
-          const syncData = await runNodeConnectorSync(nextNode);
+          const tasks = await listTasks(ctx.slug);
+          const syncData = await runNodeConnectorSync(nextNode, { tasks });
           if (syncData) {
             await writeConnectorCache(ctx.slug, nodeId, syncData, blueprint.connectorType || type);
           }
@@ -1118,7 +1132,8 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
         const topology = await readTopology(ctx.slug);
         const node = topology.nodes.find((n) => n.id === params.node_id);
         if (!node) return textResult(`未找到节点 ${params.node_id}`, {}, true);
-        const syncData = await runNodeConnectorSync(node);
+        const tasks = await listTasks(ctx.slug);
+        const syncData = await runNodeConnectorSync(node, { tasks });
         if (!syncData) return textResult(`节点 ${params.node_id} 未绑定外部连接器`, {}, true);
         await writeConnectorCache(ctx.slug, node.id, syncData, node.type);
         await emitMutation(
@@ -1130,7 +1145,11 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
           {},
           [node.id]
         );
-        return textResult(`已同步「${node.title}」最新数据。`, { boardsAffected: ["topology"] });
+        return textResult(
+          syncData.message || `已同步「${node.title}」最新数据。`,
+          { boardsAffected: ["topology"] },
+          syncData.status === "error"
+        );
       },
     },
 
