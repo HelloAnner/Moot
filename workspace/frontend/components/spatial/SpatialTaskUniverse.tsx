@@ -618,7 +618,7 @@ export function SpatialTaskUniverse({
                         >
                           {shortMemberName(task.assignee).slice(0, 1).toUpperCase()}
                         </span>
-                        <span className="max-w-[56px] truncate">
+                        <span className="max-w-[68px] truncate">
                           {shortMemberName(task.assignee)}
                         </span>
                       </span>

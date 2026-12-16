@@ -1498,7 +1498,7 @@ export async function autoLayoutProjectCanvas(
       mode: "l2-domain",
       nodes: layoutInputs,
       edges: layoutEdges,
-      gapX: 124,
+      gapX: 156,
       gapY: 50,
       defaultWidth: 290,
       defaultHeight: 184,

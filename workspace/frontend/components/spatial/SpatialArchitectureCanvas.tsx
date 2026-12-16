@@ -284,7 +284,7 @@ export function SpatialArchitectureCanvas({
       mode: drillDomain ? 'l2-domain' : 'dag',
       nodes: layoutNodes,
       edges: layoutEdges,
-      gapX: drillDomain ? 124 : 112,
+      gapX: drillDomain ? 156 : 112,
       gapY: 50,
       defaultWidth: activeW,
       defaultHeight: activeH,
@@ -728,11 +728,7 @@ export function SpatialArchitectureCanvas({
             const isIncident = Boolean(
               activeFocusId && (edge.from === activeFocusId || edge.to === activeFocusId)
             );
-            const isHighlighted =
-              workingArchitecture ||
-              isIncident ||
-              updatedEntityIds.has(edge.from) ||
-              updatedEntityIds.has(edge.to);
+            const isHighlighted = workingArchitecture || isIncident;
 
             // Swan Song quietness at rest:
             // - Primary forward DAG edges stay serenely visible

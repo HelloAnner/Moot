@@ -959,7 +959,7 @@ function computeL2DomainLayout(
     (e) => structuralIds.has(e.from) && structuralIds.has(e.to)
   );
   const compLayout = computeGenericDagLayout(structuralNodes, structuralEdges, {
-    gapX: options.gapX ?? 124,
+    gapX: options.gapX ?? 156,
     gapY: options.gapY ?? 50,
     defaultWidth: options.defaultWidth ?? 290,
     defaultHeight: options.defaultHeight ?? 184,
@@ -1262,6 +1262,8 @@ export function routeSpatialEdges(
   let gutterCount = 0;
   const topPortUse = new Map<string, number>();
   const bottomPortUse = new Map<string, number>();
+  const elbowIncomingCount = new Map<string, number>();
+  const elbowOutgoingCount = new Map<string, number>();
 
   const clampPortX = (node: RectBox, rawX: number): number =>
     Math.max(node.x + 24, Math.min(node.x + node.w - 24, rawX));
@@ -1614,13 +1616,14 @@ export function routeSpatialEdges(
 
     const isSpine = mode === "l0-root" && isL0SpinePrimaryEdge(src, dst, edge);
     const isFeedback = edge.kind === "feedback" || feedbackEdgeIds.has(edge.id);
+    const isSharedCrossCut = edge.kind === "shared";
     const isDocEdge = src.type === "document" || dst.type === "document";
     const baseTier: "primary" | "secondary" =
       mode === "l0-root"
         ? isSpine
           ? "primary"
           : "secondary"
-        : isFeedback || isDocEdge
+        : isFeedback || isSharedCrossCut || isDocEdge
         ? "secondary"
         : "primary";
 
@@ -1687,24 +1690,33 @@ export function routeSpatialEdges(
 
     // 3. Clean Open L-Elbow when strictly separated vertically AND horizontally (e.g., PRD bottom -> Mailbox left)
     // Prioritized over diagonal S-curves so auxiliary rows never invade the main spine's horizontal channel!
+    // Converging elbows onto the same target stagger cleanly along distinct Y tracks so parallel lines never merge.
+    const isWideSkipOrShared = dst.x - (src.x + src.w) > 200 || edge.kind === "shared";
+    const elbowStagger = [0, -16, 16, -32, 32];
     if (dst.y >= src.y + src.h + 16 && dst.x > src.x + src.w - 10) {
+      const inIdx = elbowIncomingCount.get(dst.id) || 0;
+      const trackY = Math.max(
+        dst.y + 22,
+        Math.min(dst.y + dst.h - 22, Math.round(dyCenter + elbowStagger[inIdx % elbowStagger.length]))
+      );
       const elbow1 = buildRoundedPolylinePath(
         [
           { x: sxCenter, y: src.y + src.h },
-          { x: sxCenter, y: dyCenter },
-          { x: dst.x, y: dyCenter },
+          { x: sxCenter, y: trackY },
+          { x: dst.x, y: trackY },
         ],
         16
       );
       if (!polylineHitsObstacles(elbow1.sampled, obstacles, obstaclePad)) {
+        elbowIncomingCount.set(dst.id, inIdx + 1);
         routed.push({
           edge,
-          tier: baseTier,
+          tier: isWideSkipOrShared ? "secondary" : baseTier,
           routeKind: "elbow",
           path: elbow1.path,
           points: elbow1.sampled,
           labelX: (sxCenter + dst.x) / 2,
-          labelY: dyCenter,
+          labelY: trackY,
           dashed,
           color,
           dur,
@@ -1713,23 +1725,29 @@ export function routeSpatialEdges(
       }
     }
     if (src.y >= dst.y + dst.h + 16 && dst.x > src.x + src.w - 10) {
+      const outIdx = elbowOutgoingCount.get(src.id) || 0;
+      const trackY = Math.max(
+        src.y + 22,
+        Math.min(src.y + src.h - 22, Math.round(syCenter + elbowStagger[outIdx % elbowStagger.length]))
+      );
       const elbow2 = buildRoundedPolylinePath(
         [
-          { x: src.x + src.w, y: syCenter },
-          { x: dxCenter, y: syCenter },
+          { x: src.x + src.w, y: trackY },
+          { x: dxCenter, y: trackY },
           { x: dxCenter, y: dst.y + dst.h },
         ],
         16
       );
       if (!polylineHitsObstacles(elbow2.sampled, obstacles, obstaclePad)) {
+        elbowOutgoingCount.set(src.id, outIdx + 1);
         routed.push({
           edge,
-          tier: baseTier,
+          tier: isWideSkipOrShared ? "secondary" : baseTier,
           routeKind: "elbow",
           path: elbow2.path,
           points: elbow2.sampled,
           labelX: (src.x + src.w + dxCenter) / 2,
-          labelY: syCenter,
+          labelY: trackY,
           dashed,
           color,
           dur,

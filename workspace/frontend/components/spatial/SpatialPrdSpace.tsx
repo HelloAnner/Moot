@@ -59,20 +59,68 @@ interface OutlineItem {
   linkedTasks: TaskMemo[];
 }
 
+function stripHeadingMarkdown(raw: string): string {
+  return raw
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/<\/?(?:b|strong|code)>/gi, '')
+    .trim();
+}
+
+/**
+ * Normalizes common GitHub-flavored inline HTML wrappers (<details>, <summary>, <b>, <br>)
+ * outside fenced code blocks into clean Markdown so long specs render without raw tags.
+ */
+function normalizeMarkdownInlineHtml(markdown: string): string {
+  if (!markdown || !/<(?:details|summary|b|strong|br)\b/i.test(markdown)) return markdown;
+  const lines = markdown.split('\n');
+  let inFence = false;
+  const out: string[] = [];
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+    if (/^\s*<\/?details[^>]*>\s*$/i.test(line)) {
+      continue;
+    }
+    const summaryMatch = line.match(/^\s*<summary[^>]*>([\s\S]*?)<\/summary>\s*$/i);
+    if (summaryMatch) {
+      const inner = summaryMatch[1]
+        .replace(/<\/?(?:b|strong)>/gi, '')
+        .replace(/<\/?code>/gi, '`')
+        .trim();
+      if (inner) out.push(`**${inner}**\n`);
+      continue;
+    }
+    out.push(
+      line
+        .replace(/<\/?(?:b|strong)>/gi, '**')
+        .replace(/<br\s*\/?>/gi, '  \n')
+    );
+  }
+  return out.join('\n');
+}
+
 function parseAnchorFromHeading(raw: string): { cleanTitle: string; anchorId: string } {
   const m = raw.match(/\{#([a-zA-Z0-9_-]+)\}\s*$/);
   if (m) {
     return {
-      cleanTitle: raw.replace(/\s*\{#[a-zA-Z0-9_-]+\}\s*$/, '').trim(),
+      cleanTitle: stripHeadingMarkdown(raw.replace(/\s*\{#[a-zA-Z0-9_-]+\}\s*$/, '')),
       anchorId: m[1],
     };
   }
-  const slug = raw
-    .trim()
+  const cleanTitle = stripHeadingMarkdown(raw);
+  const slug = cleanTitle
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
     .replace(/^-|-$/g, '');
-  return { cleanTitle: raw.trim(), anchorId: slug || 'section' };
+  return { cleanTitle, anchorId: slug || 'section' };
 }
 
 function extractText(children: React.ReactNode): string {
@@ -244,7 +292,7 @@ export function SpatialPrdSpace({
         .filter((t) => t.level >= 1 && t.level <= 3)
         .map((t) => ({
           id: t.slug,
-          title: t.heading,
+          title: stripHeadingMarkdown(t.heading),
           level: t.level,
           linkedDomains: domains.filter((d) => d.prd_refs.includes(t.slug)),
           linkedTasks: tasks.filter((tk) => tk.prd_refs.includes(t.slug)),
@@ -364,10 +412,10 @@ export function SpatialPrdSpace({
       className="spatial-universe moot-scroll relative h-full w-full overflow-y-auto px-6 pb-44 pt-20"
     >
       <div className="mx-auto flex max-w-[1040px] items-start justify-center gap-12">
-        {/* Borderless Luminous Alabaster Reading Sheet */}
+        {/* Borderless Luminous Alabaster Reading Sheet (solid bg-white avoids compositor stalls on multi-thousand-line docs) */}
         <article
           data-working={working ? 'true' : 'false'}
-          className={`relative w-full max-w-[720px] rounded-[28px] bg-white/95 px-10 py-11 shadow-[0_32px_90px_-34px_rgba(15,23,42,0.12),0_2px_10px_-2px_rgba(15,23,42,0.03)] backdrop-blur-md transition-all sm:px-14 sm:py-13 ${
+          className={`relative w-full max-w-[720px] rounded-[28px] bg-white px-10 py-11 shadow-[0_32px_90px_-34px_rgba(15,23,42,0.12),0_2px_10px_-2px_rgba(15,23,42,0.03)] transition-shadow sm:px-14 sm:py-13 ${
             working
               ? 'spatial-node-working'
               : recentlyUpdated
@@ -547,7 +595,7 @@ export function SpatialPrdSpace({
                         ),
                       }}
                     >
-                      {sec.contentMd}
+                      {normalizeMarkdownInlineHtml(sec.contentMd)}
                     </ReactMarkdown>
                   </section>
                 ))
@@ -625,7 +673,7 @@ export function SpatialPrdSpace({
                     ),
                   }}
                 >
-                  {renderedMarkdown}
+                  {normalizeMarkdownInlineHtml(renderedMarkdown)}
                 </ReactMarkdown>
               )}
               {documentSummary && chunkedSections.length < documentSummary.sectionCount && (

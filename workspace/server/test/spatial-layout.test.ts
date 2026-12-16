@@ -338,9 +338,22 @@ test("Complex 8-domain multi-layer architecture DAG: zero overlap, collision-fre
       `8-domain edge ${r.edge.id} (${r.routeKind}) pierced an intermediate domain card`
     );
   }
-  // Feedback return edges & outer-corridor skip edges should be classified as secondary
+  // Feedback return edges, outer-corridor skip edges, and shared cross-cutting elbows should be secondary
   const pushEdge = routed.find((r) => r.edge.id === "e11")!;
   assert.equal(pushEdge.tier, "secondary");
+  const sharedEdges = routed.filter((r) => r.edge.kind === "shared");
+  for (const se of sharedEdges) {
+    assert.equal(se.tier, "secondary", `shared edge ${se.edge.id} should stay quiet at rest`);
+  }
+  const sharedElbows = sharedEdges.filter((r) => r.routeKind === "elbow");
+  if (sharedElbows.length >= 2) {
+    const endYs = new Set(sharedElbows.map((r) => Math.round(r.points[r.points.length - 1].y)));
+    assert.equal(
+      endYs.size,
+      sharedElbows.length,
+      "converging L-elbows onto the same target must stagger onto distinct horizontal tracks"
+    );
+  }
 });
 
 test("L2 Domain mode separates 5 sub-modules in upper DAG and 10 design docs in balanced lower gallery shelf", () => {
@@ -374,7 +387,7 @@ test("L2 Domain mode separates 5 sub-modules in upper DAG and 10 design docs in 
     mode: "l2-domain",
     nodes: [...comps, ...docs],
     edges,
-    gapX: 124,
+    gapX: 156,
     gapY: 50,
     defaultWidth: 290,
     defaultHeight: 184,
