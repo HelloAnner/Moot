@@ -9,6 +9,7 @@ import type {
   ConnectorCatalogItem,
   DocumentSection,
   DocumentSummary,
+  DropCanvasFileResponse,
   NodeRecord,
   PrdUploadResult,
   ProjectMember,
@@ -17,6 +18,7 @@ import type {
   ProjectUploadRecord,
   PublicUser,
   SkillSummary,
+  SpatialFlowNode,
   VisualSpaceConfig,
 } from './moot-studio-types';
 
@@ -134,6 +136,76 @@ export const studioApi = {
       }
       xhr.send(form);
     }),
+
+  dropCanvasFile: (
+    slug: string,
+    file: File,
+    opts?: {
+      parentNodeId?: string | null;
+      scope?: string;
+      dropX?: number;
+      dropY?: number;
+    },
+    onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void
+  ): Promise<DropCanvasFileResponse> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/v1/projects/${encodeURIComponent(slug)}/canvas/drop-file`);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed as DropCanvasFileResponse);
+          } else {
+            reject(new Error(parsed?.error || `拖入生成节点失败 (${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`拖入生成节点失败 (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('网络中断，拖入文件失败'));
+      const form = new FormData();
+      form.append('file', file);
+      if (opts?.parentNodeId) form.append('parentNodeId', opts.parentNodeId);
+      if (opts?.scope) form.append('scope', opts.scope);
+      if (typeof opts?.dropX === 'number' && Number.isFinite(opts.dropX)) {
+        form.append('dropX', String(Math.round(opts.dropX)));
+      }
+      if (typeof opts?.dropY === 'number' && Number.isFinite(opts.dropY)) {
+        form.append('dropY', String(Math.round(opts.dropY)));
+      }
+      xhr.send(form);
+    }),
+
+  patchCanvasNode: (
+    slug: string,
+    nodeId: string,
+    patch: {
+      title?: string;
+      subtitle?: string;
+      position?: { x: number; y: number };
+      config?: Record<string, any>;
+    }
+  ) =>
+    apiFetch<{ node: SpatialFlowNode }>(
+      `/v1/projects/${encodeURIComponent(slug)}/canvas/nodes/${encodeURIComponent(nodeId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  deleteCanvasNode: (slug: string, nodeId: string) =>
+    apiFetch<{ ok: boolean; deletedNodeId: string }>(
+      `/v1/projects/${encodeURIComponent(slug)}/canvas/nodes/${encodeURIComponent(nodeId)}`,
+      { method: 'DELETE' }
+    ),
 
   markMailboxRead: (slug: string, letterId: string) =>
     apiFetch<{ ok: boolean }>(

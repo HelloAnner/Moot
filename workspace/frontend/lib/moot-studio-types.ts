@@ -324,6 +324,17 @@ export interface MoleculeNodeData {
   updatedAt?: string;
 }
 
+export type SpatialNodeLifecycleStatus = 'analyzing' | 'materialized' | 'error';
+
+export type DocumentCategory =
+  | 'prd'
+  | 'architecture'
+  | 'design'
+  | 'api_spec'
+  | 'dev_note'
+  | 'meeting'
+  | 'reference';
+
 export interface SpatialFlowNode {
   id: string;
   type: FlowNodeType;
@@ -333,6 +344,9 @@ export interface SpatialFlowNode {
   accent?: SpatialNodeAccent;
   position: { x: number; y: number };
   size?: { w: number; h: number };
+  status?: SpatialNodeLifecycleStatus;
+  uploadId?: string | null;
+  documentId?: string | null;
   config?: Record<string, any>;
 }
 
@@ -430,14 +444,24 @@ export interface ArchitectureComponent {
 export interface PrdUploadResult {
   upload?: ProjectUploadRecord;
   document?: DocumentSummary;
-  kind: 'zip' | 'markdown' | 'image' | 'file';
+  kind: 'zip' | 'markdown' | 'image' | 'pdf' | 'spec' | 'file';
   fileName: string;
+  fileExt?: string;
   sizeBytes: number;
   prdChars?: number;
   sections?: Array<{ id: string; title: string; level: number }>;
   imageCount: number;
   imagePaths: string[];
+  primaryBlobKey?: string;
+  inferredTitle?: string;
   summaryText: string;
+}
+
+export interface DropCanvasFileResponse {
+  node: SpatialFlowNode;
+  upload: PrdUploadResult;
+  document: DocumentSummary | null;
+  job: ActiveSpatialJob | null;
 }
 
 export interface ActiveSpatialJob {
@@ -460,6 +484,7 @@ export interface SpatialFocusContext {
   scopeType:
     | 'root'
     | 'prd'
+    | 'document'
     | 'architecture'
     | 'domain'
     | 'component'
@@ -478,6 +503,7 @@ export interface SpatialFocusContext {
 export type SpatialView =
   | { kind: 'root' }
   | { kind: 'prd'; anchor?: string }
+  | { kind: 'document'; nodeId: string; anchor?: string }
   | { kind: 'architecture' }
   | { kind: 'domain'; domainId: string }
   | { kind: 'tasks' }

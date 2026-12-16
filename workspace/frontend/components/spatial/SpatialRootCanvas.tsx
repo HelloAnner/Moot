@@ -1,17 +1,21 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
   BookOpen,
   Compass,
+  FileArchive,
   FileCode2,
+  FileText,
   GitBranch,
   GitPullRequest,
   Inbox,
   Kanban,
   Layers,
+  Sparkles,
+  Upload,
 } from 'lucide-react';
 import type {
   BitbucketSyncData,
@@ -42,6 +46,7 @@ interface SpatialRootCanvasProps {
   onViewportModifiedChange?: (modified: boolean) => void;
   onSelectNode: (node: SpatialFlowNode | null) => void;
   onEnterView: (view: SpatialView) => void;
+  onDropFiles?: (files: File[], worldPos?: { x: number; y: number }) => void;
 }
 
 const DOMAIN_DOT_COLOR: Record<DomainColorToken, string> = {
@@ -63,6 +68,19 @@ const ACCENT_GRADIENT: Record<SpatialNodeAccent, string> = {
   rose: 'from-[#e11d48] to-[#f97316]',
 };
 
+const DOC_CATEGORY_META: Record<
+  string,
+  { label: string; bg: string; text: string; iconBg: string }
+> = {
+  prd: { label: '需求补充', bg: 'bg-[#eff4ff]', text: 'text-[#2557d6]', iconBg: 'bg-[#eff4ff] text-[#3f76ff]' },
+  architecture: { label: '架构设计', bg: 'bg-[#f0fdf4]', text: 'text-[#15803d]', iconBg: 'bg-[#f0fdf4] text-[#16a34a]' },
+  design: { label: '技术方案', bg: 'bg-[#eef2ff]', text: 'text-[#4338ca]', iconBg: 'bg-[#eef2ff] text-[#4f46e5]' },
+  api_spec: { label: '接口规格', bg: 'bg-[#ecfeff]', text: 'text-[#0e7490]', iconBg: 'bg-[#ecfeff] text-[#0891b2]' },
+  meeting: { label: '评审决策', bg: 'bg-[#fffbeb]', text: 'text-[#b45309]', iconBg: 'bg-[#fffbeb] text-[#d97706]' },
+  reference: { label: '参考资料', bg: 'bg-[#f1f5f9]', text: 'text-[#475569]', iconBg: 'bg-[#f1f5f9] text-[#475569]' },
+  dev_note: { label: '研发文档', bg: 'bg-[#eff4ff]', text: 'text-[#2557d6]', iconBg: 'bg-[#eff4ff] text-[#3f76ff]' },
+};
+
 const EDGE_DEFAULT_COLOR: Record<string, string> = {
   flow: '#3f76ff',
   sync: '#d97706',
@@ -71,13 +89,23 @@ const EDGE_DEFAULT_COLOR: Record<string, string> = {
   webhook: '#0891b2',
 };
 
+const BUILTIN_CRAFTED_TYPES = new Set([
+  'prd',
+  'architecture',
+  'mailbox',
+  'tasks',
+  'bitbucket',
+  'document',
+]);
+
 function nodeDims(n: SpatialFlowNode): { w: number; h: number } {
   if (n.size?.w && n.size?.h) return n.size;
-  if (n.type === 'tasks') return { w: 312, h: 388 };
-  if (n.type === 'architecture') return { w: 340, h: 256 };
-  if (n.type === 'mailbox') return { w: 340, h: 214 };
-  if (n.type === 'bitbucket') return { w: 300, h: 248 };
-  return { w: 284, h: 248 };
+  if (n.type === 'tasks') return { w: 332, h: 420 };
+  if (n.type === 'architecture') return { w: 344, h: 268 };
+  if (n.type === 'mailbox') return { w: 344, h: 232 };
+  if (n.type === 'bitbucket') return { w: 304, h: 280 };
+  if (n.type === 'document') return { w: 288, h: 218 };
+  return { w: 292, h: 276 };
 }
 
 function boardForNode(n: SpatialFlowNode): BoardId {
@@ -90,11 +118,18 @@ function boardForNode(n: SpatialFlowNode): BoardId {
 
 function viewForNode(n: SpatialFlowNode): SpatialView {
   if (n.type === 'prd') return { kind: 'prd' };
+  if (n.type === 'document') return { kind: 'document', nodeId: n.id };
   if (n.type === 'architecture') return { kind: 'architecture' };
   if (n.type === 'mailbox') return { kind: 'mailbox' };
   if (n.type === 'tasks') return { kind: 'tasks' };
   if (n.type === 'bitbucket') return { kind: 'bitbucket', nodeId: n.id };
   return { kind: 'molecule', nodeId: n.id };
+}
+
+function formatCharsShort(chars: number): string {
+  if (chars >= 10000) return `${(chars / 10000).toFixed(1)}万字`;
+  if (chars >= 1000) return `${(chars / 1000).toFixed(1)}k字`;
+  return `${chars}字`;
 }
 
 interface RoutedFlowEdge {
@@ -112,10 +147,10 @@ function routeDynamicEdges(
   edges: SpatialFlowEdge[]
 ): RoutedFlowEdge[] {
   const map = new Map(nodes.map((n) => [n.id, n]));
-  const minTopY = nodes.reduce((min, n) => Math.min(min, n.position.y), 20);
+  const minTopY = nodes.reduce((min, n) => Math.min(min, n.position.y), 12);
   let feedbackLane = 0;
 
-  return edges
+  const routed = edges
     .map((edge, idx) => {
       const src = map.get(edge.from);
       const dst = map.get(edge.to);
@@ -133,14 +168,14 @@ function routeDynamicEdges(
       const dashed = Boolean(edge.dashed ?? (edge.kind === 'event' || edge.kind === 'feedback'));
       const dur = `${(2.9 + (idx % 4) * 0.45).toFixed(1)}s`;
 
-      // Backward or explicit feedback arcs route gracefully OVER the top of all nodes in staggered lanes
-      if (edge.kind === 'feedback' || dx < -sDim.w * 0.85) {
+      // Explicit feedback arcs route gracefully OVER the top of all nodes in staggered lanes
+      if (edge.kind === 'feedback') {
         const lane = feedbackLane++;
         const startX = src.position.x + sDim.w / 2;
         const startY = src.position.y;
         const endX = dst.position.x + dDim.w / 2;
         const endY = dst.position.y;
-        const apexY = minTopY - 48 - lane * 44;
+        const apexY = minTopY - 46 - lane * 44;
         const avgEndY = (startY + endY) / 2;
         const ctrlY = (apexY - 0.25 * avgEndY) / 0.75;
         return {
@@ -154,33 +189,34 @@ function routeDynamicEdges(
         };
       }
 
-      // Vertical neighbor connection (same column, e.g. Architecture <-> Mailbox)
-      if (Math.abs(dx) < Math.max(sDim.w, dDim.w) * 0.45) {
+      // Vertical neighbor connection (roughly aligned vertically, e.g., Arch <-> Mailbox or Doc below PRD)
+      if (Math.abs(dx) < Math.max(sDim.w, dDim.w) * 0.52) {
         const x1 = sx;
         const y1 = dy >= 0 ? src.position.y + sDim.h : src.position.y;
         const x2 = tx;
         const y2 = dy >= 0 ? dst.position.y : dst.position.y + dDim.h;
-        const cy1 = y1 + (y2 - y1) * 0.45;
-        const cy2 = y2 - (y2 - y1) * 0.45;
+        const cy1 = y1 + (y2 - y1) * 0.46;
+        const cy2 = y2 - (y2 - y1) * 0.46;
         return {
           edge,
           path: `M ${x1} ${y1} C ${x1} ${cy1}, ${x2} ${cy2}, ${x2} ${y2}`,
           color,
           labelX: (x1 + x2) / 2,
           labelY: (y1 + y2) / 2,
-          dur: '2.5s',
+          dur: '2.6s',
           dashed,
         };
       }
 
-      // Standard smooth horizontal S-curve with gentle port separation when multiple edges share a node
+      // Smooth horizontal S-curve (works cleanly both left->right and right->left for dynamic nodes)
       const forward = dx >= 0;
       const x1 = forward ? src.position.x + sDim.w : src.position.x;
       const x2 = forward ? dst.position.x : dst.position.x + dDim.w;
-      const y1 = sy + (dy > 60 ? 38 : dy < -60 ? -38 : 0);
-      const y2 = ty + (dy > 60 ? -24 : dy < -60 ? 24 : 0);
-      const c1 = x1 + (x2 - x1) * 0.48;
-      const c2 = x2 - (x2 - x1) * 0.48;
+      const y1 = sy + (dy > 70 ? 34 : dy < -70 ? -34 : 0);
+      const y2 = ty + (dy > 70 ? -24 : dy < -70 ? 24 : 0);
+      const span = Math.max(Math.abs(x2 - x1) * 0.46, 48);
+      const c1 = forward ? x1 + span : x1 - span;
+      const c2 = forward ? x2 - span : x2 + span;
       return {
         edge,
         path: `M ${x1} ${y1} C ${c1} ${y1}, ${c2} ${y2}, ${x2} ${y2}`,
@@ -192,6 +228,19 @@ function routeDynamicEdges(
       };
     })
     .filter(Boolean) as RoutedFlowEdge[];
+
+  // Gentle vertical de-overlap for edge pills that land very close to each other
+  for (let i = 0; i < routed.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (
+        Math.abs(routed[i].labelX - routed[j].labelX) < 84 &&
+        Math.abs(routed[i].labelY - routed[j].labelY) < 22
+      ) {
+        routed[i].labelY += 22;
+      }
+    }
+  }
+  return routed;
 }
 
 function extractPrdMeta(prd: string) {
@@ -217,9 +266,10 @@ function extractContractHeadings(contracts: string): string[] {
 }
 
 /**
- * 100% Config-Driven Dynamic Root Spatial Canvas:
- * - Zero hardcoded nodes or pipelines; renders snapshot.topology.nodes & edges dynamically.
- * - Supports all registered Level-0 node types (prd, architecture, mailbox, tasks, bitbucket, ...).
+ * L0 Panoramic R&D Spatial Canvas:
+ * - Static Pure-Code Hand-Crafted Components (PRD, Architecture, Mailbox, Tasks, Bitbucket, Document)
+ * - 100% Dynamic PostgreSQL-Driven Multi-Layer DAG (nodes, positions, logical edges)
+ * - Native Drag-and-Drop Local File -> Instant Document Node -> Async Moot Global DAG Integration
  */
 export function SpatialRootCanvas({
   snapshot,
@@ -232,9 +282,16 @@ export function SpatialRootCanvas({
   onViewportModifiedChange,
   onSelectNode,
   onEnterView,
+  onDropFiles,
 }: SpatialRootCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [dropGhost, setDropGhost] = useState<{
+    screenX: number;
+    screenY: number;
+    worldX: number;
+    worldY: number;
+  } | null>(null);
 
   const nodes = snapshot.topology?.nodes || [];
   const edges = snapshot.topology?.edges || [];
@@ -266,17 +323,17 @@ export function SpatialRootCanvas({
         maxY = Math.max(maxY, n.position.y + dim.h);
       }
       for (const r of routedEdges) {
-        minY = Math.min(minY, r.labelY - 20);
-        maxY = Math.max(maxY, r.labelY + 20);
+        minY = Math.min(minY, r.labelY - 22);
+        maxY = Math.max(maxY, r.labelY + 22);
       }
       return {
         minX,
         minY,
-        contentW: Math.max(maxX - minX, 500),
-        contentH: Math.max(maxY - minY, 340),
-        padX: 88,
+        contentW: Math.max(maxX - minX, 560),
+        contentH: Math.max(maxY - minY, 360),
+        padX: 76,
         padTop: 72,
-        padBottom: 176,
+        padBottom: 174,
       };
     },
     [nodesLayoutKey, edges.length],
@@ -284,11 +341,46 @@ export function SpatialRootCanvas({
     onViewportModifiedChange
   );
 
-  const prdMeta = useMemo(() => extractPrdMeta(snapshot.prd), [snapshot.prd]);
+  const prdSummary = snapshot.documentSummaries?.['node-prd'] || null;
+  const prdMeta = useMemo(() => {
+    if (prdSummary && prdSummary.sectionCount > 0) {
+      const headingSections = prdSummary.toc
+        .filter((t) => t.level >= 2)
+        .map((t) => t.heading);
+      return {
+        title: prdSummary.title,
+        sections: headingSections.length > 0 ? headingSections : prdSummary.toc.map((t) => t.heading),
+        images: prdSummary.assetCount,
+        chars: prdSummary.totalChars,
+        sectionCount: prdSummary.sectionCount,
+        version: prdSummary.version,
+      };
+    }
+    const parsed = extractPrdMeta(snapshot.prd);
+    return { ...parsed, sectionCount: parsed.sections.length, version: 1 };
+  }, [prdSummary, snapshot.prd]);
+
   const contractTitles = useMemo(
     () => extractContractHeadings(snapshot.contracts),
     [snapshot.contracts]
   );
+
+  const conflictAssignees = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of snapshot.conflicts) {
+      s.add(c.assigneeA);
+      s.add(c.assigneeB);
+    }
+    return s;
+  }, [snapshot.conflicts]);
+
+  const memberColorMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const mem of snapshot.meta.members || []) {
+      m.set(mem.name, mem.avatarColor);
+    }
+    return m;
+  }, [snapshot.meta.members]);
 
   const taskStats = useMemo(() => {
     const total = snapshot.tasks.length;
@@ -296,6 +388,29 @@ export function SpatialRootCanvas({
     const inProgress = snapshot.tasks.filter((t) => t.status === 'in_progress').length;
     const ready = snapshot.tasks.filter((t) => t.status === 'ready').length;
     const blocked = snapshot.tasks.filter((t) => t.status === 'review_or_blocked').length;
+
+    const byPersonMap = new Map<
+      string,
+      { name: string; active: number; done: number; total: number; color: string }
+    >();
+    for (const t of snapshot.tasks) {
+      const name = t.assignee || '待认领';
+      const cur = byPersonMap.get(name) || {
+        name,
+        active: 0,
+        done: 0,
+        total: 0,
+        color: memberColorMap.get(name) || '#64748b',
+      };
+      cur.total += 1;
+      if (t.status === 'in_progress') cur.active += 1;
+      if (t.status === 'done') cur.done += 1;
+      byPersonMap.set(name, cur);
+    }
+    const byPerson = Array.from(byPersonMap.values()).sort(
+      (a, b) => b.active - a.active || b.total - a.total
+    );
+
     const preview = [
       ...snapshot.tasks.filter((t) => t.status === 'in_progress'),
       ...snapshot.tasks.filter((t) => t.status === 'ready'),
@@ -303,19 +418,34 @@ export function SpatialRootCanvas({
       ...snapshot.tasks.filter((t) => t.status === 'backlog'),
       ...snapshot.tasks.filter((t) => t.status === 'done'),
     ].slice(0, 4);
-    return { total, done, inProgress, ready, blocked, preview };
-  }, [snapshot.tasks]);
+    return { total, done, inProgress, ready, blocked, byPerson, preview };
+  }, [snapshot.tasks, memberColorMap]);
 
   const totalComponents = useMemo(
     () => snapshot.architecture.domains.reduce((acc, d) => acc + (d.components?.length || 0), 0),
     [snapshot.architecture.domains]
   );
 
+  const archChildDocCount = useMemo(() => {
+    const domainIds = new Set(snapshot.architecture.domains.map((d) => d.id));
+    return (snapshot.topology?.childNodes || []).filter(
+      (n) =>
+        n.type === 'document' &&
+        (n.parentNodeId === 'node-architecture' ||
+          (n.parentNodeId ? domainIds.has(n.parentNodeId) : false))
+    ).length;
+  }, [snapshot.topology?.childNodes, snapshot.architecture.domains]);
+
+  const dynamicDocCount = useMemo(
+    () => nodes.filter((n) => n.type === 'document').length,
+    [nodes]
+  );
+
   const isNodeWorking = (node: SpatialFlowNode): boolean => {
+    if (node.status === 'analyzing') return true;
     if (workingEntityIds.has(node.id)) return true;
     const board = boardForNode(node);
     if (board !== 'topology' && workingBoards.has(board)) return true;
-    // When a root topology edit has no specific entity id, softly glow newly impacted nodes
     if (board === 'topology' && workingBoards.has('topology') && workingEntityIds.size === 0) {
       return true;
     }
@@ -346,11 +476,51 @@ export function SpatialRootCanvas({
     return null;
   };
 
+  const handleStageDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const worldX = Math.round((sx - pan.x) / zoom - 144);
+    const worldY = Math.round((sy - pan.y) / zoom - 109);
+    setDropGhost({ screenX: sx, screenY: sy, worldX, worldY });
+  };
+
+  const handleStageDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget === e.target) {
+      setDropGhost(null);
+    }
+  };
+
+  const handleStageDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.files?.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const files = Array.from(e.dataTransfer.files);
+    const rect = containerRef.current?.getBoundingClientRect();
+    let worldPos: { x: number; y: number } | undefined;
+    if (rect) {
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      worldPos = {
+        x: Math.round((sx - pan.x) / zoom - 144),
+        y: Math.round((sy - pan.y) / zoom - 109),
+      };
+    }
+    setDropGhost(null);
+    onDropFiles?.(files, worldPos);
+  };
+
   const markerColors = Array.from(new Set(routedEdges.map((r) => r.color)));
 
   const renderNodeContent = (node: SpatialFlowNode) => {
-    // If this node has been dynamically bound to a custom blueprint renderer (e.g. node-tasks -> feishu_issue), render its freeform Surface!
-    if (node.config?.displayBlueprintId) {
+    // Phase 1 invariant: built-in core node types ALWAYS render pure hand-crafted React components.
+    // Sandboxed JSX overrides are reserved for Phase 2 frozen non-core custom blueprints only.
+    if (!BUILTIN_CRAFTED_TYPES.has(node.type) && node.config?.displayBlueprintId) {
       const overrideBp = snapshot.nodeRegistry?.find(
         (b) => b.id === node.config?.displayBlueprintId || b.type === node.config?.displayBlueprintId
       );
@@ -369,9 +539,7 @@ export function SpatialRootCanvas({
                 mode: 'surface',
                 onEnter: () => onEnterView(viewForNode(node)),
               }}
-              fallback={
-                <div className="p-2 text-xs text-slate-600">{node.title}</div>
-              }
+              fallback={<div className="p-2 text-xs text-slate-600">{node.title}</div>}
             />
             {renderLiveDot(node) && (
               <div className="pointer-events-none absolute right-1 top-1">{renderLiveDot(node)}</div>
@@ -381,26 +549,169 @@ export function SpatialRootCanvas({
       }
     }
 
-    if (node.type === 'prd') {
+    // 1. Crafted Dynamic Document Node (dragged local .md / .txt / .pdf / .zip / .json / .yaml)
+    if (node.type === 'document') {
+      const docSummary = snapshot.documentSummaries?.[node.id] || null;
+      const cfg = node.config || {};
+      const catKey = String(cfg.docCategory || 'dev_note');
+      const cat = DOC_CATEGORY_META[catKey] || DOC_CATEGORY_META.dev_note;
+      const analyzing = node.status === 'analyzing' || workingEntityIds.has(node.id);
+      const author = cfg.author ? String(cfg.author) : null;
+      const domainId = cfg.domainId ? String(cfg.domainId) : null;
+      const domainName = cfg.domainName ? String(cfg.domainName) : null;
+      const summary = String(cfg.summary || docSummary?.summary || '').trim();
+      const tags: string[] = Array.isArray(cfg.tags) ? cfg.tags.slice(0, 3) : [];
+      const fileExt = String(cfg.fileExt || '').toLowerCase();
+      const fileName = String(cfg.fileName || docSummary?.sourceFilename || '');
+      const linkedEdgesCount = edges.filter((e) => e.from === node.id || e.to === node.id).length;
+
+      const DocIcon =
+        fileExt === '.zip'
+          ? FileArchive
+          : ['.json', '.yaml', '.yml', '.sql', '.ts', '.proto', '.graphql'].includes(fileExt)
+          ? FileCode2
+          : FileText;
+
       return (
         <>
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#eff4ff] text-[#3f76ff]">
-                  <BookOpen className="h-4 w-4" />
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${cat.iconBg}`}
+                >
+                  <DocIcon className="h-4 w-4" />
                 </span>
-                <div>
-                  <div className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</div>
-                  <div className="font-studio-mono text-[10px] text-[#94a3b8]">
-                    {node.subtitle || 'prd/PRD.md'}
+                <div className="min-w-0">
+                  <div className="truncate text-[13.5px] font-semibold leading-snug text-[#0f172a]">
+                    {node.title}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#94a3b8]">
+                    <span
+                      className={`rounded-md px-1.5 py-px font-medium ${cat.bg} ${cat.text}`}
+                    >
+                      {cat.label}
+                    </span>
+                    {author && <span className="truncate text-[#64748b]">{author}</span>}
                   </div>
                 </div>
               </div>
               {renderLiveDot(node)}
             </div>
 
-            <div className="mt-3.5 line-clamp-1 text-[13px] font-medium text-[#1e293b]">
+            {analyzing ? (
+              <div className="mt-3 flex items-center gap-1.5 rounded-xl border border-[#c7d8ff] bg-[#eff4ff]/85 px-2.5 py-2 text-[11px] font-medium text-[#2557d6]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 animate-pulse text-[#3f76ff]" />
+                <span className="truncate">Moot 正在理解内容并关联全局 DAG…</span>
+              </div>
+            ) : (
+              <>
+                {domainName && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (domainId) onEnterView({ kind: 'domain', domainId });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#bbf7d0] bg-[#f0fdf4] px-2 py-0.5 text-[10px] font-medium text-[#15803d] transition hover:border-[#16a34a]"
+                    >
+                      <Layers className="h-2.5 w-2.5" />
+                      {domainName}
+                    </button>
+                    {linkedEdgesCount > 0 && (
+                      <span className="font-studio-mono rounded-full bg-[#f8fafc] px-2 py-0.5 text-[10px] text-[#64748b] ring-1 ring-[#e2e8f0]">
+                        {linkedEdgesCount} 关联
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {summary && (
+                  <p className="mt-2.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#475569]">
+                    {summary}
+                  </p>
+                )}
+
+                {tags.length > 0 ? (
+                  <div className="mt-2.5 flex flex-wrap gap-1">
+                    {tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md bg-[#f8fafc] px-2 py-0.5 text-[10px] text-[#64748b] ring-1 ring-[#e2e8f0]/80"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : docSummary && docSummary.toc.length > 1 ? (
+                  <div className="mt-2.5 space-y-1">
+                    {docSummary.toc.slice(0, 2).map((sec) => (
+                      <div
+                        key={sec.id}
+                        className="flex items-center gap-1.5 rounded-lg bg-[#f8fafc] px-2 py-1 text-[10.5px] text-[#475569]"
+                      >
+                        <span className="h-1 w-1 shrink-0 rounded-full bg-[#3f76ff]" />
+                        <span className="truncate">{sec.heading}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          <div className="mt-3.5 flex items-center justify-between border-t border-[#f1f5f9] pt-2.5 text-[11px]">
+            <span
+              className="font-studio-mono max-w-[168px] truncate text-[#64748b]"
+              title={fileName}
+            >
+              {docSummary
+                ? `${docSummary.sectionCount} 节 · ${formatCharsShort(docSummary.totalChars)}`
+                : fileName || '文档已入库'}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEnterView({ kind: 'document', nodeId: node.id });
+              }}
+              className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
+            >
+              阅读
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    // 2. Crafted Core Node: PRD Source Document
+    if (node.type === 'prd') {
+      return (
+        <>
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#eff4ff] text-[#3f76ff]">
+                  <BookOpen className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</span>
+                    <span className="font-studio-mono rounded-md bg-[#eff4ff] px-1.5 py-px text-[9.5px] font-medium text-[#2557d6]">
+                      v{prdMeta.version}
+                    </span>
+                  </div>
+                  <div className="font-studio-mono text-[10px] text-[#94a3b8]">
+                    {node.subtitle || '需求真值 · 分层切片'}
+                  </div>
+                </div>
+              </div>
+              {renderLiveDot(node)}
+            </div>
+
+            <div className="mt-3.5 line-clamp-1 text-[12.5px] font-medium text-[#1e293b]">
               {prdMeta.title}
             </div>
 
@@ -416,7 +727,7 @@ export function SpatialRootCanvas({
               ))}
               {prdMeta.sections.length === 0 && (
                 <div className="rounded-lg border border-dashed border-[#cbd5e1] px-2.5 py-2 text-[11px] text-[#94a3b8]">
-                  拖入超长 PRD 或 .zip 图文包
+                  拖入本地 PRD 或 .zip 图文包自动切片入库
                 </div>
               )}
             </div>
@@ -424,8 +735,7 @@ export function SpatialRootCanvas({
 
           <div className="mt-4 flex items-center justify-between border-t border-[#f1f5f9] pt-3 text-[11px]">
             <span className="font-studio-mono text-[#64748b]">
-              {prdMeta.sections.length} 节 ·{' '}
-              {prdMeta.chars >= 1000 ? `${(prdMeta.chars / 1000).toFixed(1)}k字` : `${prdMeta.chars}字`}
+              {prdMeta.sectionCount} 节 · {formatCharsShort(prdMeta.chars)}
               {prdMeta.images > 0 ? ` · ${prdMeta.images}图` : ''}
             </span>
             <button
@@ -436,7 +746,7 @@ export function SpatialRootCanvas({
               }}
               className="inline-flex items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
             >
-              进入
+              进入阅读
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -444,20 +754,26 @@ export function SpatialRootCanvas({
       );
     }
 
+    // 3. Crafted Core Node: System Architecture Design
     if (node.type === 'architecture') {
       return (
         <>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f0fdf4] text-[#16a34a]">
                   <Compass className="h-4 w-4" />
                 </span>
                 <div>
-                  <div className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</span>
+                    <span className="font-studio-mono rounded-md bg-[#f0fdf4] px-1.5 py-px text-[9.5px] font-medium text-[#15803d]">
+                      v{snapshot.architecture.version}
+                    </span>
+                  </div>
                   <div className="font-studio-mono text-[10px] text-[#94a3b8]">
-                    v{snapshot.architecture.version} · {snapshot.architecture.domains.length} 领域 ·{' '}
-                    {totalComponents} 子模块
+                    {snapshot.architecture.domains.length} 领域 · {totalComponents} 子模块
+                    {archChildDocCount > 0 ? ` · ${archChildDocCount} 文档` : ''}
                   </div>
                 </div>
               </div>
@@ -488,8 +804,8 @@ export function SpatialRootCanvas({
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[10px] text-[#64748b]">
-                      <span>{d.components?.length || 0} 子模块</span>
-                      <span className="font-studio-mono">{dTasks.length} 任务</span>
+                      <span className="truncate">{d.owner} · {d.components?.length || 0}模块</span>
+                      <span className="font-studio-mono shrink-0">{dTasks.length}任务</span>
                     </div>
                   </button>
                 );
@@ -509,7 +825,7 @@ export function SpatialRootCanvas({
               }}
               className="inline-flex items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
             >
-              进入全景架构
+              进入架构拓扑
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -517,19 +833,20 @@ export function SpatialRootCanvas({
       );
     }
 
+    // 4. Crafted Core Node: Collaboration Mailbox & Shared Contracts
     if (node.type === 'mailbox') {
       return (
         <>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fffbeb] text-[#d97706]">
                   <Inbox className="h-4 w-4" />
                 </span>
                 <div>
                   <div className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</div>
                   <div className="font-studio-mono text-[10px] text-[#94a3b8]">
-                    {contractTitles.length} 份契约 · {snapshot.mailbox.length} 封信
+                    {contractTitles.length} 份契约 · {snapshot.mailbox.length} 条协作决策
                   </div>
                 </div>
               </div>
@@ -574,7 +891,7 @@ export function SpatialRootCanvas({
               }}
               className="ml-2 inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
             >
-              进入
+              进入信箱
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -582,23 +899,35 @@ export function SpatialRootCanvas({
       );
     }
 
+    // 5. Crafted Core Node: Tasks & Member Ownership
     if (node.type === 'tasks') {
       return (
         <>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#eef2ff] text-[#4f46e5]">
                   <Kanban className="h-4 w-4" />
                 </span>
                 <div>
                   <div className="text-[13.5px] font-semibold text-[#0f172a]">{node.title}</div>
                   <div className="font-studio-mono text-[10px] text-[#94a3b8]">
-                    {taskStats.done}/{taskStats.total} 已完成
+                    {taskStats.done}/{taskStats.total} 已完成 · {taskStats.byPerson.length} 人分工
                   </div>
                 </div>
               </div>
-              {renderLiveDot(node)}
+              <div className="flex items-center gap-1.5">
+                {snapshot.conflicts.length > 0 && (
+                  <span
+                    title="存在路径重叠预警"
+                    className="inline-flex items-center gap-0.5 rounded-full bg-[#fef2f2] px-1.5 py-0.5 text-[10px] font-medium text-[#b91c1c] ring-1 ring-[#fecaca]"
+                  >
+                    <AlertTriangle className="h-2.5 w-2.5" />
+                    {snapshot.conflicts.length}
+                  </span>
+                )}
+                {renderLiveDot(node)}
+              </div>
             </div>
 
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#eef2f6]">
@@ -610,7 +939,37 @@ export function SpatialRootCanvas({
               />
             </div>
 
-            <div className="mt-3.5 space-y-2">
+            {/* Per-Person Ownership Pulse Strip */}
+            {taskStats.byPerson.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {taskStats.byPerson.slice(0, 4).map((p) => {
+                  const inConflict = conflictAssignees.has(p.name);
+                  return (
+                    <span
+                      key={p.name}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] ${
+                        inConflict
+                          ? 'border-[#fecaca] bg-[#fef2f2]/80 text-[#991b1b]'
+                          : 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155]'
+                      }`}
+                    >
+                      <span
+                        className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8.5px] font-semibold text-white"
+                        style={{ backgroundColor: p.color }}
+                      >
+                        {p.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="font-medium">{p.name}</span>
+                      <span className="font-studio-mono text-[9.5px] text-[#64748b]">
+                        {p.active}在手/{p.total}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-3 space-y-1.5">
               {taskStats.preview.map((t) => (
                 <button
                   key={t.id}
@@ -644,7 +1003,7 @@ export function SpatialRootCanvas({
             </div>
           </div>
 
-          <div className="mt-4 space-y-2.5 border-t border-[#f1f5f9] pt-3">
+          <div className="mt-3.5 space-y-2 border-t border-[#f1f5f9] pt-3">
             <div className="flex items-center justify-between text-[10.5px] text-[#64748b]">
               <span>● {taskStats.inProgress} 进行中</span>
               <span>○ {taskStats.ready} 可认领</span>
@@ -653,7 +1012,7 @@ export function SpatialRootCanvas({
             <div className="flex items-center justify-between text-[11px]">
               <span className="inline-flex items-center gap-1 text-[#64748b]">
                 <Layers className="h-3 w-3" />
-                {taskStats.total} 张悬浮卡
+                {taskStats.total} 张边界卡
               </span>
               <button
                 type="button"
@@ -663,7 +1022,7 @@ export function SpatialRootCanvas({
                 }}
                 className="inline-flex items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
               >
-                进入空间
+                进入分工空间
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -672,7 +1031,7 @@ export function SpatialRootCanvas({
       );
     }
 
-    // Typed Level-0 Connector Node: Bitbucket Repository
+    // 6. Crafted Core Node: Bitbucket Code Delivery
     if (node.type === 'bitbucket') {
       const bb = (snapshot.connectorData?.[node.id] || null) as BitbucketSyncData | null;
       const status = bb?.status || 'awaiting_config';
@@ -683,7 +1042,7 @@ export function SpatialRootCanvas({
         <>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#ecfeff] text-[#0891b2]">
                   <GitBranch className="h-4 w-4" />
                 </span>
@@ -692,7 +1051,7 @@ export function SpatialRootCanvas({
                     {node.title}
                   </div>
                   <div className="font-studio-mono truncate text-[10px] text-[#94a3b8]">
-                    {bb?.repoDisplay || node.subtitle || 'Bitbucket'}
+                    {bb?.repoDisplay || node.subtitle || '待绑定仓库'}
                   </div>
                 </div>
               </div>
@@ -721,16 +1080,21 @@ export function SpatialRootCanvas({
                     <GitPullRequest className="h-3 w-3 shrink-0 text-[#0891b2]" />
                     <span className="truncate">{pr.title}</span>
                   </span>
-                  <span className="font-studio-mono shrink-0 text-[10px] text-[#94a3b8]">
-                    #{pr.id}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {pr.linkedTaskIds?.[0] && (
+                      <span className="font-studio-mono rounded bg-[#ecfeff] px-1 py-px text-[9.5px] font-medium text-[#0e7490]">
+                        {pr.linkedTaskIds[0]}
+                      </span>
+                    )}
+                    <span className="font-studio-mono text-[10px] text-[#94a3b8]">#{pr.id}</span>
+                  </div>
                 </div>
               ))}
               {prs.length === 0 && (
                 <div className="rounded-lg bg-[#f8fafc] px-3 py-2.5 text-[11px] leading-relaxed text-[#64748b]">
                   {status === 'connected'
                     ? `已连接 · ${branches.length} 条分支 · 暂无开放 PR`
-                    : '双击绑定 Bitbucket 仓库，或直接在底部告诉 Moot 仓库地址'}
+                    : '双击绑定 Bitbucket 仓库，实时回流分支、PR 与 T-xxx 任务进度'}
                 </div>
               )}
             </div>
@@ -738,7 +1102,7 @@ export function SpatialRootCanvas({
 
           <div className="mt-4 flex items-center justify-between border-t border-[#f1f5f9] pt-3 text-[11px]">
             <span className="font-studio-mono text-[#64748b]">
-              {prs.length} PR · {branches.length || 1} 分支
+              {prs.length} PR · {branches.length || 0} 分支
             </span>
             <button
               type="button"
@@ -748,7 +1112,7 @@ export function SpatialRootCanvas({
               }}
               className="inline-flex items-center gap-0.5 font-medium text-[#0891b2] hover:underline"
             >
-              进入仓库
+              进入交付
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -756,7 +1120,7 @@ export function SpatialRootCanvas({
       );
     }
 
-    // Dynamic Custom Molecule Blueprint Node (Moot-generated freeform UI + real PostgreSQL records!)
+    // Legacy / Phase 2 Custom Molecule Blueprint Node fallback
     const bp = snapshot.nodeRegistry?.find((b) => b.type === node.type || b.id === node.type);
     const records = snapshot.nodeRecords?.[node.id] || [];
     const mData = snapshot.nodeData?.[node.id];
@@ -810,7 +1174,7 @@ export function SpatialRootCanvas({
               </div>
             ) : (
               <div className="line-clamp-2 rounded-lg bg-[#f8fafc] px-3 py-2.5 text-[11px] leading-relaxed text-[#64748b]">
-                {bp?.description || '双击进入分子空间，底部直接对话驱动内容'}
+                {bp?.description || '双击进入内部空间'}
               </div>
             )}
           </div>
@@ -822,7 +1186,7 @@ export function SpatialRootCanvas({
               ? `${records.length} 条记录`
               : previewItems.length > 0
               ? `${previewItems.length} 项`
-              : bp?.dataModelKind || '自定义组件'}
+              : bp?.dataModelKind || '扩展节点'}
           </span>
           <button
             type="button"
@@ -868,23 +1232,56 @@ export function SpatialRootCanvas({
   return (
     <div
       ref={containerRef}
+      data-drop-active={dropGhost ? 'true' : 'false'}
       onMouseDown={(e) => handleStageMouseDown(e, () => onSelectNode(null))}
       onMouseMove={handleStageMouseMove}
       onMouseUp={handleStageMouseUp}
       onMouseLeave={handleStageMouseUp}
+      onDragOver={handleStageDragOver}
+      onDragLeave={handleStageDragLeave}
+      onDrop={handleStageDrop}
       className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
         dragging ? 'cursor-grabbing' : 'cursor-default'
       }`}
     >
       {/* Whisper-Quiet Top Center Indicator */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#e4e7ef]/85 bg-white/80 px-3.5 py-1 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#e4e7ef]/85 bg-white/84 px-3.5 py-1 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
           <span className="h-1.5 w-1.5 rounded-full bg-[#3f76ff]" />
-          <span>全局动态数据流</span>
+          <span className="font-medium text-[#334155]">产研全景画布</span>
           <span className="text-[#cbd5e1]">·</span>
-          <span>{nodes.length} 节点 · 双击深入</span>
+          <span>
+            {nodes.length} 节点
+            {dynamicDocCount > 0 ? `（含 ${dynamicDocCount} 文档）` : ''}
+          </span>
+          <span className="text-[#cbd5e1]">·</span>
+          <span>拖入文档自动接入 DAG</span>
         </div>
       </div>
+
+      {/* Serene Swan-Song Spatial Drop Reticle (follows cursor with exact landing preview) */}
+      {dropGhost && (
+        <div className="pointer-events-none fixed inset-0 z-30">
+          <div className="absolute inset-4 rounded-[28px] border border-dashed border-[#3f76ff]/45 bg-[#eff4ff]/22 backdrop-blur-[1px]" />
+          <div
+            style={{
+              left: dropGhost.screenX,
+              top: dropGhost.screenY,
+            }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 flex w-[256px] flex-col items-center justify-center rounded-2xl border border-[#93b4ff] bg-white/92 px-5 py-5 text-center shadow-[0_20px_50px_-14px_rgba(63,118,255,0.28)] backdrop-blur-md"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eff4ff] text-[#3f76ff]">
+              <Upload className="h-4 w-4" />
+            </span>
+            <div className="mt-2.5 text-[12.5px] font-semibold text-[#0f172a]">
+              松手在此生成文档节点
+            </div>
+            <div className="mt-1 text-[11px] leading-snug text-[#64748b]">
+              自动切片入库，Moot 将理解内容并更新全局 DAG
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Infinite Pan & Zoom Stage */}
       <div
@@ -933,7 +1330,7 @@ export function SpatialRootCanvas({
               selectedNodeId === r.edge.to;
 
             return (
-              <g key={r.edge.id}>
+              <g key={r.edge.id} data-spatial-edge={r.edge.id}>
                 {active && (
                   <path
                     d={r.path}
@@ -1005,6 +1402,7 @@ export function SpatialRootCanvas({
               data-spatial-interactive="true"
               data-spatial-stage={node.type}
               data-spatial-node-id={node.id}
+              data-node-status={node.status || 'materialized'}
               data-working={working ? 'true' : 'false'}
               onMouseEnter={() => setHoveredNodeId(node.id)}
               onMouseLeave={() => setHoveredNodeId(null)}

@@ -4,10 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+  Download,
   FileArchive,
+  FileText,
   Layers,
   Loader2,
   Search,
+  Sparkles,
   Upload,
   X,
   ZoomIn,
@@ -17,17 +20,29 @@ import type {
   ArchitectureDomain,
   DocumentSection,
   DocumentSummary,
+  SpatialFlowNode,
   TaskMemo,
 } from '@/lib/moot-studio-types';
 import { studioApi } from '@/lib/moot-studio-api';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
 
+export interface DocumentRelatedPeerLink {
+  id: string;
+  peerTitle: string;
+  label: string;
+  direction: 'in' | 'out';
+  onClick?: () => void;
+}
+
 interface SpatialPrdSpaceProps {
   slug: string;
+  nodeId?: string;
+  node?: SpatialFlowNode | null;
   prd: string;
   documentSummary?: DocumentSummary | null;
   domains: ArchitectureDomain[];
   tasks: TaskMemo[];
+  relatedLinks?: DocumentRelatedPeerLink[];
   focusAnchor?: string | null;
   working: boolean;
   recentlyUpdated: boolean;
@@ -102,10 +117,13 @@ function formatCharCount(len: number): string {
  */
 export function SpatialPrdSpace({
   slug,
+  nodeId = 'node-prd',
+  node = null,
   prd,
   documentSummary,
   domains,
   tasks,
+  relatedLinks = [],
   focusAnchor,
   working,
   recentlyUpdated,
@@ -113,6 +131,8 @@ export function SpatialPrdSpace({
   onEnterDomain,
   onUploaded,
 }: SpatialPrdSpaceProps) {
+  const targetNodeId = nodeId || 'node-prd';
+  const isDynamicDoc = targetNodeId !== 'node-prd';
   const [activeAnchor, setActiveAnchor] = useState<string | null>(focusAnchor || null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -138,7 +158,7 @@ export function SpatialPrdSpace({
     }
     let cancelled = false;
     void studioApi
-      .listDocumentSections(slug, 'node-prd', 0, 20)
+      .listDocumentSections(slug, targetNodeId, 0, 20)
       .then((res) => {
         if (!cancelled) setChunkedSections(res.sections || []);
       })
@@ -146,7 +166,7 @@ export function SpatialPrdSpace({
     return () => {
       cancelled = true;
     };
-  }, [slug, isChunkedMode, documentSummary?.version]);
+  }, [slug, targetNodeId, isChunkedMode, documentSummary?.version]);
 
   // Debounced PostgreSQL full-text search across all sections
   useEffect(() => {
@@ -157,12 +177,12 @@ export function SpatialPrdSpace({
     }
     const timer = setTimeout(() => {
       void studioApi
-        .searchDocumentSections(slug, 'node-prd', q)
+        .searchDocumentSections(slug, targetNodeId, q)
         .then((res) => setPgSearchHits(res.hits || []))
         .catch(() => setPgSearchHits(null));
     }, 220);
     return () => clearTimeout(timer);
-  }, [slug, searchQuery, isChunkedMode]);
+  }, [slug, targetNodeId, searchQuery, isChunkedMode]);
 
   const handleLoadMoreSections = async () => {
     if (!documentSummary || loadingMore) return;
@@ -170,7 +190,7 @@ export function SpatialPrdSpace({
     try {
       const res = await studioApi.listDocumentSections(
         slug,
-        'node-prd',
+        targetNodeId,
         chunkedSections.length,
         20
       );
@@ -253,9 +273,17 @@ export function SpatialPrdSpace({
   const handleUpload = async (file: File) => {
     setUploadProgress({ name: file.name, percent: 0 });
     try {
-      const res = await studioApi.uploadPrdFile(slug, file, (percent) => {
-        setUploadProgress({ name: file.name, percent });
-      });
+      const res = await studioApi.uploadPrdFile(
+        slug,
+        file,
+        (percent) => {
+          setUploadProgress({ name: file.name, percent });
+        },
+        {
+          scopeNodeId: targetNodeId,
+          ingestAsDocumentNodeId: targetNodeId,
+        }
+      );
       onUploaded();
       toast.success(res.upload.summaryText);
     } catch (err: any) {
@@ -264,6 +292,14 @@ export function SpatialPrdSpace({
       setUploadProgress(null);
     }
   };
+
+  const rawBlobUrl =
+    isDynamicDoc && node?.config?.blobKey
+      ? `/v1/projects/${encodeURIComponent(slug)}/blobs/${String(node.config.blobKey)
+          .split('/')
+          .map(encodeURIComponent)
+          .join('/')}`
+      : null;
 
   return (
     <div className="spatial-universe moot-scroll relative h-full w-full overflow-y-auto px-6 pb-44 pt-20">
@@ -279,17 +315,48 @@ export function SpatialPrdSpace({
               : ''
           }`}
         >
-          {/* Whisper-Quiet Floating Corner Meta & Upload Icon (Zero Heavy Toolbar!) */}
-          <div className="mb-8 flex items-center justify-between text-[11px] text-[#94a3b8]">
-            <span className="tracking-wide">
-              {documentSummary ? documentSummary.sectionCount : outline.length} 节 ·{' '}
-              {formatCharCount(documentSummary ? documentSummary.totalChars : prd.length)}
-              {documentSummary && documentSummary.assetCount > 0
-                ? ` · ${documentSummary.assetCount} 附件`
-                : ''}
-            </span>
+          {/* Whisper-Quiet Floating Corner Meta & Actions (Zero Heavy Toolbar!) */}
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94a3b8]">
+            <div className="flex flex-wrap items-center gap-2">
+              {isDynamicDoc && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eff4ff] px-2.5 py-0.5 text-[10.5px] font-medium text-[#2557d6]">
+                  <FileText className="h-3 w-3" />
+                  {node?.subtitle || '文档节点'}
+                </span>
+              )}
+              {isDynamicDoc && node?.config?.domainName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (node.config?.domainId) onEnterDomain(String(node.config.domainId));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#f0fdf4] px-2.5 py-0.5 text-[10.5px] font-medium text-[#15803d] transition hover:bg-[#dcfce7]"
+                >
+                  <Layers className="h-3 w-3" />
+                  {String(node.config.domainName)}
+                </button>
+              )}
+              <span className="tracking-wide">
+                {documentSummary ? documentSummary.sectionCount : outline.length} 节 ·{' '}
+                {formatCharCount(documentSummary ? documentSummary.totalChars : renderedMarkdown.length)}
+                {documentSummary && documentSummary.assetCount > 0
+                  ? ` · ${documentSummary.assetCount} 附件`
+                  : ''}
+              </span>
+            </div>
 
-            <div>
+            <div className="flex items-center gap-1.5">
+              {rawBlobUrl && (
+                <a
+                  href={rawBlobUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0f172a]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>原件</span>
+                </a>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -305,7 +372,7 @@ export function SpatialPrdSpace({
                 type="button"
                 disabled={!!uploadProgress}
                 onClick={() => fileInputRef.current?.click()}
-                title="导入 PRD 或超大图文 .zip 压缩包"
+                title={isDynamicDoc ? '替换当前文档内容' : '导入 PRD 或超大图文 .zip 压缩包'}
                 className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0f172a] disabled:opacity-45"
               >
                 {uploadProgress ? (
@@ -316,14 +383,48 @@ export function SpatialPrdSpace({
                 ) : (
                   <>
                     <Upload className="h-3.5 w-3.5" />
-                    <span>导入</span>
+                    <span>{isDynamicDoc ? '更新' : '导入'}</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          {prd.trim() ? (
+          {isDynamicDoc && (node?.status === 'analyzing' || node?.config?.analysisSummary || relatedLinks.length > 0) && (
+            <div className="mb-7 rounded-2xl border border-[#e6ecf5] bg-[#f8fafc]/80 px-4 py-3 text-[11.5px] text-[#475569]">
+              {node?.status === 'analyzing' ? (
+                <div className="flex items-center gap-1.5 font-medium text-[#2557d6]">
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse text-[#3f76ff]" />
+                  Moot 正在理解文档并与全局 DAG 建立逻辑关联…
+                </div>
+              ) : (
+                node?.config?.analysisSummary && (
+                  <div className="flex items-start gap-1.5 leading-relaxed">
+                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3f76ff]" />
+                    <span>{String(node.config.analysisSummary)}</span>
+                  </div>
+                )
+              )}
+              {relatedLinks.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {relatedLinks.map((lnk) => (
+                    <button
+                      key={lnk.id}
+                      type="button"
+                      onClick={lnk.onClick}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-white px-2.5 py-0.5 text-[10.5px] text-[#334155] transition hover:border-[#3f76ff] hover:text-[#2557d6]"
+                    >
+                      <span className="text-[#94a3b8]">{lnk.direction === 'in' ? '←' : '→'}</span>
+                      <span className="font-medium">{lnk.peerTitle}</span>
+                      <span className="text-[#94a3b8]">· {lnk.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {renderedMarkdown.trim() ? (
             <div className="moot-prose">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}

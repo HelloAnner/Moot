@@ -135,8 +135,10 @@ export function SpatialMootDock({
         return `直接修改子模块「${focusContext.scopeLabel}」或拆分任务…`;
       case 'prd':
         return '修订 PRD、同步下游架构，或拖入数百 MB 的图文 .zip…';
+      case 'document':
+        return `针对文档「${focusContext.scopeLabel}」补充章节、调整 DAG 关联或派生任务…`;
       case 'architecture':
-        return '增删业务领域、重绘契约连线或下钻细化任意模块…';
+        return '增删业务领域、重绘契约连线，或拖入个人架构/设计文档…';
       case 'tasks':
         return '新增任务卡、调整某人状态或自动排解代码路径冲突…';
       case 'mailbox':
@@ -148,7 +150,7 @@ export function SpatialMootDock({
       case 'molecule_item':
         return `直接修改「${focusContext.scopeLabel}」的详述、字段或状态…`;
       default:
-        return '输入修改意图（如「加一个 Bitbucket 节点」），上方组件将流光演进…';
+        return '输入意图或直接把文档拖进画布，Moot 将静默理解并演进全局 DAG…';
     }
   })();
 
@@ -240,7 +242,22 @@ export function SpatialMootDock({
       </div>
 
       {/* Persistent Minimal Short Command Dock */}
-      <div className="pointer-events-auto flex w-full items-end gap-2 rounded-2xl border border-[#d6dce8] bg-white/95 p-2 pl-2.5 shadow-[0_14px_40px_-10px_rgba(15,23,42,0.16)] backdrop-blur-xl transition focus-within:border-[#3f76ff] focus-within:ring-4 focus-within:ring-[#3f76ff]/12">
+      <div
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        onDrop={(e) => {
+          const f = e.dataTransfer.files?.[0];
+          if (!f) return;
+          e.preventDefault();
+          e.stopPropagation();
+          void handleUploadFile(f);
+        }}
+        className="pointer-events-auto flex w-full items-end gap-2 rounded-2xl border border-[#d6dce8] bg-white/95 p-2 pl-2.5 shadow-[0_14px_40px_-10px_rgba(15,23,42,0.16)] backdrop-blur-xl transition focus-within:border-[#3f76ff] focus-within:ring-4 focus-within:ring-[#3f76ff]/12"
+      >
         <input
           ref={fileInputRef}
           type="file"

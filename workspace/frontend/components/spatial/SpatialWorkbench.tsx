@@ -470,9 +470,15 @@ export function SpatialWorkbench() {
         case 'root':
           return snapshot?.meta.name || '全景数据流';
         case 'prd':
-          return 'PRD 文档';
+          return 'PRD 需求文档';
+        case 'document': {
+          const node =
+            snapshot?.topology?.nodes.find((n) => n.id === v.nodeId) ||
+            snapshot?.topology?.childNodes?.find((n) => n.id === v.nodeId);
+          return node?.title || v.nodeId;
+        }
         case 'architecture':
-          return '系统领域架构';
+          return '系统架构设计';
         case 'domain':
           return (
             snapshot?.architecture.domains.find((d) => d.id === v.domainId)?.name || v.domainId
@@ -518,12 +524,17 @@ export function SpatialWorkbench() {
 
     if (currentView.kind === 'root') {
       if (selectedRootNode) {
-        const knownBuiltin = ['prd', 'architecture', 'tasks', 'mailbox', 'bitbucket'].includes(
-          selectedRootNode.type
-        );
+        const knownBuiltin = [
+          'prd',
+          'document',
+          'architecture',
+          'tasks',
+          'mailbox',
+          'bitbucket',
+        ].includes(selectedRootNode.type);
         return {
           canvasKind: 'root',
-          canvasTitle: `全局数据流 · ${snapshot?.meta.name || ''}`.trim(),
+          canvasTitle: `产研全景画布 · ${snapshot?.meta.name || ''}`.trim(),
           canvasDepth: 0,
           scopeType: knownBuiltin
             ? (selectedRootNode.type as SpatialFocusContext['scopeType'])
@@ -536,12 +547,26 @@ export function SpatialWorkbench() {
       }
       return {
         canvasKind: 'root',
-        canvasTitle: `全局数据流 · ${snapshot?.meta.name || ''}`.trim(),
+        canvasTitle: `产研全景画布 · ${snapshot?.meta.name || ''}`.trim(),
         canvasDepth: 0,
         scopeType: 'root',
-        scopeLabel: `全局数据流 · ${snapshot?.meta.name || ''}`.trim(),
+        scopeLabel: `产研全景画布 · ${snapshot?.meta.name || ''}`.trim(),
         breadcrumb,
         visibleItemIds: (snapshot?.topology?.nodes || []).map((n) => n.id),
+      };
+    }
+
+    if (currentView.kind === 'document') {
+      const node = allDagNodes.find((n) => n.id === currentView.nodeId);
+      return {
+        canvasKind: 'document',
+        canvasNodeId: currentView.nodeId,
+        canvasTitle: node?.title || currentView.nodeId,
+        canvasDepth: node?.parentNodeId ? 2 : 1,
+        scopeType: 'document',
+        scopeId: currentView.nodeId,
+        scopeLabel: node?.title || currentView.nodeId,
+        breadcrumb,
       };
     }
 
@@ -741,7 +766,8 @@ export function SpatialWorkbench() {
       const activeBoard: BoardId =
         focusContext.scopeType === 'prd'
           ? 'prd'
-          : focusContext.scopeType === 'bitbucket' ||
+          : focusContext.scopeType === 'document' ||
+            focusContext.scopeType === 'bitbucket' ||
             focusContext.scopeType === 'molecule' ||
             focusContext.scopeType === 'molecule_item' ||
             focusContext.scopeType === 'root'
@@ -768,20 +794,108 @@ export function SpatialWorkbench() {
     [activeSlug, focusContext]
   );
 
+  const handleCanvasDropFiles = useCallback(
+    async (
+      files: File[],
+      opts?: {
+        parentNodeId?: string | null;
+        scope?: string;
+        dropX?: number;
+        dropY?: number;
+      }
+    ) => {
+      if (!activeSlug || files.length === 0) return;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const offset = i * 44;
+        const dropX = typeof opts?.dropX === 'number' ? opts.dropX + offset : undefined;
+        const dropY = typeof opts?.dropY === 'number' ? opts.dropY + offset : undefined;
+        const toastId = toast.loading(`正在落库「${file.name}」并生成文档节点…`);
+        try {
+          const res = await studioApi.dropCanvasFile(activeSlug, file, {
+            parentNodeId: opts?.parentNodeId ?? null,
+            scope: opts?.scope || 'root',
+            dropX,
+            dropY,
+          });
+          // Optimistically insert the new node & document summary immediately so it appears with its glow ring at once
+          setSnapshot((prev) => {
+            if (!prev) return prev;
+            const isRootNode = !res.node.parentNodeId;
+            const nextNodes = isRootNode
+              ? [...prev.topology.nodes.filter((n) => n.id !== res.node.id), res.node]
+              : prev.topology.nodes;
+            const nextChildNodes = !isRootNode
+              ? [
+                  ...(prev.topology.childNodes || []).filter((n) => n.id !== res.node.id),
+                  res.node,
+                ]
+              : prev.topology.childNodes || [];
+            const nextDocSummaries = res.document
+              ? { ...(prev.documentSummaries || {}), [res.node.id]: res.document }
+              : prev.documentSummaries;
+            return {
+              ...prev,
+              topology: {
+                ...prev.topology,
+                nodes: nextNodes,
+                childNodes: nextChildNodes,
+              },
+              documentSummaries: nextDocSummaries,
+            };
+          });
+          if (res.job) {
+            setActiveJobs((prev) => [
+              ...prev.filter((j) => j.jobId !== res.job!.jobId),
+              res.job!,
+            ]);
+          }
+          toast.success(`已生成文档节点「${res.node.title}」，Moot 正在理解并更新全局 DAG`, {
+            id: toastId,
+          });
+          showAmbientNotice(`文档「${res.node.title}」已入库，Moot 正在理解内容并关联全局 DAG…`);
+          void refreshSnapshot(activeSlug);
+        } catch (err: any) {
+          toast.error(err?.message || `拖入 ${file.name} 失败`, { id: toastId });
+        }
+      }
+    },
+    [activeSlug, refreshSnapshot, showAmbientNotice]
+  );
+
   const handleGlobalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDraggingFile(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file || !activeSlug) return;
-    const toastId = toast.loading(`正在上传并解析 ${file.name}…`);
-    try {
-      const res = await studioApi.uploadPrdFile(activeSlug, file);
-      toast.success(res.upload.summaryText, { id: toastId });
-      flashHighlight(['prd'], ['node-prd', 'prd']);
-      void refreshSnapshot(activeSlug);
-    } catch (err: any) {
-      toast.error(err?.message || '上传失败', { id: toastId });
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0 || !activeSlug) return;
+
+    if (currentView.kind === 'prd') {
+      const file = files[0];
+      const toastId = toast.loading(`正在更新 PRD 文档 ${file.name}…`);
+      try {
+        const res = await studioApi.uploadPrdFile(activeSlug, file, undefined, {
+          scopeNodeId: 'node-prd',
+          ingestAsDocumentNodeId: 'node-prd',
+        });
+        toast.success(res.upload.summaryText, { id: toastId });
+        flashHighlight(['prd'], ['node-prd', 'prd']);
+        void refreshSnapshot(activeSlug);
+      } catch (err: any) {
+        toast.error(err?.message || '上传失败', { id: toastId });
+      }
+      return;
     }
+
+    const parentNodeId =
+      currentView.kind === 'domain'
+        ? currentView.domainId
+        : currentView.kind === 'architecture'
+        ? 'node-architecture'
+        : null;
+    await handleCanvasDropFiles(files, {
+      parentNodeId,
+      scope: currentView.kind,
+    });
   };
 
   if (!authChecked) {
@@ -837,15 +951,20 @@ export function SpatialWorkbench() {
       }}
       onDrop={(e) => void handleGlobalDrop(e)}
     >
-      {/* Full-canvas Drop Overlay */}
-      {draggingFile && (
-        <div className="pointer-events-none fixed inset-4 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#3f76ff] bg-[#eff4ff]/90 backdrop-blur-sm">
-          <FileArchive className="h-10 w-10 text-[#3f76ff]" />
-          <p className="mt-2.5 text-sm font-semibold text-[#1e40af]">
-            松开即可导入 PRD、图片或数百 MB 的 `.zip` 图文压缩包
-          </p>
-        </div>
-      )}
+      {/* Full-canvas Drop Overlay (fallback for non-stage views; stage canvases render their own cursor reticle) */}
+      {draggingFile &&
+        currentView.kind !== 'root' &&
+        currentView.kind !== 'architecture' &&
+        currentView.kind !== 'domain' && (
+          <div className="pointer-events-none fixed inset-4 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#3f76ff]/65 bg-[#eff4ff]/85 backdrop-blur-sm">
+            <FileArchive className="h-9 w-9 text-[#3f76ff]" />
+            <p className="mt-2.5 text-sm font-semibold text-[#1e40af]">
+              {currentView.kind === 'prd'
+                ? '松开即可更新 PRD 需求文档并自动分层切片'
+                : '松手生成文档节点，Moot 将自动理解并关联全局 DAG'}
+            </p>
+          </div>
+        )}
 
       {/* TOP-LEFT FLOATING ANCHOR: Browser-Grade Back/Forward Arrows + Project Switcher / Breadcrumb */}
       <div className="fixed left-4 top-4 z-40 flex items-center gap-2">
@@ -1097,12 +1216,22 @@ export function SpatialWorkbench() {
                 onViewportModifiedChange={setViewportModified}
                 onSelectNode={setSelectedRootNode}
                 onEnterView={pushView}
+                onDropFiles={(files, worldPos) =>
+                  void handleCanvasDropFiles(files, {
+                    parentNodeId: null,
+                    scope: 'root',
+                    dropX: worldPos?.x,
+                    dropY: worldPos?.y,
+                  })
+                }
               />
             )}
 
             {currentView.kind === 'prd' && (
               <SpatialPrdSpace
                 slug={activeSlug}
+                nodeId="node-prd"
+                node={allDagNodes.find((n) => n.id === 'node-prd') || null}
                 prd={snapshot.prd}
                 documentSummary={snapshot.documentSummaries?.['node-prd'] || null}
                 domains={snapshot.architecture.domains}
@@ -1119,11 +1248,76 @@ export function SpatialWorkbench() {
               />
             )}
 
+            {currentView.kind === 'document' && (() => {
+              const docNode = allDagNodes.find((n) => n.id === currentView.nodeId) || null;
+              const allEdges = [
+                ...(snapshot.topology?.edges || []),
+                ...(snapshot.topology?.childEdges || []),
+              ];
+              const relatedLinks = allEdges
+                .filter((e) => e.from === currentView.nodeId || e.to === currentView.nodeId)
+                .map((e) => {
+                  const isOut = e.from === currentView.nodeId;
+                  const peerId = isOut ? e.to : e.from;
+                  const peer = allDagNodes.find((n) => n.id === peerId);
+                  if (!peer) return null;
+                  const peerView: SpatialView =
+                    peer.type === 'prd'
+                      ? { kind: 'prd' }
+                      : peer.type === 'document'
+                      ? { kind: 'document', nodeId: peer.id }
+                      : peer.type === 'architecture'
+                      ? { kind: 'architecture' }
+                      : peer.type === 'mailbox'
+                      ? { kind: 'mailbox' }
+                      : peer.type === 'tasks'
+                      ? { kind: 'tasks' }
+                      : peer.type === 'bitbucket'
+                      ? { kind: 'bitbucket', nodeId: peer.id }
+                      : { kind: 'molecule', nodeId: peer.id };
+                  return {
+                    id: e.id,
+                    peerTitle: peer.title,
+                    label: e.label,
+                    direction: (isOut ? 'out' : 'in') as 'in' | 'out',
+                    onClick: () => pushView(peerView),
+                  };
+                })
+                .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+              return (
+                <SpatialPrdSpace
+                  slug={activeSlug}
+                  nodeId={currentView.nodeId}
+                  node={docNode}
+                  prd={docNode?.config?.summary || ''}
+                  documentSummary={snapshot.documentSummaries?.[currentView.nodeId] || null}
+                  domains={snapshot.architecture.domains}
+                  tasks={snapshot.tasks}
+                  relatedLinks={relatedLinks}
+                  focusAnchor={currentView.anchor}
+                  working={
+                    docNode?.status === 'analyzing' || workingEntityIds.has(currentView.nodeId)
+                  }
+                  recentlyUpdated={updatedEntityIds.has(currentView.nodeId)}
+                  onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+                  onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
+                  onUploaded={() => {
+                    flashHighlight(['topology'], [currentView.nodeId]);
+                    void refreshSnapshot(activeSlug);
+                  }}
+                />
+              );
+            })()}
+
             {currentView.kind === 'architecture' && (
               <SpatialArchitectureCanvas
                 architecture={snapshot.architecture}
                 tasks={snapshot.tasks}
                 conflicts={snapshot.conflicts}
+                attachedDocNodes={(snapshot.topology?.childNodes || []).filter(
+                  (n) => n.type === 'document' && n.parentNodeId === 'node-architecture'
+                )}
                 drillDomainId={null}
                 selectedEntityId={selectedArchEntity?.id || null}
                 workingArchitecture={workingBoards.has('architecture')}
@@ -1136,6 +1330,15 @@ export function SpatialWorkbench() {
                 }
                 onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+                onEnterDocument={(nodeId) => pushView({ kind: 'document', nodeId })}
+                onDropFiles={(files, worldPos) =>
+                  void handleCanvasDropFiles(files, {
+                    parentNodeId: 'node-architecture',
+                    scope: 'architecture',
+                    dropX: worldPos?.x,
+                    dropY: worldPos?.y,
+                  })
+                }
                 onTriggerMootPrompt={(prompt) => dispatchToMoot({ text: prompt })}
               />
             )}
@@ -1145,6 +1348,9 @@ export function SpatialWorkbench() {
                 architecture={snapshot.architecture}
                 tasks={snapshot.tasks}
                 conflicts={snapshot.conflicts}
+                attachedDocNodes={(snapshot.topology?.childNodes || []).filter(
+                  (n) => n.type === 'document' && n.parentNodeId === currentView.domainId
+                )}
                 drillDomainId={currentView.domainId}
                 selectedEntityId={selectedArchEntity?.id || null}
                 workingArchitecture={workingBoards.has('architecture')}
@@ -1157,79 +1363,37 @@ export function SpatialWorkbench() {
                 }
                 onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+                onEnterDocument={(nodeId) => pushView({ kind: 'document', nodeId })}
+                onDropFiles={(files, worldPos) =>
+                  void handleCanvasDropFiles(files, {
+                    parentNodeId: currentView.domainId,
+                    scope: 'domain',
+                    dropX: worldPos?.x,
+                    dropY: worldPos?.y,
+                  })
+                }
                 onTriggerMootPrompt={(prompt) => dispatchToMoot({ text: prompt })}
               />
             )}
 
-            {currentView.kind === 'tasks' && (() => {
-              const tasksNode = allDagNodes.find((n) => n.type === 'tasks');
-              const overrideBpId = tasksNode?.config?.displayBlueprintId;
-              const overrideBp = overrideBpId
-                ? snapshot.nodeRegistry?.find((b) => b.id === overrideBpId || b.type === overrideBpId) || null
-                : null;
-              if (tasksNode && overrideBp && overrideBp.interiorCode) {
-                const taskRecords =
-                  (snapshot.nodeRecords?.[tasksNode.id] || []).length > 0
-                    ? snapshot.nodeRecords![tasksNode.id]
-                    : snapshot.tasks.map((t, idx) => ({
-                        id: t.id,
-                        projectId: snapshot.meta.id || snapshot.meta.slug,
-                        nodeId: tasksNode.id,
-                        recordKind: 'card' as const,
-                        groupKey: t.status,
-                        title: t.handwritten_summary,
-                        status: t.status,
-                        ownerName: t.assignee,
-                        summary: t.body.slice(0, 120),
-                        bodyMd: t.body,
-                        tags: t.owned_paths.slice(0, 2),
-                        payload: { taskId: t.id, wave: t.wave, domainId: t.domain_id },
-                        ord: idx,
-                        createdAt: t.updated_at,
-                        updatedAt: t.updated_at,
-                      }));
-                return (
-                  <SpatialMoleculeSpace
-                    slug={activeSlug}
-                    node={tasksNode}
-                    blueprint={overrideBp}
-                    records={taskRecords}
-                    data={snapshot.nodeData?.[tasksNode.id] || null}
-                    connectorCache={snapshot.connectorData?.[tasksNode.id] || null}
-                    childDagNodes={(snapshot.topology?.childNodes || []).filter(
-                      (c) => c.parentNodeId === tasksNode.id
-                    )}
-                    working={workingBoards.has('tasks') || workingEntityIds.has(tasksNode.id)}
-                    recentlyUpdated={updatedBoards.has('tasks') || updatedEntityIds.has(tasksNode.id)}
-                    onEnterItem={(itemId) => {
-                      const matchTask = snapshot.tasks.find((t) => t.id === itemId);
-                      if (matchTask) pushView({ kind: 'task', taskId: matchTask.id });
-                      else pushView({ kind: 'molecule_item', nodeId: tasksNode.id, itemId });
-                    }}
-                    onEnterChildNode={(childId) => pushView({ kind: 'molecule', nodeId: childId })}
-                    onRefreshed={() => void refreshSnapshot(activeSlug)}
-                  />
-                );
-              }
-              return (
-                <SpatialTaskUniverse
-                  slug={activeSlug}
-                  tasks={snapshot.tasks}
-                  domains={snapshot.architecture.domains}
-                  conflicts={snapshot.conflicts}
-                  currentUserName={user.name}
-                  spotlightMe={spotlightMe}
-                  selectedTaskId={selectedTaskId}
-                  workingTasks={workingBoards.has('tasks')}
-                  workingEntityIds={workingEntityIds}
-                  updatedEntityIds={updatedEntityIds}
-                  fitSignal={fitSignal}
-                  onViewportModifiedChange={setViewportModified}
-                  onSelectTask={setSelectedTaskId}
-                  onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
-                />
-              );
-            })()}
+            {currentView.kind === 'tasks' && (
+              <SpatialTaskUniverse
+                slug={activeSlug}
+                tasks={snapshot.tasks}
+                domains={snapshot.architecture.domains}
+                conflicts={snapshot.conflicts}
+                currentUserName={user.name}
+                spotlightMe={spotlightMe}
+                selectedTaskId={selectedTaskId}
+                workingTasks={workingBoards.has('tasks')}
+                workingEntityIds={workingEntityIds}
+                updatedEntityIds={updatedEntityIds}
+                fitSignal={fitSignal}
+                onViewportModifiedChange={setViewportModified}
+                onSelectTask={setSelectedTaskId}
+                onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+              />
+            )}
 
             {currentView.kind === 'task' && (
               <SpatialTaskFocus

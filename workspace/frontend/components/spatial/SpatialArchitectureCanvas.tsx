@@ -5,8 +5,10 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Boxes,
+  FileText,
   Loader2,
   Sparkles,
+  Upload,
 } from 'lucide-react';
 import type {
   ArchitectureComponent,
@@ -17,6 +19,7 @@ import type {
   DomainColorToken,
   EdgeKind,
   ScopeConflict,
+  SpatialFlowNode,
   TaskMemo,
 } from '@/lib/moot-studio-types';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
@@ -26,6 +29,7 @@ interface SpatialArchitectureCanvasProps {
   architecture: ArchitectureDoc;
   tasks: TaskMemo[];
   conflicts: ScopeConflict[];
+  attachedDocNodes?: SpatialFlowNode[];
   drillDomainId?: string | null;
   selectedEntityId: string | null;
   workingArchitecture: boolean;
@@ -36,6 +40,8 @@ interface SpatialArchitectureCanvasProps {
   onSelectEntity: (id: string | null, label?: string, kind?: 'domain' | 'component') => void;
   onEnterDomain: (domainId: string) => void;
   onEnterTask: (taskId: string) => void;
+  onEnterDocument?: (nodeId: string) => void;
+  onDropFiles?: (files: File[], worldPos?: { x: number; y: number }) => void;
   onTriggerMootPrompt: (prompt: string) => Promise<void>;
 }
 
@@ -159,6 +165,7 @@ export function SpatialArchitectureCanvas({
   architecture,
   tasks,
   conflicts,
+  attachedDocNodes = [],
   drillDomainId,
   selectedEntityId,
   workingArchitecture,
@@ -169,10 +176,13 @@ export function SpatialArchitectureCanvas({
   onSelectEntity,
   onEnterDomain,
   onEnterTask,
+  onEnterDocument,
+  onDropFiles,
   onTriggerMootPrompt,
 }: SpatialArchitectureCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [dropGhost, setDropGhost] = useState<{ screenX: number; screenY: number } | null>(null);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
@@ -261,6 +271,14 @@ export function SpatialArchitectureCanvas({
         maxX = Math.max(maxX, n.position.x + activeW);
         maxY = Math.max(maxY, n.position.y + activeH);
       }
+      for (const d of attachedDocNodes) {
+        const dw = d.size?.w || 272;
+        const dh = d.size?.h || 184;
+        minX = Math.min(minX, d.position.x);
+        minY = Math.min(minY, d.position.y);
+        maxX = Math.max(maxX, d.position.x + dw);
+        maxY = Math.max(maxY, d.position.y + dh);
+      }
       for (const r of routed) {
         maxY = Math.max(maxY, r.labelY + 24);
       }
@@ -276,10 +294,40 @@ export function SpatialArchitectureCanvas({
         maxScale: 1.02,
       };
     },
-    [drillDomainId, activeNodes.length],
+    [drillDomainId, activeNodes.length, attachedDocNodes.length],
     fitSignal,
     onViewportModifiedChange
   );
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setDropGhost({ screenX: e.clientX - rect.left, screenY: e.clientY - rect.top });
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget === e.target) setDropGhost(null);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.files?.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const files = Array.from(e.dataTransfer.files);
+    const rect = containerRef.current?.getBoundingClientRect();
+    let worldPos: { x: number; y: number } | undefined;
+    if (rect) {
+      worldPos = {
+        x: Math.round((e.clientX - rect.left - pan.x) / zoom - 136),
+        y: Math.round((e.clientY - rect.top - pan.y) / zoom - 92),
+      };
+    }
+    setDropGhost(null);
+    onDropFiles?.(files, worldPos);
+  };
 
   // Empty state for Level-0 or Level-1
   if (!drillDomain && architecture.domains.length === 0) {
@@ -344,10 +392,30 @@ export function SpatialArchitectureCanvas({
       onMouseMove={handleStageMouseMove}
       onMouseUp={handleStageMouseUp}
       onMouseLeave={handleStageMouseUp}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       className={`spatial-universe relative h-full w-full overflow-hidden select-none ${
         dragging ? 'cursor-grabbing' : 'cursor-default'
       }`}
     >
+      {dropGhost && (
+        <div className="pointer-events-none fixed inset-0 z-30">
+          <div className="absolute inset-4 rounded-[28px] border border-dashed border-[#3f76ff]/45 bg-[#eff4ff]/20 backdrop-blur-[1px]" />
+          <div
+            style={{ left: dropGhost.screenX, top: dropGhost.screenY }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 flex w-[248px] flex-col items-center rounded-2xl border border-[#93b4ff] bg-white/94 px-4 py-4 text-center shadow-lg backdrop-blur-md"
+          >
+            <Upload className="h-4 w-4 text-[#3f76ff]" />
+            <div className="mt-2 text-[12px] font-semibold text-[#0f172a]">
+              松手在此挂载设计文档节点
+            </div>
+            <div className="mt-0.5 text-[10.5px] text-[#64748b]">
+              Moot 将自动理解并关联至当前子空间 DAG
+            </div>
+          </div>
+        </div>
+      )}
       {/* Top-Center Quiet Spatial Context Pill */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
         <div className="inline-flex items-center gap-2 rounded-full border border-[#e2e8f0] bg-white/86 px-3.5 py-1 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
@@ -659,6 +727,64 @@ export function SpatialArchitectureCanvas({
               </div>
             );
           })}
+
+        {/* Dynamically Attached Design / Dev Document Nodes inside L1/L2 Space */}
+        {attachedDocNodes.map((docNode) => {
+          const analyzing = docNode.status === 'analyzing' || workingEntityIds.has(docNode.id);
+          const updated = updatedEntityIds.has(docNode.id);
+          return (
+            <div
+              key={docNode.id}
+              role="button"
+              tabIndex={0}
+              data-spatial-interactive="true"
+              data-spatial-node-id={docNode.id}
+              data-working={analyzing ? 'true' : 'false'}
+              onDoubleClick={() => onEnterDocument?.(docNode.id)}
+              onClick={() => onEnterDocument?.(docNode.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') onEnterDocument?.(docNode.id);
+              }}
+              style={{
+                left: docNode.position.x,
+                top: docNode.position.y,
+                width: docNode.size?.w || 272,
+                minHeight: docNode.size?.h || 176,
+              }}
+              className={`spatial-card absolute z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                analyzing ? 'spatial-node-working' : updated ? 'spatial-node-updated' : ''
+              }`}
+            >
+              <div className="absolute inset-x-0 top-0 h-[3px] rounded-t-2xl bg-gradient-to-r from-[#3f76ff] to-[#16a34a]" />
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#eff4ff] px-1.5 py-0.5 text-[10px] font-medium text-[#2557d6]">
+                    <FileText className="h-3 w-3" />
+                    {docNode.subtitle || '设计文档'}
+                  </span>
+                  {analyzing && <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />}
+                </div>
+                <h3 className="mt-2 line-clamp-1 text-[13.5px] font-semibold text-[#0f172a]">
+                  {docNode.title}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#64748b]">
+                  {analyzing
+                    ? 'Moot 正在理解内容并更新关联…'
+                    : String(docNode.config?.summary || '双击进入画廊级文档阅读')}
+                </p>
+              </div>
+              <div className="mt-3 flex items-center justify-between border-t border-[#f1f5f9] pt-2 text-[10.5px]">
+                <span className="font-studio-mono truncate text-[#94a3b8]">
+                  {String(docNode.config?.fileName || docNode.id)}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff]">
+                  阅读
+                  <ArrowUpRight className="h-3 w-3" />
+                </span>
+              </div>
+            </div>
+          );
+        })}
 
         {/* Floating Edge Labels */}
         {routed.map(({ edge, labelX, labelY }) => (
