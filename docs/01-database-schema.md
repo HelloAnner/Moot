@@ -4,9 +4,9 @@
 
 > [!NOTE]
 > **底层分离原则与 Phase 1 / Phase 2 表边界**（详见 [design/design.md](./design/design.md) 与 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
-> - **核心架构不变原则（数据保存到数据库，系统代码仅仅是架子）**：Phase 1 收刀绝不是退回“代码写死数据/逻辑的传统系统”——所有业务数据、超长文档切片、架构拓扑、任务状态与协作上下文始终独立严谨地沉淀在 PostgreSQL 17（及 Blob 卷）中，系统代码本身仅作为承载可视化画布与确定性交互的“架子”。Phase 1 先把单一产研垂直场景的“架子”打磨到每天可用，Phase 2 再在同一严谨数据底座上将“架子”泛化为通用平台。
-> - **Phase 1 活跃主线表**：`users`、`sessions`、`projects`、`canvas_nodes` / `canvas_edges`（当前主要承载固定 4+1 产研根拓扑）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
-> - **Phase 2 通用底座预留表（保留结构与种子，Phase 1 冻结扩展）**：`visual_space_configs`（锁定 `swan_song_default` 基准令牌）、`connectors`（除 `bitbucket` 活跃外，其余生态占位暂冻结）、`component_blueprints`（仅消费 8 个内置蓝图元信息，冻结自由蓝图 JSX 生成）、`node_records`（通用分子组件结构化记录表，供 Phase 2 通用底座解冻后演进）。
+> - **核心架构不变原则（数据保存到数据库，系统代码仅仅是架子 × 静态精雕组件 × 动态多层级 DAG）**：Phase 1 收刀绝不是写死节点数量——所有业务数据、超长文档切片、多层级动态 DAG 节点与连线、架构拓扑、任务状态与协作上下文始终独立严谨地沉淀在 PostgreSQL 17（及 Blob 卷）中；系统代码用纯手写代码精雕每类原始组件，而画布及各级子空间中的节点数、位置与有向连线永远由 PostgreSQL 动态数据驱动并由 Moot 实时编排。
+> - **Phase 1 活跃主线表**：`users`、`sessions`、`projects`、`canvas_nodes` / `canvas_edges`（**动态多层级 DAG 核心表**：承载 L0 五大默认节点 + 任意数量拖入生长的 `document` 文档节点 + L1/L2 子画布节点与逻辑连线）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
+> - **Phase 2 通用底座预留表（保留结构与种子，Phase 1 冻结扩展）**：`visual_space_configs`（锁定 `swan_song_default` 基准令牌）、`connectors`（除 `bitbucket` 活跃外，其余生态占位暂冻结）、`component_blueprints`（仅消费内置原始组件元信息含 `document` 文档节点，冻结自由蓝图 JSX 生成）、`node_records`（通用分子组件结构化记录表，供 Phase 2 通用底座解冻后演进）。
 
 ---
 
@@ -122,21 +122,24 @@
 #### 7. `canvas_nodes`
 | 列名 | 类型 | 说明 |
 | --- | --- | --- |
-| `id` | `TEXT NOT NULL` | 节点 ID（项目内唯一，如 `node-prd`、`node-release_gate`） |
+| `id` | `TEXT NOT NULL` | 节点 ID（项目内唯一，如 `node-prd`、`node-bitbucket`、`doc-payment-retry-a3f1`） |
 | `project_id` | `TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE` | 所属项目 |
-| `blueprint_id` | `TEXT NOT NULL` | 绑定蓝图 ID（`component_blueprints.id`） |
-| `parent_node_id` | `TEXT` | 父节点 ID（`NULL` 为一级根画布，非空支持无限下钻嵌套） |
+| `blueprint_id` | `TEXT NOT NULL` | 绑定原始组件类型（Phase 1 活跃：`prd` / `document` / `architecture` / `tasks` / `mailbox` / `bitbucket`） |
+| `parent_node_id` | `TEXT` | 父节点 ID（`NULL` 为 L0 根画布；非空挂载于 L1 架构空间 `node-architecture`、L2 单领域 `domain-*` 或任意父节点，构成动态多层级 DAG） |
 | `title` | `TEXT NOT NULL` | 展示标题 |
-| `subtitle` | `TEXT` | 副标题 |
-| `accent` | `TEXT` | 覆盖强调色 |
-| `pos_x` | `DOUBLE PRECISION NOT NULL DEFAULT 0` | 画布 X 坐标 |
+| `subtitle` | `TEXT` | 副标题（如 `设计文档 · Levy`、`Bitbucket 仓库路径`） |
+| `accent` | `TEXT` | 覆盖强调色（`blue` / `emerald` / `amber` / `violet` / `cyan` / `slate` / `rose`） |
+| `pos_x` | `DOUBLE PRECISION NOT NULL DEFAULT 0` | 画布 X 坐标（拖入文件优先取换算后的世界落点并防重叠避让） |
 | `pos_y` | `DOUBLE PRECISION NOT NULL DEFAULT 0` | 画布 Y 坐标 |
 | `width` | `INTEGER` | 节点宽度 |
 | `height` | `INTEGER` | 节点高度 |
-| `config` | `JSONB NOT NULL DEFAULT '{}'` | 实例配置（如 Bitbucket 仓库地址、分支、认证引用） |
+| `status` | `TEXT NOT NULL DEFAULT 'materialized'` | 节点生命周期态：`analyzing`（文件刚拖入落库、Moot 正在理解并关联 DAG，前端持续点亮旋转流光环）/ `materialized`（已就绪可读）/ `error` |
+| `upload_id` | `TEXT REFERENCES project_uploads(id) ON DELETE SET NULL` | 关联的原始上传文件批次 ID（通过 `drop-file` 拖入生成时自动绑定） |
+| `document_id` | `TEXT REFERENCES documents(id) ON DELETE SET NULL` | 关联的分层切片文档 ID（`document` / `prd` 节点双击即可秒级切片阅读与全文检索） |
+| `config` | `JSONB NOT NULL DEFAULT '{}'` | 实例配置与语义元信息（对于 `document` 节点持久化 `fileName`、`fileExt`、`docCategory`、`author`、`domainId`、`domainName`、`summary`、`tags`、`blobKey`、`analysisStatus`、`analysisSummary`、`analyzedAt`；对于 `bitbucket` 节点持久化仓库绑定参数） |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | 创建时间 |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | 更新时间 |
-| **主键与索引** | `PRIMARY KEY (project_id, id)`；`INDEX (project_id, parent_node_id)` | 快速查单层空间拓扑 |
+| **主键与索引** | `PRIMARY KEY (project_id, id)`；`INDEX (project_id, parent_node_id)`；`INDEX (project_id, upload_id) WHERE upload_id IS NOT NULL`；`INDEX (project_id, document_id) WHERE document_id IS NOT NULL` | 快速查任意层级空间拓扑、按上传/文档反查动态节点 |
 
 #### 8. `canvas_edges`
 | 列名 | 类型 | 说明 |

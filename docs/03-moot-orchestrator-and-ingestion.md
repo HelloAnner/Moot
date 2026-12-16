@@ -1,51 +1,104 @@
-# 03 · 双态 Moot 智能体工具链与大文件摄入规范
+# 03 · 统筹者 Moot 工具链、拖文件生节点与全局 DAG 编排规范
 
-> 本文档定义 Moot 的双模式工具集、统筹者模式大文件/压缩包流式摄入流程，以及超长文档按章节切片的按需读写机制。
+> 本文档定义 Moot 的大文件/压缩包流式摄入、画布拖入文件自动生节点并触发 Moot 理解更新全局 DAG 的完整协议、超长文档分层切片阅读接口，以及统筹者 Moot 的活跃工具集与 Phase 2 冻结边界。
 
 > [!NOTE]
-> **Phase 1 垂直主线 vs Phase 2 通用底座能力边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
-> - **Phase 1 活跃主线能力**：项目空间大文件/压缩包流式摄入（实际路由 `POST /v1/projects/:slug/upload`、`GET /v1/projects/:slug/uploads`）、超长文档切片阅读接口，以及统筹者 Moot 的产研垂直工具（`list_project_uploads` / `read_upload_file`、`get_document_outline` / `read_document_section` / `search_document_sections` / `upsert_document_section` / `read_prd` / `save_prd`、`read_architecture` / `save_architecture` / `upsert_domain` / `save_domain_detail` / `upsert_edge` / `remove_domain`、`read_contracts` / `save_contracts`、`list_tasks` / `read_task` / `create_task_memo` / `update_task_memo` / `transition_task_status` / `delete_task_memo` / `detect_scope_conflicts`、`list_mailbox` / `send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory` / `append_memory`）。
-> - **Phase 2 通用底座预留能力（保留实现，Phase 1 冻结扩展）**：下方第 1 节「全局配置模式（装配师 Moot）」全部工具（`update_visual_space_config`、`upsert_connector_config`、`upsert_component_blueprint`、`delete_component_blueprint`），以及统筹者中面向任意自定义分子节点与多层自由子 DAG 的工具（`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record`、`mutate_molecule_node_data`、`apply_blueprint_to_current_canvas`、`upsert_dag_child_node`、`upsert_dag_child_edge`、`remove_dag_child_node`）；拓扑工具（`upsert_flow_node` 等）在 Phase 1 仅用于按需挂载/配置 Bitbucket 仓库节点，不再自由生成未定制分子节点。相关远期架构见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)。
+> **Phase 1 垂直主线（静态精雕组件 × 动态多层级 DAG）vs Phase 2 通用底座能力边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
+> - **Phase 1 活跃核心能力**：
+>   1. **画布拖文件自动生节点 + Moot 实时编排全局 DAG**（`POST /v1/projects/:slug/canvas/drop-file`）与通用大文件/压缩包流式摄入（`POST /v1/projects/:slug/upload`、`GET /v1/projects/:slug/uploads`）；
+>   2. **动态多层级 DAG 拓扑工具（Phase 1 核心活跃，非冻结）**：`integrate_document_node_into_dag`、`read_canvas_topology`、`read_dag_subtree`、`upsert_flow_node`、`remove_flow_node`、`upsert_flow_edge`、`remove_flow_edge`、`upsert_dag_child_node`、`upsert_dag_child_edge`、`remove_dag_child_node`——用于让 Moot 动态生长、整理并连线 L0/L1/L2 中的文档节点与 Bitbucket 节点；
+>   3. **产研垂直协作与超长文档切片工具**：`list_project_uploads` / `read_upload_file`、`get_document_outline` / `read_document_section` / `search_document_sections` / `upsert_document_section` / `read_prd` / `save_prd`、`read_architecture` / `save_architecture` / `upsert_domain` / `save_domain_detail` / `upsert_edge` / `remove_domain`、`read_contracts` / `save_contracts`、`list_tasks` / `read_task` / `create_task_memo` / `update_task_memo` / `transition_task_status` / `delete_task_memo` / `detect_scope_conflicts`、`list_mailbox` / `send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory` / `append_memory`。
+> - **Phase 2 通用底座预留能力（保留实现，Phase 1 冻结扩展）**：下方第 4 节「全局配置模式（装配师 Moot）」全部工具（`update_visual_space_config`、`upsert_connector_config`、`upsert_component_blueprint`、`delete_component_blueprint`），以及面向自定义自由分子 JSX 换肤与通用 `node_records` 表的工具（`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record`、`mutate_molecule_node_data`、`apply_blueprint_to_current_canvas`）。相关远期架构见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)。
 
 ---
 
-## 1. 全局配置模式（装配师 Moot）工具集
+## 1. 画布拖入本地文件 → 瞬间生节点 → 触发 Moot 更新全局 DAG（Phase 1 核心引擎）
 
-仅超级管理员可用，按左侧 3 个配置入口自动绑定上下文：
+### 1.1 统一入口：`POST /v1/projects/:slug/canvas/drop-file`
 
-| 入口域 | 核心 Tool | 职责 |
-| --- | --- | --- |
-| **视觉空间 (`visual-space`)** | `get_visual_space_config`、`update_visual_space_config` | 通过对话调整全站 *Swan Song* 视觉令牌、微点阵、阴影与美学母版，实时生效 |
-| **连接器 (`connectors`)** | `list_connectors`、`upsert_connector_config` | 查看外部连接器生态契约、配置全局默认连接参数与样例数据 |
-| **组件蓝图管理 (`blueprints`)** | `list_connectors`、`list_component_blueprints`、`upsert_component_blueprint`、`delete_component_blueprint` | 按自然语言画面描述，自由生成 `surface_code` + `interior_code` 受控 JSX、定义 PostgreSQL `data_schema` 与 `filling_instructions`、生成真实 `preview_mock` 并落库 |
+在 L0 产研全景画布、L1 系统架构空间或 L2 单领域子画布中直接拖入本地文件时，前端调用该接口（`multipart/form-data`）：
+
+| 字段名 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `file` | `File` | 是 | 本地任意文档或压缩包（`.md` / `.markdown` / `.txt` / `.pdf` / `.zip` / `.json` / `.yaml` / `.yml` / `.csv` / `.sql` / 图片等，最大 `600MB`） |
+| `parentNodeId` | `string` | 否 | 所在画布的父节点 ID；留空表示 L0 根画布（`parent_node_id = NULL`），传入 `node-architecture` 或 `domain-*` 则直接落入对应子画布 |
+| `scope` | `string` | 否 | 当前所在空间语义类型（`root` / `architecture` / `domain` / `tasks` / `mailbox`） |
+| `dropX` / `dropY` | `number` | 否 | 指针在画布世界坐标系中的落点位置；后端会自动做防重叠螺旋避让，确保新节点不压盖既有节点 |
+
+### 1.2 两阶段非阻塞执行协议（毫秒级响应 + 异步全局编排 + 零丢失兜底）
+
+```text
+用户将本地文件拖到画布 (dropX, dropY)
+  │
+  ▼ [同步快路径 · < 300ms · 事务落库 PostgreSQL + Blob 卷]
+  1. multer 磁盘流式写入 /data/moot/data/blobs/<slug>/<uploadId>/，记录 project_uploads
+  2. 自动识别文件类型并切片入库 documents + document_sections + document_assets：
+     · .md/.txt → 标题树分层切片；
+     · .zip → yauzl 防 Zip-Slip 流式解压 + 重写图片为 /v1/projects/:slug/blobs/...；
+     · .json/.yaml/.sql/.csv → 封装为带代码块与原始下载链接的可读规格切片；
+     · .pdf / 图片 / 其他二进制 → 提取可读纯文本/元信息并附带 Blob 预览与下载通道，绝不崩溃
+  3. 原子写入 canvas_nodes（type='document', status='analyzing', upload_id, document_id, config）
+  4. 立即广播 SSE board_mutated，HTTP 201 返回 { node, upload, document, job }
+     └─▶ 前端毫秒级在落点绘出精雕文档节点，四周亮起旋转彩色流光环 (.spatial-node-working)
+  │
+  ▼ [异步后台编排 · Moot Pi-Agent]
+  5. 向 Moot 注入：新文档大纲与正文前瞻 + 当前全局多层 DAG + 架构领域列表 + 任务列表
+  6. Moot 深度理解文档定位/作者/所属领域/与既有 PRD、架构、他人文档与任务的关系
+  7. Moot 调用 integrate_document_node_into_dag（或 DAG 节点/连线工具）：
+     · 精炼标题/副标题/分类/作者/归属领域/摘要/标签；
+     · 按需微调位置并原子写入 1~3 条高信噪比有向逻辑连线 (canvas_edges)；
+     · 将节点状态置为 materialized，广播 board_mutated & spatial_job_finished
+     └─▶ 前端无刷新平滑更新卡片与贝塞尔光路，流光环淡去，双击节点立即可读
+  │
+  ▼ [优雅兜底 · LLM 不可用或超时保护]
+  8. 若模型异常/未配置/未在轮次内完成状态收敛，后台 finally 自动执行确定性兜底：
+     将 canvas_nodes.status 收敛为 'materialized'、保留确定性切片与启发式关联连线，
+     流光环优雅结束，文件与节点永不丢失、绝不白屏卡死。
+```
 
 ---
 
-## 2. 项目空间模式（统筹者 Moot）大文件摄入与工具集
+## 2. 统筹者 Moot 活跃工具集（全部原子写入 PostgreSQL）
 
-### 2.1 通用大文件与压缩包流式摄入（`POST /v1/projects/:slug/uploads`）
+### 2.1 动态多层级 DAG 与拖入文档编排工具（Phase 1 核心活跃）
 
-- 在项目空间任意层级的底部输入框，用户均可拖拽或点击曲别针上传任意大文件（`.zip`、`.md`、`.txt`、`.json`、`.yaml`、`.csv`、`.png`、`.svg`、`.pdf` 等，支持 **600MB+**）：
-  1. **磁盘流式接收**：`multer` 磁盘存储直落临时区，恒定低内存占用。
-  2. **流式压缩包解压**：若为 `.zip`，使用纯 Node `yauzl` 逐项流式解压至 `/data/moot/data/blobs/<slug>/<uploadId>/`（严格防 Zip-Slip 路径穿越）。
-  3. **自动分层切片**：若包含主 Markdown 文档（且上传发生在 PRD 节点或文档节点，或压缩包含长篇 `.md`），自动按 `#` ~ `######` 标题树切片写入 PostgreSQL `documents` + `document_sections` + `document_assets`，并将图片相对路径重写为 `/v1/projects/:slug/blobs/...`。
-  4. **生成摄入清单交付 Moot**：全部文件清单、体积、文本前瞻与已切分章节目录写入 `project_uploads`，同时附带用户指令自动交给后台统筹者 Moot 异步执行。
+| 核心 Tool | 职责与原子落库行为 |
+| :--- | :--- |
+| **`integrate_document_node_into_dag`** | **拖入文档专用原子编排工具**：一次事务内精炼文档节点元信息（`title` / `subtitle` / `doc_category` / `author` / `domain_id` / `domain_name` / `summary` / `tags` / `accent`）、按需防重叠调整位置、验证并写入该节点与全局 DAG 其他节点间的有向逻辑连线（`canvas_edges`），并将 `canvas_nodes.status` 置为 `materialized` |
+| `read_canvas_topology` / `read_dag_subtree` | 读取 L0 全局拓扑或任意 `parent_node_id` 下的多层级 DAG 子图、连线与外部连接器缓存 |
+| `upsert_flow_node` / `remove_flow_node` | 新增、调整或移除 L0 根画布动态节点（如 `document` 文档节点、`bitbucket` 仓库节点），自动防重叠避让 |
+| `upsert_flow_edge` / `remove_flow_edge` | 在 L0 根画布节点之间建立、更新或删除动态流光贝塞尔连线 |
+| `upsert_dag_child_node` / `upsert_dag_child_edge` / `remove_dag_child_node` | 在 L1 架构空间或 L2 单领域等父画布下动态挂载、连线或清理下级 DAG 子节点（如团队成员的个人设计文档与子模块关系） |
 
-### 2.2 统筹者核心工具集（全部原子写入 PostgreSQL）
+### 2.2 通用大文件摄入与产研垂直协作工具
 
 | 能力域 | 核心 Tool | 关键特性 |
-| --- | --- | --- |
-| **摄入文件读取** | `list_project_uploads`、`read_upload_file` | 按文件路径与字符区间按需读取解压包内任意文件，绝不爆上下文 |
-| **超长文档切片读写** | `get_document_outline`、`read_document_section`、`search_document_sections`、`upsert_document_section` | 目录先导 + 单章局部读写 + PostgreSQL `tsvector` 全文秒搜 |
-| **蓝图与拓扑统筹** | `list_component_blueprints`（含完整 `data_schema` 与 `filling_instructions`）、`read_canvas_topology`、`upsert_flow_node`、`remove_flow_node`、`upsert_flow_edge`、`remove_flow_edge` | 理解问题后选型合适蓝图，按其数据契约动态组装画布节点与流向线，并做坐标自动防重叠避让 |
-| **通用分子填数** | `list_node_records`、`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record` | **按目标节点蓝图的 `data_schema` 严格校验字段并原子落盘 PostgreSQL `node_records`** |
-| **核心产研协作** | `save_architecture`、`save_domain_detail`、`save_contracts`、`upsert_task`、`send_mailbox_message`、`sync_connector_node` | 架构领域细化、任务卡拆解（含 `GIN` 路径冲突自动检测）、信箱定向协调、Bitbucket/Webhook 外部同步 |
+| :--- | :--- | :--- |
+| **大文件/压缩包读取** | `list_project_uploads`、`read_upload_file` | 配合 `POST /v1/projects/:slug/upload`（底部输入框/PRD 空间直传，最大 600MB），按文件相对路径与字符区间按需分段读取，绝不爆上下文 |
+| **超长文档切片读写** | `get_document_outline`、`read_document_section`、`search_document_sections`、`upsert_document_section`、`read_prd`、`save_prd` | 同时服务主 PRD（`node-prd`）与所有动态生成的 `document` 节点：目录先导 + 单章局部读写 + PostgreSQL `GIN(tsv)` 全文秒搜 |
+| **架构与共享契约** | `read_architecture`、`save_architecture`、`upsert_domain`、`save_domain_detail`、`upsert_edge`、`remove_domain`、`read_contracts`、`save_contracts` | 维护系统领域拓扑、内部子模块、源码路径映射与跨领域接口契约 |
+| **任务分工与冲突雷达** | `list_tasks`、`read_task`、`create_task_memo`、`update_task_memo`、`transition_task_status`、`delete_task_memo`、`detect_scope_conflicts` | 按人/按波次拆解并行任务，依赖环拦截、`GIN` 路径冲突检测与自包含 `.md` 开工包导出 |
+| **协作信箱、记忆与回滚** | `list_mailbox`、`send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory`、`append_memory` | 定向变更通知、Bitbucket 真仓同步、基于 `before_snapshots` 一键撤销上次写入与项目长期记忆 |
 
 ---
 
-## 3. 高性能超长文档阅读接口
+## 3. 高性能超长文档阅读与资源接口
+
+所有接口同时兼容主 PRD（`nodeId = "node-prd"`）与任意动态拖入生成的文档节点（`nodeId = "doc-*"`）：
 
 - `GET /v1/projects/:slug/documents/:nodeId/outline` — 返回轻量文档元信息与完整目录树 `toc`（毫秒级）。
-- `GET /v1/projects/:slug/documents/:nodeId/sections?offset=0&limit=12` — 分页流式拉取章节正文。
+- `GET /v1/projects/:slug/documents/:nodeId/sections?offset=0&limit=20` — 分页流式拉取章节正文。
 - `GET /v1/projects/:slug/documents/:nodeId/sections/:sectionId` — 单章精准直达。
 - `GET /v1/projects/:slug/documents/:nodeId/search?q=...` — PostgreSQL `GIN(tsv)` 全文检索并返回命中章节与高亮摘录。
+- `GET /v1/projects/:slug/blobs/*blobPath` — 直接读取或下载持久化于 `/data/moot/data/blobs` 的原始文档、PDF 与解压配图。
+
+---
+
+## 4. Phase 2 冻结能力索引（全局配置装配师与通用分子记录）
+
+以下工具与入口保留在代码库中作为远期资产，Phase 1 期间暂停扩展（详见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)）：
+
+| 冻结域 | 工具清单 | 原定位 |
+| :--- | :--- | :--- |
+| **全局配置模式（装配师 Moot）** | `get_visual_space_config`、`update_visual_space_config`、`list_connectors`、`upsert_connector_config`、`list_component_blueprints`、`upsert_component_blueprint`、`delete_component_blueprint` | 超级管理员三栏装配台：运行时改写主题令牌与自由生成组件 `surface_code` / `interior_code` 受控 JSX |
+| **通用分子数据与运行时换肤** | `list_node_records`、`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record`、`mutate_molecule_node_data`、`apply_blueprint_to_current_canvas` | 自由分子组件记录表与动态蓝图覆写 |

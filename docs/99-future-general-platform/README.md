@@ -52,7 +52,7 @@
 
 ## 3. 解冻后的 Phase 2 演进路线（规划备忘）
 
-当 [00-vertical-scenario-roadmap.md](../00-vertical-scenario-roadmap.md#4-phase-1--phase-2-回归门槛解冻条件) 中的 4 项回归门槛全部满足后，按以下顺序重启通用底座演进：
+当 [00-vertical-scenario-roadmap.md](../00-vertical-scenario-roadmap.md#6-phase-1--phase-2-回归门槛解冻条件) 中的 4 项回归门槛全部满足后，按以下顺序重启通用底座演进：
 
 1. **将 Phase 1 产研垂直内核封装为 1 号标杆能力包（`pack:rd-collaboration`）**：抽离其 PostgreSQL Schema、状态机守卫、确定性 Action 接口与防冲突规则，验证“内置产研空间”本身即可作为标准领域能力包运行。
 2. **升级 `component_blueprints` 与组件沙箱引擎**：从“纯展示型 `surface_code` / `interior_code` + 弱约束 `node_records`”升级为“绑定领域能力包契约的薄生成式空间视图”，支持在安全沙箱中直接调用能力包暴露的确定性 Action（而不只是只读渲染）。
