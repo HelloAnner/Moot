@@ -3,7 +3,8 @@
 > 本文档定义 Moot 生产级数据底座的完整表结构、索引策略、超长文档分层切片机制以及大文件 Blob 存储分工。
 
 > [!NOTE]
-> **Phase 1 垂直主线 vs Phase 2 通用底座表边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
+> **底层分离原则与 Phase 1 / Phase 2 表边界**（详见 [design/design.md](./design/design.md) 与 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
+> - **核心架构不变原则（数据保存到数据库，系统代码仅仅是架子）**：Phase 1 收刀绝不是退回“代码写死数据/逻辑的传统系统”——所有业务数据、超长文档切片、架构拓扑、任务状态与协作上下文始终独立严谨地沉淀在 PostgreSQL 17（及 Blob 卷）中，系统代码本身仅作为承载可视化画布与确定性交互的“架子”。Phase 1 先把单一产研垂直场景的“架子”打磨到每天可用，Phase 2 再在同一严谨数据底座上将“架子”泛化为通用平台。
 > - **Phase 1 活跃主线表**：`users`、`sessions`、`projects`、`canvas_nodes` / `canvas_edges`（当前主要承载固定 4+1 产研根拓扑）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
 > - **Phase 2 通用底座预留表（保留结构与种子，Phase 1 冻结扩展）**：`visual_space_configs`（锁定 `swan_song_default` 基准令牌）、`connectors`（除 `bitbucket` 活跃外，其余生态占位暂冻结）、`component_blueprints`（仅消费 8 个内置蓝图元信息，冻结自由蓝图 JSX 生成）、`node_records`（通用分子组件结构化记录表，供 Phase 2 通用底座解冻后演进）。
 
