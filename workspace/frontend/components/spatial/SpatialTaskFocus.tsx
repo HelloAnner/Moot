@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  ChevronDown,
   Download,
   FileCode2,
   Layers,
@@ -15,9 +16,18 @@ import type {
   ArchitectureDomain,
   ScopeConflict,
   TaskMemo,
+  TaskStatus,
 } from '@/lib/moot-studio-types';
 import { studioApi } from '@/lib/moot-studio-api';
 import { PLANE_STATUS_META, PlaneStatusIcon } from '../studio/PlaneStatusIcon';
+
+const ALL_STATUSES: TaskStatus[] = [
+  'backlog',
+  'ready',
+  'in_progress',
+  'review_or_blocked',
+  'done',
+];
 
 interface SpatialTaskFocusProps {
   slug: string;
@@ -31,6 +41,7 @@ interface SpatialTaskFocusProps {
   onEnterDomain: (domainId: string) => void;
   onEnterPrd: (anchor?: string) => void;
   onEnterContracts: () => void;
+  onQuickUpdateTaskStatus?: (taskId: string, status: TaskStatus) => Promise<void>;
 }
 
 export function SpatialTaskFocus({
@@ -45,7 +56,11 @@ export function SpatialTaskFocus({
   onEnterDomain,
   onEnterPrd,
   onEnterContracts,
+  onQuickUpdateTaskStatus,
 }: SpatialTaskFocusProps) {
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+
   if (!task) {
     return (
       <div className="spatial-universe flex h-full items-center justify-center text-sm text-[#64748b]">
@@ -125,17 +140,56 @@ export function SpatialTaskFocus({
           {/* Top Metadata + Primary Download Action */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f1f5f9] pb-4">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span
-                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                style={{
-                  backgroundColor: statusMeta.bg,
-                  borderColor: statusMeta.border,
-                  color: statusMeta.color,
-                }}
-              >
-                <PlaneStatusIcon status={task.status} className="h-3 w-3" />
-                {statusMeta.shortLabel}
-              </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={savingStatus || !onQuickUpdateTaskStatus}
+                  onClick={() => setStatusMenuOpen((v) => !v)}
+                  title="点击切换任务状态"
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition hover:shadow-2xs disabled:cursor-default"
+                  style={{
+                    backgroundColor: statusMeta.bg,
+                    borderColor: statusMeta.border,
+                    color: statusMeta.color,
+                  }}
+                >
+                  <PlaneStatusIcon status={task.status} className="h-3 w-3" />
+                  {statusMeta.shortLabel}
+                  {onQuickUpdateTaskStatus && <ChevronDown className="h-3 w-3 opacity-70" />}
+                </button>
+                {statusMenuOpen && onQuickUpdateTaskStatus && (
+                  <div className="absolute left-0 top-[calc(100%+6px)] z-40 w-[144px] rounded-xl border border-[#e2e8f0] bg-white p-1 shadow-xl">
+                    {ALL_STATUSES.map((st) => {
+                      const meta = PLANE_STATUS_META[st];
+                      const active = st === task.status;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={async () => {
+                            setStatusMenuOpen(false);
+                            if (st === task.status) return;
+                            setSavingStatus(true);
+                            try {
+                              await onQuickUpdateTaskStatus(task.id, st);
+                            } finally {
+                              setSavingStatus(false);
+                            }
+                          }}
+                          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] transition ${
+                            active
+                              ? 'bg-[#eff4ff] font-semibold text-[#2557d6]'
+                              : 'text-[#334155] hover:bg-[#f8fafc]'
+                          }`}
+                        >
+                          <PlaneStatusIcon status={st} className="h-3 w-3 shrink-0" />
+                          <span>{meta.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <span className="font-studio-mono font-semibold text-[#0f172a]">{task.id}</span>
               <span className="text-[#cbd5e1]">·</span>
               <span className="font-medium text-[#334155]">{task.assignee}</span>

@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
   Boxes,
+  ChevronDown,
+  FileCode2,
   FileText,
+  Layers,
   Loader2,
   Sparkles,
   Upload,
@@ -14,8 +17,8 @@ import type {
   ArchitectureComponent,
   ArchitectureDoc,
   ArchitectureDomain,
-  ArchitectureEdge,
   ComponentKind,
+  DocumentSummary,
   DomainColorToken,
   EdgeKind,
   ScopeConflict,
@@ -24,8 +27,11 @@ import type {
   TaskMemo,
 } from '@/lib/moot-studio-types';
 import {
+  computeSpatialLayout,
+  findOverlappingNodePairs,
   routeSpatialEdges,
   type LayoutEdgeInput,
+  type LayoutNodeInput,
   type RoutedSpatialEdge,
 } from '@/lib/spatial-layout';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
@@ -37,6 +43,8 @@ interface SpatialArchitectureCanvasProps {
   conflicts: ScopeConflict[];
   attachedDocNodes?: SpatialFlowNode[];
   attachedDocEdges?: SpatialFlowEdge[];
+  domainDocCounts?: Record<string, number>;
+  documentSummaries?: Record<string, DocumentSummary>;
   drillDomainId?: string | null;
   selectedEntityId: string | null;
   workingArchitecture: boolean;
@@ -48,6 +56,7 @@ interface SpatialArchitectureCanvasProps {
   onEnterDomain: (domainId: string) => void;
   onEnterTask: (taskId: string) => void;
   onEnterDocument?: (nodeId: string) => void;
+  onEnterContracts?: () => void;
   onDropFiles?: (files: File[], worldPos?: { x: number; y: number }) => void;
   onTriggerMootPrompt: (prompt: string) => Promise<void>;
 }
@@ -71,6 +80,13 @@ const LAYER_LABELS: Record<string, string> = {
   foundation: '支撑基础域',
 };
 
+const ARCH_LAYER_RANK: Record<string, number> = {
+  experience: 0,
+  orchestration: 1,
+  domain: 1,
+  foundation: 2,
+};
+
 const COMPONENT_KIND_STYLE: Record<
   ComponentKind,
   { label: string; accent: string; soft: string; text: string }
@@ -86,15 +102,28 @@ const COMPONENT_KIND_STYLE: Record<
 
 const EDGE_STYLE: Record<EdgeKind, { stroke: string; dash?: string }> = {
   api: { stroke: '#3f76ff' },
-  event: { stroke: '#d97706', dash: '6 5' },
-  data: { stroke: '#16a34a' },
+  event: { stroke: '#6366f1', dash: '5 5' },
+  data: { stroke: '#0d9488' },
   shared: { stroke: '#64748b', dash: '4 5' },
 };
 
 const NODE_W = 282;
-const NODE_H = 168;
+const NODE_H = 176;
 const COMP_W = 290;
-const COMP_H = 178;
+const COMP_H = 184;
+const DOC_W = 264;
+const DOC_H = 148;
+
+function shortOwner(name: string): string {
+  const clean = name.replace(/[（(][^）)]*[）)]/g, '').trim();
+  return clean || name.trim();
+}
+
+function formatCharsShort(chars: number): string {
+  if (chars >= 10000) return `${(chars / 10000).toFixed(1)}万 字`;
+  if (chars >= 1000) return `${(chars / 1000).toFixed(1)}k 字`;
+  return `${chars} 字`;
+}
 
 export function SpatialArchitectureCanvas({
   architecture,
@@ -102,6 +131,8 @@ export function SpatialArchitectureCanvas({
   conflicts,
   attachedDocNodes = [],
   attachedDocEdges = [],
+  domainDocCounts = {},
+  documentSummaries = {},
   drillDomainId,
   selectedEntityId,
   workingArchitecture,
@@ -113,14 +144,21 @@ export function SpatialArchitectureCanvas({
   onEnterDomain,
   onEnterTask,
   onEnterDocument,
+  onEnterContracts,
   onDropFiles,
   onTriggerMootPrompt,
 }: SpatialArchitectureCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [dossierOpen, setDossierOpen] = useState(false);
   const [dropGhost, setDropGhost] = useState<{ screenX: number; screenY: number } | null>(null);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const domainMap = useMemo(
+    () => new Map(architecture.domains.map((d) => [d.id, d])),
+    [architecture.domains]
+  );
 
   const tasksByDomain = useMemo(() => {
     const map = new Map<string, TaskMemo[]>();
@@ -146,44 +184,139 @@ export function SpatialArchitectureCanvas({
     ? architecture.domains.find((d) => d.id === drillDomainId) || null
     : null;
 
-  const drillComponents: ArchitectureComponent[] = useMemo(() => {
-    if (!drillDomain?.components) return [];
-    const base = drillDomain.components.map((c, idx) => ({
-      ...c,
-      position: c.position || { x: 40 + (idx % 3) * 460, y: 80 + Math.floor(idx / 3) * 260 },
-    }));
-    // Ensure generous horizontal breathing room (>= 170px gap) between side-by-side cards so edge labels never touch borders
-    const sortedX = [...base].sort((a, b) => a.position.x - b.position.x);
-    let minGap = Infinity;
-    for (let i = 1; i < sortedX.length; i++) {
-      if (Math.abs(sortedX[i].position.y - sortedX[i - 1].position.y) < COMP_H) {
-        const dx = sortedX[i].position.x - sortedX[i - 1].position.x;
-        if (dx > 20) minGap = Math.min(minGap, dx);
-      }
-    }
-    const desiredPitch = COMP_W + 176;
-    if (Number.isFinite(minGap) && minGap < desiredPitch) {
-      const originX = sortedX[0]?.position.x ?? 40;
-      const ratio = desiredPitch / minGap;
-      return base.map((c) => ({
-        ...c,
-        position: {
-          x: Math.round(originX + (c.position.x - originX) * ratio),
-          y: c.position.y,
-        },
-      }));
-    }
-    return base;
-  }, [drillDomain]);
+  const domainRelatedEdges = useMemo(() => {
+    if (!drillDomain) return [];
+    return architecture.edges.filter(
+      (e) => e.from === drillDomain.id || e.to === drillDomain.id
+    );
+  }, [architecture.edges, drillDomain]);
 
-  const activeNodes = drillDomain ? drillComponents : architecture.domains;
+  const domainContracts = useMemo(() => {
+    const refs = new Set<string>();
+    for (const e of domainRelatedEdges) {
+      if (e.contract_ref) refs.add(e.contract_ref);
+    }
+    for (const t of tasksByDomain.get(drillDomain?.id || '') || []) {
+      for (const ref of t.contract_refs || []) refs.add(ref);
+    }
+    return Array.from(refs);
+  }, [domainRelatedEdges, tasksByDomain, drillDomain]);
+
+  const totalDomainDocs = useMemo(
+    () => Object.values(domainDocCounts).reduce((a, b) => a + b, 0) + attachedDocNodes.length,
+    [domainDocCounts, attachedDocNodes.length]
+  );
+
+  const rawStructural = drillDomain ? drillDomain.components || [] : architecture.domains;
   const activeEdges = drillDomain ? drillDomain.internal_edges || [] : architecture.edges;
   const activeW = drillDomain ? COMP_W : NODE_W;
   const activeH = drillDomain ? COMP_H : NODE_H;
 
+  // Deterministic zero-overlap safety pass: honors persisted layout when collision-free,
+  // and auto-computes clean spatial DAG / L2 domain shelf positions if any cards overlap.
+  const { positionedDomains, positionedComponents, positionedDocs } = useMemo(() => {
+    const rawRects = [
+      ...rawStructural.map((n) => ({
+        id: n.id,
+        x: n.position?.x ?? 0,
+        y: n.position?.y ?? 0,
+        w: activeW,
+        h: activeH,
+      })),
+      ...attachedDocNodes.map((d) => ({
+        id: d.id,
+        x: d.position?.x ?? 0,
+        y: d.position?.y ?? 0,
+        w: d.size?.w || DOC_W,
+        h: d.size?.h || DOC_H,
+      })),
+    ];
+
+    const hasBadCoords = rawRects.some(
+      (r) => !Number.isFinite(r.x) || !Number.isFinite(r.y)
+    );
+    const overlaps = findOverlappingNodePairs(rawRects, 14);
+
+    if (!hasBadCoords && overlaps.length === 0) {
+      return {
+        positionedDomains: drillDomain ? [] : (architecture.domains as ArchitectureDomain[]),
+        positionedComponents: drillDomain ? (drillDomain.components || []) : [],
+        positionedDocs: attachedDocNodes,
+      };
+    }
+
+    const layoutNodes: LayoutNodeInput[] = [
+      ...rawStructural.map((n) => ({
+        id: n.id,
+        type: drillDomain ? 'arch_component' : 'arch_domain',
+        position: n.position,
+        size: { w: activeW, h: activeH },
+        rankHint:
+          !drillDomain && 'layer' in n && n.layer ? ARCH_LAYER_RANK[n.layer] : undefined,
+      })),
+      ...attachedDocNodes.map((d) => ({
+        id: d.id,
+        type: d.type,
+        position: d.position,
+        size: { w: d.size?.w || DOC_W, h: d.size?.h || DOC_H },
+      })),
+    ];
+    const layoutEdges: LayoutEdgeInput[] = [
+      ...activeEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+      })),
+      ...attachedDocEdges.map((e) => ({
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        kind: e.kind,
+        color: e.color,
+        dashed: e.dashed,
+      })),
+    ];
+
+    const computed = computeSpatialLayout({
+      mode: drillDomain ? 'l2-domain' : 'dag',
+      nodes: layoutNodes,
+      edges: layoutEdges,
+      gapX: drillDomain ? 124 : 112,
+      gapY: 50,
+      defaultWidth: activeW,
+      defaultHeight: activeH,
+    });
+
+    const mapPos = <T extends { id: string; position: { x: number; y: number } }>(items: T[]): T[] =>
+      items.map((item) => {
+        const p = computed.positions.get(item.id);
+        return p ? { ...item, position: { x: p.x, y: p.y } } : item;
+      });
+
+    return {
+      positionedDomains: drillDomain ? [] : mapPos(architecture.domains),
+      positionedComponents: drillDomain ? mapPos(drillDomain.components || []) : [],
+      positionedDocs: mapPos(attachedDocNodes),
+    };
+  }, [
+    architecture.domains,
+    drillDomain,
+    rawStructural,
+    attachedDocNodes,
+    activeEdges,
+    attachedDocEdges,
+    activeW,
+    activeH,
+  ]);
+
+  const activeStructural = drillDomain ? positionedComponents : positionedDomains;
+
   const routed: RoutedSpatialEdge[] = useMemo(() => {
     const rects = [
-      ...activeNodes.map((n) => ({
+      ...activeStructural.map((n) => ({
         id: n.id,
         type: drillDomain ? 'arch_component' : 'arch_domain',
         x: n.position.x,
@@ -191,13 +324,13 @@ export function SpatialArchitectureCanvas({
         w: activeW,
         h: activeH,
       })),
-      ...attachedDocNodes.map((d) => ({
+      ...positionedDocs.map((d) => ({
         id: d.id,
         type: d.type,
         x: d.position.x,
         y: d.position.y,
-        w: d.size?.w || 264,
-        h: d.size?.h || 148,
+        w: d.size?.w || DOC_W,
+        h: d.size?.h || DOC_H,
       })),
     ];
     const edgeInputs: LayoutEdgeInput[] = [
@@ -219,16 +352,30 @@ export function SpatialArchitectureCanvas({
       })),
     ];
     return routeSpatialEdges(rects, edgeInputs, {
-      mode: 'dag',
-      laneOffset: 22,
+      mode: drillDomain ? 'l2-domain' : 'dag',
+      laneOffset: 24,
       corridorClearance: 36,
       obstaclePad: 6,
     });
-  }, [activeNodes, activeEdges, activeW, activeH, attachedDocNodes, attachedDocEdges, drillDomain]);
+  }, [activeStructural, activeEdges, activeW, activeH, positionedDocs, attachedDocEdges, drillDomain]);
+
+  // Compute world-space shelf header coordinates for L2 attached design documents
+  const docShelfHeader = useMemo(() => {
+    if (!drillDomain || positionedDocs.length === 0) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    for (const d of positionedDocs) {
+      minX = Math.min(minX, d.position.x);
+      maxX = Math.max(maxX, d.position.x + (d.size?.w || DOC_W));
+      minY = Math.min(minY, d.position.y);
+    }
+    return { x: minX, y: minY - 40, width: Math.max(320, maxX - minX) };
+  }, [drillDomain, positionedDocs]);
 
   const layoutPositionsKey = [
-    ...activeNodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`),
-    ...attachedDocNodes.map((d) => `${d.id}:${d.position.x},${d.position.y}`),
+    ...activeStructural.map((n) => `${n.id}:${n.position.x},${n.position.y}`),
+    ...positionedDocs.map((d) => `${d.id}:${d.position.x},${d.position.y}`),
   ].join('|');
 
   const {
@@ -241,39 +388,41 @@ export function SpatialArchitectureCanvas({
   } = useStageViewport(
     containerRef,
     () => {
-      if (activeNodes.length === 0) return null;
+      if (activeStructural.length === 0 && positionedDocs.length === 0) return null;
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      for (const n of activeNodes) {
+      for (const n of activeStructural) {
         minX = Math.min(minX, n.position.x);
         minY = Math.min(minY, n.position.y);
         maxX = Math.max(maxX, n.position.x + activeW);
         maxY = Math.max(maxY, n.position.y + activeH);
       }
-      for (const d of attachedDocNodes) {
-        const dw = d.size?.w || 264;
-        const dh = d.size?.h || 148;
+      for (const d of positionedDocs) {
+        const dw = d.size?.w || DOC_W;
+        const dh = d.size?.h || DOC_H;
         minX = Math.min(minX, d.position.x);
         minY = Math.min(minY, d.position.y);
         maxX = Math.max(maxX, d.position.x + dw);
         maxY = Math.max(maxY, d.position.y + dh);
       }
-      for (const r of routed) {
-        minY = Math.min(minY, r.labelY - 22);
-        maxY = Math.max(maxY, r.labelY + 24);
+      if (docShelfHeader) {
+        minY = Math.min(minY, docShelfHeader.y - 8);
       }
+      // Reserve quiet breathing room for hover-revealed outer corridors
+      const framedMinY = minY - 44;
+      const framedMaxY = maxY + 36;
       return {
-        minX,
-        minY,
-        contentW: Math.max(maxX - minX, 400),
-        contentH: Math.max(maxY - minY, 260),
-        padX: 96,
-        padTop: 74,
-        padBottom: 148,
-        minScale: 0.52,
-        maxScale: 1.02,
+        minX: minX - 24,
+        minY: framedMinY,
+        contentW: Math.max(maxX - minX + 48, 420),
+        contentH: Math.max(framedMaxY - framedMinY, 280),
+        padX: 88,
+        padTop: 76,
+        padBottom: 146,
+        minScale: 0.42,
+        maxScale: 1.0,
       };
     },
     [drillDomainId, layoutPositionsKey],
@@ -311,7 +460,7 @@ export function SpatialArchitectureCanvas({
     onDropFiles?.(files, worldPos);
   };
 
-  // Empty state for Level-0 or Level-1
+  // Empty state for L1 or L2 (only when BOTH components and attached docs are absent)
   if (!drillDomain && architecture.domains.length === 0) {
     return (
       <div className="spatial-universe flex h-full items-center justify-center px-6">
@@ -337,7 +486,7 @@ export function SpatialArchitectureCanvas({
     );
   }
 
-  if (drillDomain && drillComponents.length === 0) {
+  if (drillDomain && positionedComponents.length === 0 && positionedDocs.length === 0) {
     return (
       <div className="spatial-universe flex h-full items-center justify-center px-6">
         <div className="spatial-card max-w-md rounded-2xl px-8 py-9 text-center">
@@ -348,7 +497,7 @@ export function SpatialArchitectureCanvas({
             「{drillDomain.name}」尚未拆解内部子模块
           </h3>
           <p className="mt-2 text-xs leading-relaxed text-[#64748b]">
-            让 Moot 结合当前 PRD 与本域支撑任务，实时绘制该领域的内部模块数据流图。
+            让 Moot 结合当前 PRD 与本域支撑任务，实时绘制该领域的内部模块数据流图，或直接拖入本地设计文档。
           </p>
           <button
             type="button"
@@ -367,10 +516,23 @@ export function SpatialArchitectureCanvas({
     );
   }
 
+  const activeFocusId = hoveredId || selectedDocId || selectedEntityId;
+  const denseGraph = routed.length > 5;
+  const docIdSet = new Set(positionedDocs.map((d) => d.id));
+  const drillTheme = drillDomain
+    ? DOMAIN_THEME[drillDomain.color_token] || DOMAIN_THEME.linen
+    : null;
+
   return (
     <div
       ref={containerRef}
-      onMouseDown={(e) => handleStageMouseDown(e, () => onSelectEntity(null))}
+      onMouseDown={(e) =>
+        handleStageMouseDown(e, () => {
+          onSelectEntity(null);
+          setSelectedDocId(null);
+          setDossierOpen(false);
+        })
+      }
       onMouseMove={handleStageMouseMove}
       onMouseUp={handleStageMouseUp}
       onMouseLeave={handleStageMouseUp}
@@ -398,14 +560,39 @@ export function SpatialArchitectureCanvas({
           </div>
         </div>
       )}
-      {/* Top-Center Quiet Spatial Context Pill */}
-      <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#e2e8f0] bg-white/86 px-3.5 py-1 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
+
+      {/* Top-Center Quiet Spatial Context Pill (+ Interactive L2 Boundary & Contracts Dossier) */}
+      <div
+        data-spatial-interactive="true"
+        className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 flex-col items-center"
+      >
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#e2e8f0] bg-white/90 px-3.5 py-1.5 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
           {drillDomain ? (
             <>
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: drillTheme?.accent || '#3f76ff' }}
+              />
               <span className="font-semibold text-[#0f172a]">{drillDomain.name}</span>
               <span className="text-[#cbd5e1]">·</span>
-              <span>{drillComponents.length} 子模块 · 点击支撑任务徽章可继续下钻</span>
+              <span>{shortOwner(drillDomain.owner)}</span>
+              <span className="text-[#cbd5e1]">·</span>
+              <span className="tabular-nums">
+                {positionedComponents.length} 子模块
+                {positionedDocs.length > 0 ? ` · ${positionedDocs.length} 设计文档` : ''}
+              </span>
+              <span className="text-[#cbd5e1]">·</span>
+              <button
+                type="button"
+                onClick={() => setDossierOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-full bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-medium text-[#334155] transition hover:bg-[#eff4ff] hover:text-[#2557d6]"
+              >
+                <FileCode2 className="h-3 w-3 text-[#3f76ff]" />
+                <span>边界与契约 ({domainContracts.length})</span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${dossierOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
             </>
           ) : (
             <>
@@ -413,10 +600,86 @@ export function SpatialArchitectureCanvas({
                 系统领域架构 v{architecture.version}
               </span>
               <span className="text-[#cbd5e1]">·</span>
-              <span>双击任意领域进入内部子模块空间</span>
+              <span className="tabular-nums">
+                {positionedDomains.length} 领域 · {architecture.edges.length} 跨层依赖
+                {totalDomainDocs > 0 ? ` · ${totalDomainDocs} 篇设计文档` : ''}
+              </span>
+              <span className="hidden text-[#cbd5e1] md:inline">·</span>
+              <span className="hidden md:inline">悬停卡片查看跨层流向，双击进入领域</span>
             </>
           )}
         </div>
+
+        {/* Collapsible L2 Domain Boundary & Related Contracts Glass Card */}
+        {drillDomain && dossierOpen && (
+          <div className="mt-2 w-[min(640px,90vw)] rounded-2xl border border-[#e2e8f0] bg-white/96 p-4 text-left shadow-xl backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[#94a3b8]">领域职责边界</div>
+                <p className="mt-1 text-xs leading-relaxed text-[#334155]">
+                  {drillDomain.responsibility}
+                </p>
+              </div>
+              {onEnterContracts && (
+                <button
+                  type="button"
+                  onClick={onEnterContracts}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#c7d8ff] bg-[#eff4ff] px-2.5 py-1 text-[10.5px] font-medium text-[#2557d6] hover:bg-[#dbe7ff]"
+                >
+                  全部共享契约
+                  <ArrowUpRight className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {drillDomain.code_roots.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] text-[#94a3b8]">代码边界</span>
+                {drillDomain.code_roots.map((root) => (
+                  <code
+                    key={root}
+                    className="font-studio-mono rounded-md bg-[#f8fafc] px-2 py-0.5 text-[10.5px] text-[#475569] ring-1 ring-[#e2e8f0]"
+                  >
+                    {root}
+                  </code>
+                ))}
+              </div>
+            )}
+
+            {domainRelatedEdges.length > 0 && (
+              <div className="mt-3 border-t border-[#f1f5f9] pt-2.5">
+                <div className="text-[10.5px] text-[#94a3b8]">跨领域依赖与契约</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {domainRelatedEdges.map((e) => {
+                    const isOut = e.from === drillDomain.id;
+                    const peerId = isOut ? e.to : e.from;
+                    const peer = domainMap.get(peerId);
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={() => {
+                          setDossierOpen(false);
+                          onEnterDomain(peerId);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-0.5 text-[10.5px] text-[#334155] transition hover:border-[#3f76ff] hover:bg-white hover:text-[#2557d6]"
+                      >
+                        <span className="text-[#94a3b8]">{isOut ? '→' : '←'}</span>
+                        <span className="font-medium">{peer?.name || peerId}</span>
+                        <span className="text-[#94a3b8]">· {e.label}</span>
+                        {e.contract_ref && (
+                          <span className="font-studio-mono text-[9.5px] text-[#3f76ff]">
+                            #{e.contract_ref}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Infinite Pan & Zoom Layer */}
@@ -424,8 +687,8 @@ export function SpatialArchitectureCanvas({
         className="absolute inset-0 origin-top-left"
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
       >
-        {/* Animated SVG Data Flow Layer */}
-        <svg className="pointer-events-none absolute inset-0 z-10 h-[1800px] w-[2600px] overflow-visible">
+        {/* Collision-Free Animated SVG Data Flow Layer (Swan Song Resting/Hover Discipline) */}
+        <svg className="pointer-events-none absolute inset-0 z-10 h-[2200px] w-[3200px] overflow-visible">
           <defs>
             {(Object.entries(EDGE_STYLE) as Array<[EdgeKind, (typeof EDGE_STYLE)[EdgeKind]]>).map(
               ([kind, st]) => (
@@ -435,76 +698,123 @@ export function SpatialArchitectureCanvas({
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
+                  markerWidth="5.5"
+                  markerHeight="5.5"
                   orient="auto"
                 >
-                  <path d="M 0 1.2 L 8.5 5 L 0 8.8 z" fill={st.stroke} />
+                  <path d="M 0 1.3 L 8.5 5 L 0 8.7 z" fill={st.stroke} />
                 </marker>
               )
             )}
+            <marker
+              id="sp-arch-arr-muted"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="5.5"
+              markerHeight="5.5"
+              orient="auto"
+            >
+              <path d="M 0 1.3 L 8.5 5 L 0 8.7 z" fill="#94a3b8" />
+            </marker>
           </defs>
 
           {routed.map((r) => {
             const { edge, path: pathD } = r;
             const kindKey = (edge.kind && edge.kind in EDGE_STYLE ? edge.kind : 'api') as EdgeKind;
             const st = EDGE_STYLE[kindKey] || EDGE_STYLE.api;
+            const isDocLink = docIdSet.has(edge.from) || docIdSet.has(edge.to);
+            const isPrimary = r.tier === 'primary';
+            const isIncident = Boolean(
+              activeFocusId && (edge.from === activeFocusId || edge.to === activeFocusId)
+            );
             const isHighlighted =
               workingArchitecture ||
-              hoveredId === edge.from ||
-              hoveredId === edge.to ||
-              selectedEntityId === edge.from ||
-              selectedEntityId === edge.to ||
+              isIncident ||
               updatedEntityIds.has(edge.from) ||
               updatedEntityIds.has(edge.to);
 
+            // Swan Song quietness at rest:
+            // - Primary forward DAG edges stay serenely visible
+            // - Secondary outer-corridor / feedback edges stay opacity 0 at rest & bloom on hover/select
+            // - L2 doc links stay whisper-faint only when <= 4 docs, otherwise bloom cleanly on hover/select
+            const restingOpacity = isPrimary
+              ? 0.62
+              : isDocLink && positionedDocs.length <= 4
+              ? 0.2
+              : 0;
+            const groupOpacity = isHighlighted
+              ? 1
+              : activeFocusId
+              ? isPrimary
+                ? 0.14
+                : 0
+              : restingOpacity;
+
+            const strokeColor = isHighlighted ? st.stroke : isPrimary ? '#94a3b8' : st.stroke;
+            const markerId = isHighlighted ? `sp-arch-arr-${kindKey}` : 'sp-arch-arr-muted';
+            const showParticle = isHighlighted || (isPrimary && !activeFocusId);
+
             return (
-              <g key={edge.id}>
+              <g
+                key={edge.id}
+                data-spatial-edge={edge.id}
+                data-edge-tier={r.tier}
+                data-route-kind={r.routeKind}
+                className="spatial-edge-fade"
+                style={{ opacity: groupOpacity }}
+              >
                 {isHighlighted && (
                   <path
                     d={pathD}
                     fill="none"
                     stroke={st.stroke}
                     strokeWidth={5.5}
-                    strokeOpacity={0.14}
+                    strokeOpacity={0.13}
                     strokeLinecap="round"
                   />
                 )}
                 <path
                   d={pathD}
                   fill="none"
-                  stroke={st.stroke}
-                  strokeWidth={isHighlighted ? 2.0 : 1.5}
+                  stroke={strokeColor}
+                  strokeWidth={isHighlighted ? 2.0 : 1.45}
                   strokeDasharray={r.dashed ? '5 5' : st.dash}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeOpacity={isHighlighted ? 0.92 : 0.58}
-                  markerEnd={`url(#sp-arch-arr-${kindKey})`}
+                  markerEnd={`url(#${markerId})`}
                 />
-                <circle r={isHighlighted ? 3.1 : 2.3} fill={st.stroke} opacity={isHighlighted ? 0.92 : 0.72}>
-                  <animateMotion
-                    dur={workingArchitecture ? '1.3s' : '3.6s'}
-                    repeatCount="indefinite"
-                    path={pathD}
-                  />
-                </circle>
+                {showParticle && (
+                  <circle
+                    r={isHighlighted ? 2.8 : 2.0}
+                    fill={isHighlighted ? st.stroke : '#94a3b8'}
+                    opacity={isHighlighted ? 0.92 : 0.58}
+                  >
+                    <animateMotion
+                      dur={workingArchitecture ? '1.3s' : isHighlighted ? '2.8s' : '4.0s'}
+                      repeatCount="indefinite"
+                      path={pathD}
+                    />
+                  </circle>
+                )}
               </g>
             );
           })}
         </svg>
 
-        {/* LEVEL 0: Floating Domain Cards */}
+        {/* LEVEL 1: Floating Domain Cards (Strict Fixed 282 × 176 Box) */}
         {!drillDomain &&
-          architecture.domains.map((domain) => {
+          positionedDomains.map((domain) => {
             const theme = DOMAIN_THEME[domain.color_token] || DOMAIN_THEME.linen;
             const domainTasks = tasksByDomain.get(domain.id) || [];
             const doneCount = domainTasks.filter((t) => t.status === 'done').length;
             const pct = domainTasks.length ? Math.round((doneCount / domainTasks.length) * 100) : 0;
             const compCount = domain.components?.length || 0;
+            const docCount = domainDocCounts[domain.id] || 0;
             const hasConflict = conflictDomains.has(domain.id);
             const isSelected = selectedEntityId === domain.id;
             const isUpdated = updatedEntityIds.has(domain.id);
-            const hasSpecificDomainWork = architecture.domains.some(
+            const hasSpecificDomainWork = positionedDomains.some(
               (d) =>
                 workingEntityIds.has(d.id) ||
                 (d.components || []).some((c) => workingEntityIds.has(c.id))
@@ -531,15 +841,15 @@ export function SpatialArchitectureCanvas({
                 style={{
                   transform: `translate3d(${domain.position.x}px, ${domain.position.y}px, 0)`,
                   width: NODE_W,
-                  minHeight: NODE_H,
+                  height: NODE_H,
                 }}
-                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-4 text-left ${
                   isWorking
                     ? 'spatial-node-working'
                     : isUpdated
                     ? 'spatial-node-updated'
                     : isSelected
-                    ? 'ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc] border-[#3f76ff]'
+                    ? 'border-[#3f76ff] ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc]'
                     : hasConflict
                     ? 'border-[#fca5a5]'
                     : ''
@@ -550,33 +860,43 @@ export function SpatialArchitectureCanvas({
                   style={{ backgroundColor: theme.accent }}
                 />
 
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                      className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
                       style={{ backgroundColor: theme.soft, color: theme.badge }}
                     >
                       {LAYER_LABELS[domain.layer || 'domain'] || '业务域'}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
                       {hasConflict && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#fef2f2] px-1.5 py-0.5 text-[10px] font-medium text-[#dc2626]">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fef2f2] px-1.5 py-0.5 text-[10px] font-medium text-[#dc2626]">
                           <AlertTriangle className="h-2.5 w-2.5" />
                           冲突
                         </span>
                       )}
-                      {isWorking && <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />}
-                      <span className="text-[11px] font-medium text-[#64748b]">{domain.owner}</span>
+                      {isWorking && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#3f76ff]" />}
+                      <span
+                        title={domain.owner}
+                        className="truncate text-[11px] font-medium text-[#64748b]"
+                      >
+                        {shortOwner(domain.owner)}
+                      </span>
                     </div>
                   </div>
 
-                  <h3 className="mt-2 text-[14.5px] font-semibold text-[#0f172a]">{domain.name}</h3>
+                  <h3
+                    title={domain.name}
+                    className="mt-2 truncate text-[14px] font-semibold tracking-[-0.015em] text-[#0f172a]"
+                  >
+                    {domain.name}
+                  </h3>
                   <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#64748b]">
                     {domain.responsibility}
                   </p>
                 </div>
 
-                <div className="mt-3 space-y-2 border-t border-[#f1f5f9] pt-2.5">
+                <div className="space-y-2 border-t border-[#f1f5f9] pt-2">
                   <div className="flex items-center gap-2">
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#f1f5f9]">
                       <div
@@ -584,13 +904,13 @@ export function SpatialArchitectureCanvas({
                         style={{ width: `${pct}%`, backgroundColor: theme.accent }}
                       />
                     </div>
-                    <span className="font-studio-mono shrink-0 text-[10.5px] text-[#64748b]">
+                    <span className="font-studio-mono shrink-0 text-[10px] text-[#64748b] tabular-nums">
                       {doneCount}/{domainTasks.length} 任务
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-studio-mono truncate text-[10px] text-[#94a3b8]">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="font-studio-mono min-w-0 truncate text-[10px] text-[#94a3b8]">
                       {domain.code_roots[0] || domain.id}
                     </span>
                     <button
@@ -599,10 +919,11 @@ export function SpatialArchitectureCanvas({
                         e.stopPropagation();
                         onEnterDomain(domain.id);
                       }}
-                      className="ml-2 inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
+                      className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff] hover:underline tabular-nums"
                     >
-                      {compCount > 0 ? `${compCount} 子模块` : '细化'}
-                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      {compCount > 0 ? `${compCount} 模块` : '细化'}
+                      {docCount > 0 ? ` · ${docCount} 文档` : ''}
+                      <ArrowUpRight className="h-3 w-3" />
                     </button>
                   </div>
                 </div>
@@ -610,16 +931,18 @@ export function SpatialArchitectureCanvas({
             );
           })}
 
-        {/* LEVEL 1: Floating Internal Sub-Module Cards with Clickable Supporting Tasks */}
+        {/* LEVEL 2: Floating Internal Sub-Module Cards (Strict Fixed 290 × 184 Box) */}
         {drillDomain &&
-          drillComponents.map((comp) => {
+          positionedComponents.map((comp: ArchitectureComponent) => {
             const kindMeta = COMPONENT_KIND_STYLE[comp.kind] || COMPONENT_KIND_STYLE.service;
             const compTasks = comp.supporting_task_ids
               .map((id) => taskMap.get(id))
               .filter(Boolean) as TaskMemo[];
+            const visibleTasks = compTasks.slice(0, 2);
+            const extraTasks = Math.max(0, compTasks.length - visibleTasks.length);
             const isSelected = selectedEntityId === comp.id;
             const isUpdated = updatedEntityIds.has(comp.id) || updatedEntityIds.has(drillDomain.id);
-            const hasSpecificCompWork = drillComponents.some((c) => workingEntityIds.has(c.id));
+            const hasSpecificCompWork = positionedComponents.some((c) => workingEntityIds.has(c.id));
             const isWorkingComp =
               workingEntityIds.has(comp.id) ||
               (workingEntityIds.has(drillDomain.id) && !hasSpecificCompWork);
@@ -633,22 +956,25 @@ export function SpatialArchitectureCanvas({
                 data-spatial-component={comp.id}
                 onMouseEnter={() => setHoveredId(comp.id)}
                 onMouseLeave={() => setHoveredId(null)}
-                onClick={() => onSelectEntity(comp.id, comp.name, 'component')}
+                onClick={() => {
+                  setSelectedDocId(null);
+                  onSelectEntity(comp.id, comp.name, 'component');
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') onSelectEntity(comp.id, comp.name, 'component');
                 }}
                 style={{
                   transform: `translate3d(${comp.position.x}px, ${comp.position.y}px, 0)`,
                   width: COMP_W,
-                  minHeight: COMP_H,
+                  height: COMP_H,
                 }}
-                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-4 text-left ${
                   isWorkingComp
                     ? 'spatial-node-working'
                     : isUpdated
                     ? 'spatial-node-updated'
                     : isSelected
-                    ? 'ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc] border-[#3f76ff]'
+                    ? 'border-[#3f76ff] ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc]'
                     : ''
                 }`}
               >
@@ -657,52 +983,66 @@ export function SpatialArchitectureCanvas({
                   style={{ backgroundColor: kindMeta.accent }}
                 />
 
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                      className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
                       style={{ backgroundColor: kindMeta.soft, color: kindMeta.text }}
                     >
                       {kindMeta.label}
                     </span>
-                    <span className="font-studio-mono text-[10px] text-[#94a3b8]">
+                    <span className="font-studio-mono shrink-0 text-[10px] text-[#94a3b8] tabular-nums">
                       {compTasks.length} 项支撑任务
                     </span>
                   </div>
 
-                  <h3 className="mt-2 text-[14.5px] font-semibold text-[#0f172a]">{comp.name}</h3>
+                  <h3
+                    title={comp.name}
+                    className="mt-2 truncate text-[14px] font-semibold tracking-[-0.015em] text-[#0f172a]"
+                  >
+                    {comp.name}
+                  </h3>
                   <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#64748b]">
                     {comp.responsibility}
                   </p>
                 </div>
 
-                <div className="mt-3 space-y-2 border-t border-[#f1f5f9] pt-2.5">
+                <div className="space-y-1.5 border-t border-[#f1f5f9] pt-2">
                   {comp.code_paths[0] && (
-                    <div className="font-studio-mono truncate text-[10px] text-[#64748b]">
+                    <div
+                      title={comp.code_paths.join(', ')}
+                      className="font-studio-mono truncate text-[10px] text-[#64748b]"
+                    >
                       {comp.code_paths[0]}
                     </div>
                   )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {compTasks.length > 0 ? (
-                      compTasks.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEnterTask(t.id);
-                          }}
-                          title={`进入任务 ${t.id}：${t.handwritten_summary}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-medium text-[#0f172a] transition hover:border-[#3f76ff] hover:bg-white hover:text-[#3f76ff]"
-                        >
-                          <PlaneStatusIcon status={t.status} className="h-2.5 w-2.5" />
-                          <span className="font-studio-mono whitespace-nowrap">{t.id}</span>
-                          <span className="text-[#64748b]">{t.assignee}</span>
-                          <ArrowUpRight className="h-2.5 w-2.5 text-[#94a3b8]" />
-                        </button>
-                      ))
+                  <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
+                    {visibleTasks.length > 0 ? (
+                      <>
+                        {visibleTasks.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEnterTask(t.id);
+                            }}
+                            title={`进入任务 ${t.id}：${t.handwritten_summary}`}
+                            className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2 py-0.5 text-[10px] font-medium text-[#0f172a] transition hover:border-[#3f76ff] hover:bg-white hover:text-[#3f76ff]"
+                          >
+                            <PlaneStatusIcon status={t.status} className="h-2.5 w-2.5 shrink-0" />
+                            <span className="font-studio-mono whitespace-nowrap">{t.id}</span>
+                            <span className="truncate text-[#64748b]">{shortOwner(t.assignee)}</span>
+                          </button>
+                        ))}
+                        {extraTasks > 0 && (
+                          <span className="shrink-0 rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748b] tabular-nums">
+                            +{extraTasks}
+                          </span>
+                        )}
+                      </>
                     ) : (
-                      <span className="text-[10.5px] text-[#94a3b8]">
+                      <span className="truncate text-[10.5px] text-[#94a3b8]">
                         底部对话可让 Moot 拆分支撑任务
                       </span>
                     )}
@@ -712,76 +1052,143 @@ export function SpatialArchitectureCanvas({
             );
           })}
 
-        {/* Dynamically Attached Design / Dev Document Nodes inside L1/L2 Space */}
-        {attachedDocNodes.map((docNode) => {
+        {/* Quiet World-Space Section Label for L2 Domain Attached Design Documents */}
+        {docShelfHeader && (
+          <div
+            style={{
+              transform: `translate3d(${docShelfHeader.x}px, ${docShelfHeader.y}px, 0)`,
+              width: docShelfHeader.width,
+            }}
+            className="pointer-events-none absolute left-0 top-0 z-10 flex items-center gap-3"
+          >
+            <div className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#64748b]">
+              <Layers className="h-3.5 w-3.5 text-[#94a3b8]" />
+              <span>领域设计文档 ({positionedDocs.length})</span>
+            </div>
+            <div className="h-px flex-1 bg-gradient-to-r from-[#e2e8f0] to-transparent" />
+            <span className="shrink-0 text-[10.5px] text-[#94a3b8]">
+              双击阅读原文 · 支持继续拖入 .md 自动挂载
+            </span>
+          </div>
+        )}
+
+        {/* Dynamically Attached Design / Spec Document Nodes inside L1/L2 Space (Strict 264 × 148 Box) */}
+        {positionedDocs.map((docNode) => {
           const analyzing = docNode.status === 'analyzing' || workingEntityIds.has(docNode.id);
           const updated = updatedEntityIds.has(docNode.id);
+          const isSelected = selectedDocId === docNode.id;
+          const docSummary = documentSummaries[docNode.id] || null;
+          const docW = docNode.size?.w || DOC_W;
+          const docH = docNode.size?.h || DOC_H;
+
           return (
-              <div
-                key={docNode.id}
-                role="button"
-                tabIndex={0}
-                data-spatial-interactive="true"
-                data-spatial-node-id={docNode.id}
-                data-working={analyzing ? 'true' : 'false'}
-                onMouseEnter={() => setHoveredId(docNode.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onDoubleClick={() => onEnterDocument?.(docNode.id)}
-                onClick={() => onEnterDocument?.(docNode.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') onEnterDocument?.(docNode.id);
-                }}
-                style={{
-                  transform: `translate3d(${docNode.position.x}px, ${docNode.position.y}px, 0)`,
-                  width: docNode.size?.w || 264,
-                  minHeight: docNode.size?.h || 148,
-                }}
-                className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
-                  analyzing ? 'spatial-node-working' : updated ? 'spatial-node-updated' : ''
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#64748b]">
-                      <FileText className="h-3.5 w-3.5 text-[#64748b]" strokeWidth={1.6} />
-                      <span className="truncate">{docNode.subtitle || '设计文档'}</span>
+            <div
+              key={docNode.id}
+              role="button"
+              tabIndex={0}
+              data-spatial-interactive="true"
+              data-spatial-node-id={docNode.id}
+              data-working={analyzing ? 'true' : 'false'}
+              onMouseEnter={() => setHoveredId(docNode.id)}
+              onMouseLeave={() => setHoveredId(null)}
+              onClick={() => {
+                onSelectEntity(null);
+                setSelectedDocId(docNode.id);
+              }}
+              onDoubleClick={() => onEnterDocument?.(docNode.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') onEnterDocument?.(docNode.id);
+              }}
+              style={{
+                transform: `translate3d(${docNode.position.x}px, ${docNode.position.y}px, 0)`,
+                width: docW,
+                height: docH,
+              }}
+              className={`spatial-node-glide spatial-card absolute left-0 top-0 z-20 flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-4 text-left ${
+                analyzing
+                  ? 'spatial-node-working'
+                  : updated
+                  ? 'spatial-node-updated'
+                  : isSelected
+                  ? 'border-[#3f76ff] ring-2 ring-[#3f76ff]/25'
+                  : ''
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] font-medium text-[#64748b]">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-[#3f76ff]" strokeWidth={1.6} />
+                    <span className="truncate">{docNode.subtitle || '设计文档'}</span>
+                  </span>
+                  {analyzing ? (
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#3f76ff]" />
+                  ) : docSummary ? (
+                    <span className="shrink-0 text-[10px] text-[#94a3b8] tabular-nums">
+                      {docSummary.sectionCount} 节 · {formatCharsShort(docSummary.totalChars)}
                     </span>
-                    {analyzing && <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />}
-                  </div>
-                  <h3 className="mt-2 line-clamp-1 text-[13.5px] font-semibold text-[#0f172a]">
-                    {docNode.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#64748b]">
-                    {analyzing
-                      ? 'Moot 正在理解内容并更新关联…'
-                      : String(docNode.config?.summary || '双击进入画廊级文档阅读')}
-                  </p>
+                  ) : null}
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-[#f1f5f9] pt-2 text-[10.5px]">
-                  <span className="font-studio-mono truncate text-[#94a3b8]">
-                    {String(docNode.config?.fileName || docNode.id)}
-                  </span>
-                  <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff]">
-                    阅读
-                    <ArrowUpRight className="h-3 w-3" />
-                  </span>
-                </div>
+                <h3
+                  title={docNode.title}
+                  className="mt-1.5 truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[#0f172a]"
+                >
+                  {docNode.title}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#64748b]">
+                  {analyzing
+                    ? 'Moot 正在理解内容并更新关联…'
+                    : String(docNode.config?.summary || docSummary?.summary || '双击进入画廊级文档阅读')}
+                </p>
               </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[#f1f5f9] pt-2 text-[10.5px]">
+                <span className="font-studio-mono min-w-0 truncate text-[#94a3b8]">
+                  {String(docNode.config?.fileName || docNode.id)}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEnterDocument?.(docNode.id);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[#3f76ff] hover:underline"
+                >
+                  阅读
+                  <ArrowUpRight className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
           );
         })}
 
-        {/* Floating Edge Labels */}
-        {routed.map(({ edge, labelX, labelY }) =>
-          edge.label ? (
+        {/* Hover-Revealed Collision-Free Floating Edge Labels */}
+        {routed.map((r) => {
+          const { edge, labelX, labelY } = r;
+          if (!edge.label) return null;
+          const isIncident = Boolean(
+            activeFocusId && (edge.from === activeFocusId || edge.to === activeFocusId)
+          );
+          const isPrimary = r.tier === 'primary';
+          const showLabel =
+            workingArchitecture ||
+            isIncident ||
+            (!denseGraph && isPrimary && !activeFocusId);
+
+          return (
             <div
               key={`lbl-${edge.id}`}
-              style={{ left: labelX, top: labelY }}
-              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-[#e2e8f0] bg-white/95 px-2.5 py-0.5 text-[10.5px] font-medium text-[#475569] shadow-2xs"
+              data-edge-label={edge.id}
+              data-visible={showLabel ? 'true' : 'false'}
+              style={{
+                left: labelX,
+                top: labelY,
+                opacity: showLabel ? 1 : 0,
+              }}
+              className="spatial-edge-fade pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-[#e2e8f0] bg-white/96 px-2.5 py-0.5 text-[10.5px] font-medium text-[#475569] shadow-[0_2px_10px_-2px_rgba(15,23,42,0.08)]"
             >
               {edge.label}
             </div>
-          ) : null
-        )}
+          );
+        })}
       </div>
     </div>
   );

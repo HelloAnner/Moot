@@ -95,6 +95,11 @@ function formatCharsShort(chars: number): string {
   return `${chars} 字`;
 }
 
+function shortMemberLabel(name: string): string {
+  const clean = name.replace(/[（(][^）)]*[）)]/g, '').trim();
+  return clean || name.trim();
+}
+
 function extractPrdMeta(prd: string) {
   const lines = prd.split('\n');
   let title = '未导入外部 PRD';
@@ -362,6 +367,23 @@ export function SpatialRootCanvas({
     ).length;
   }, [snapshot.topology?.childNodes, snapshot.architecture.domains]);
 
+  const totalProjectDocCount = useMemo(() => {
+    const docIds = new Set<string>();
+    if (snapshot.documentSummaries?.['node-prd'] || snapshot.prd.trim()) {
+      docIds.add('node-prd');
+    }
+    for (const n of snapshot.topology?.nodes || []) {
+      if (n.type === 'document') docIds.add(n.id);
+    }
+    for (const n of snapshot.topology?.childNodes || []) {
+      if (n.type === 'document') docIds.add(n.id);
+    }
+    for (const key of Object.keys(snapshot.documentSummaries || {})) {
+      docIds.add(key);
+    }
+    return docIds.size;
+  }, [snapshot.documentSummaries, snapshot.prd, snapshot.topology?.nodes, snapshot.topology?.childNodes]);
+
   const isNodeWorking = (node: SpatialFlowNode): boolean => {
     if (node.status === 'analyzing') return true;
     if (workingEntityIds.has(node.id)) return true;
@@ -546,8 +568,8 @@ export function SpatialRootCanvas({
     if (node.type === 'prd') {
       const previewSections = prdMeta.sections.slice(0, 2);
       return (
-        <div className="flex h-full flex-col justify-between">
-          <div>
+        <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden">
+          <div className="min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <BookOpen className="h-4 w-4 shrink-0 text-[#64748b]" strokeWidth={1.6} />
@@ -555,24 +577,34 @@ export function SpatialRootCanvas({
                   {node.title}
                 </span>
               </div>
-              {renderSignalDot(node)}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {totalProjectDocCount > 1 && (
+                  <span
+                    title={`全项目共 ${totalProjectDocCount} 篇文档（含架构各领域下挂载的设计文档）`}
+                    className="rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748b] tabular-nums"
+                  >
+                    共 {totalProjectDocCount} 篇
+                  </span>
+                )}
+                {renderSignalDot(node)}
+              </div>
             </div>
 
-            <div className="mt-1.5 text-[11.5px] text-[#64748b] tabular-nums">
+            <div className="mt-1.5 truncate text-[11.5px] text-[#64748b] tabular-nums">
               {prdMeta.sectionCount} 章节 · {formatCharsShort(prdMeta.chars)}
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             {previewSections.length > 0 ? (
               previewSections.map((sec) => (
-                <div key={sec} className="flex items-center gap-2.5 text-[11.5px] text-[#475569]">
+                <div key={sec} className="flex min-w-0 items-center gap-2.5 text-[11.5px] text-[#475569]">
                   <span className="h-[1.5px] w-2.5 shrink-0 rounded-full bg-[#cbd5e1]" />
                   <span className="truncate">{sec}</span>
                 </div>
               ))
             ) : (
-              <div className="text-[11.5px] text-[#94a3b8]">拖入 PRD 或图文包自动切片</div>
+              <div className="truncate text-[11.5px] text-[#94a3b8]">拖入 PRD 或图文包自动切片</div>
             )}
           </div>
         </div>
@@ -582,9 +614,10 @@ export function SpatialRootCanvas({
     // 3. Spine Rank 1: 系统架构 (264 × 176)
     if (node.type === 'architecture') {
       const domains = snapshot.architecture.domains.slice(0, 4);
+      const extraDomains = Math.max(0, snapshot.architecture.domains.length - domains.length);
       return (
-        <div className="flex h-full flex-col justify-between">
-          <div>
+        <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden">
+          <div className="min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <Compass className="h-4 w-4 shrink-0 text-[#64748b]" strokeWidth={1.6} />
@@ -592,17 +625,27 @@ export function SpatialRootCanvas({
                   {node.title}
                 </span>
               </div>
-              {renderSignalDot(node)}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {extraDomains > 0 && (
+                  <span
+                    title={`双击查看全部 ${snapshot.architecture.domains.length} 个架构领域`}
+                    className="rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748b] tabular-nums"
+                  >
+                    +{extraDomains} 域
+                  </span>
+                )}
+                {renderSignalDot(node)}
+              </div>
             </div>
 
-            <div className="mt-1.5 text-[11.5px] text-[#64748b] tabular-nums">
+            <div className="mt-1.5 truncate text-[11.5px] text-[#64748b] tabular-nums">
               {snapshot.architecture.domains.length} 领域 · {totalComponents} 模块
               {archChildDocCount > 0 ? ` · ${archChildDocCount} 文档` : ''}
             </div>
           </div>
 
           {domains.length > 0 ? (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div className="grid min-w-0 grid-cols-2 gap-x-2.5 gap-y-2">
               {domains.map((d) => {
                 const dot = DOMAIN_DOT_COLOR[d.color_token] || '#94a3b8';
                 return (
@@ -614,7 +657,7 @@ export function SpatialRootCanvas({
                       onEnterView({ kind: 'domain', domainId: d.id });
                     }}
                     title={`进入 ${d.name}`}
-                    className="flex min-w-0 items-center gap-1.5 text-left text-[11.5px] text-[#475569] transition hover:text-[#0f172a]"
+                    className="flex min-w-0 items-center gap-1.5 text-left text-[11px] text-[#475569] transition hover:text-[#0f172a]"
                   >
                     <span
                       className="h-[5px] w-[5px] shrink-0 rounded-full"
@@ -626,7 +669,7 @@ export function SpatialRootCanvas({
               })}
             </div>
           ) : (
-            <div className="text-[11.5px] text-[#94a3b8]">双击进入领域拓扑设计</div>
+            <div className="truncate text-[11.5px] text-[#94a3b8]">双击进入领域拓扑设计</div>
           )}
         </div>
       );
@@ -640,8 +683,8 @@ export function SpatialRootCanvas({
       const extraPeople = Math.max(0, taskStats.byPerson.length - visiblePeople.length);
 
       return (
-        <div className="flex h-full flex-col justify-between">
-          <div>
+        <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden">
+          <div className="min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <Kanban className="h-4 w-4 shrink-0 text-[#64748b]" strokeWidth={1.6} />
@@ -649,23 +692,30 @@ export function SpatialRootCanvas({
                   {node.title}
                 </span>
               </div>
-              {renderSignalDot(node, {
-                alert: hasAlert,
-                alertTitle: [
-                  taskStats.blocked > 0 ? `${taskStats.blocked} 项阻塞` : null,
-                  snapshot.conflicts.length > 0 ? `${snapshot.conflicts.length} 处路径重叠` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              })}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {taskStats.total > 0 && (
+                  <span className="text-[10.5px] font-medium text-[#64748b] tabular-nums">
+                    {pct}%
+                  </span>
+                )}
+                {renderSignalDot(node, {
+                  alert: hasAlert,
+                  alertTitle: [
+                    taskStats.blocked > 0 ? `${taskStats.blocked} 项阻塞` : null,
+                    snapshot.conflicts.length > 0 ? `${snapshot.conflicts.length} 处路径重叠` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                })}
+              </div>
             </div>
 
-            <div className="mt-1.5 text-[11.5px] text-[#64748b] tabular-nums">
+            <div className="mt-1.5 truncate text-[11.5px] text-[#64748b] tabular-nums">
               {taskStats.byPerson.length} 人协作 · {taskStats.done}/{taskStats.total} 完成
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[#eef2f6]">
               <div
                 className="h-full rounded-full bg-[#3f76ff] transition-all duration-300"
@@ -673,20 +723,29 @@ export function SpatialRootCanvas({
               />
             </div>
 
-            <div className="mt-3.5 flex items-center gap-3">
-              {visiblePeople.map((p) => (
-                <div key={p.name} className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white/95"
-                    style={{ backgroundColor: p.color }}
+            <div className="mt-3.5 flex flex-nowrap items-center gap-2 overflow-hidden">
+              {visiblePeople.map((p) => {
+                const label = shortMemberLabel(p.name);
+                return (
+                  <div
+                    key={p.name}
+                    title={`${p.name} · ${p.done}/${p.total} 完成`}
+                    className="flex min-w-0 max-w-[64px] items-center gap-1"
                   >
-                    {p.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="truncate text-[11px] text-[#475569]">{p.name}</span>
-                </div>
-              ))}
+                    <span
+                      className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white/95"
+                      style={{ backgroundColor: p.color }}
+                    >
+                      {label.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="truncate text-[10.5px] text-[#475569]">{label}</span>
+                  </div>
+                );
+              })}
               {extraPeople > 0 && (
-                <span className="text-[10.5px] text-[#94a3b8]">+{extraPeople}</span>
+                <span className="shrink-0 rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748b] tabular-nums">
+                  +{extraPeople}
+                </span>
               )}
             </div>
           </div>
@@ -702,8 +761,8 @@ export function SpatialRootCanvas({
       const branches = bb?.branches || [];
 
       return (
-        <div className="flex h-full flex-col justify-between">
-          <div>
+        <div className="flex h-full min-w-0 flex-col justify-between overflow-hidden">
+          <div className="min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <GitBranch className="h-4 w-4 shrink-0 text-[#64748b]" strokeWidth={1.6} />
@@ -722,7 +781,7 @@ export function SpatialRootCanvas({
               })}
             </div>
 
-            <div className="mt-1.5 text-[11.5px] text-[#64748b] tabular-nums">
+            <div className="mt-1.5 truncate text-[11.5px] text-[#64748b] tabular-nums">
               {status === 'connected'
                 ? `${branches.length} 分支 · ${prs.length} PR`
                 : '未绑定仓库'}
@@ -730,24 +789,24 @@ export function SpatialRootCanvas({
           </div>
 
           {status === 'connected' ? (
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <div className="font-studio-mono truncate text-[11px] text-[#64748b]">
                 {bb?.repoDisplay || node.subtitle}
               </div>
               {prs[0] ? (
-                <div className="flex items-center gap-1.5 text-[11.5px] text-[#475569]">
+                <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-[#475569]">
                   <GitPullRequest className="h-3 w-3 shrink-0 text-[#94a3b8]" strokeWidth={1.7} />
                   <span className="truncate">{prs[0].title}</span>
                 </div>
               ) : (
-                <div className="text-[11.5px] text-[#94a3b8]">
+                <div className="truncate text-[11.5px] text-[#94a3b8]">
                   主干 {bb?.defaultBranch || 'main'} · 无待合并 PR
                 </div>
               )}
             </div>
           ) : (
-            <div className="space-y-2.5">
-              <div className="text-[11.5px] text-[#94a3b8]">双击绑定 Bitbucket 仓库</div>
+            <div className="min-w-0 space-y-2.5">
+              <div className="truncate text-[11.5px] text-[#94a3b8]">双击绑定 Bitbucket 仓库</div>
               <div className="flex items-center gap-1.5">
                 <span className="h-[1.5px] w-9 rounded-full bg-[#e2e8f0]" />
                 <span className="h-[1.5px] w-5 rounded-full bg-[#eef2f6]" />
@@ -1045,7 +1104,7 @@ export function SpatialRootCanvas({
               }`}
             >
               <div
-                className={`spatial-card-swan relative h-full w-full rounded-[18px] ${
+                className={`spatial-card-swan relative h-full w-full overflow-hidden rounded-[18px] ${
                   isMailbox ? 'px-5 py-0' : 'p-[22px]'
                 } ${
                   working

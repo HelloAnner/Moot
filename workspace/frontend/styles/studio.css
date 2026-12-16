@@ -395,26 +395,33 @@ body {
 }
 
 .moot-prose table {
-  display: block;
+  display: table;
   width: 100%;
-  overflow-x: auto;
   border-collapse: collapse;
-  margin: 1.15rem 0;
+  margin: 0;
   font-size: 13px;
 }
 
 .moot-prose th,
 .moot-prose td {
   border: 1px solid #e4e4e7;
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.75rem;
   text-align: left;
-  white-space: nowrap;
+  vertical-align: top;
+  line-height: 1.62;
 }
 
 .moot-prose th {
-  background: #f4f5f7;
+  background: #f8fafc;
   font-weight: 600;
-  color: #18181b;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.moot-prose td {
+  min-width: 96px;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .moot-prose img {

@@ -925,16 +925,50 @@ export function SpatialWorkbench() {
         : null;
     setLayouting(true);
     try {
-      await studioApi.autoLayoutCanvas(activeSlug, { parentNodeId, force: true });
+      const res = await studioApi.autoLayoutCanvas(activeSlug, { parentNodeId, force: true });
       await refreshSnapshot(activeSlug);
       setFitSignal((n) => n + 1);
       setViewportModified(false);
+      showAmbientNotice(`已自动整理画布布局（${res.updatedCount} 个节点）`, 2200);
     } catch (err: any) {
       toast.error(err?.message || '整理布局失败');
     } finally {
       setLayouting(false);
     }
-  }, [activeSlug, currentView, layouting, refreshSnapshot]);
+  }, [activeSlug, currentView, layouting, refreshSnapshot, showAmbientNotice]);
+
+  const handleQuickUpdateTaskStatus = useCallback(
+    async (taskId: string, status: import('@/lib/moot-studio-types').TaskStatus) => {
+      if (!activeSlug) return;
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
+            }
+          : prev
+      );
+      try {
+        await studioApi.patchTask(activeSlug, taskId, { status });
+        flashHighlight(['tasks', 'architecture', 'topology'], [taskId]);
+        await refreshSnapshot(activeSlug);
+      } catch (err: any) {
+        toast.error(err?.message || '更新任务状态失败');
+        void refreshSnapshot(activeSlug);
+      }
+    },
+    [activeSlug, flashHighlight, refreshSnapshot]
+  );
+
+  const domainDocCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const n of snapshot?.topology?.childNodes || []) {
+      if (n.type === 'document' && n.parentNodeId) {
+        counts[n.parentNodeId] = (counts[n.parentNodeId] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [snapshot?.topology?.childNodes]);
 
   const handleGlobalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -1352,28 +1386,53 @@ export function SpatialWorkbench() {
                   const isOut = e.from === currentView.nodeId;
                   const peerId = isOut ? e.to : e.from;
                   const peer = allDagNodes.find((n) => n.id === peerId);
-                  if (!peer) return null;
-                  const peerView: SpatialView =
-                    peer.type === 'prd'
-                      ? { kind: 'prd' }
-                      : peer.type === 'document'
-                      ? { kind: 'document', nodeId: peer.id }
-                      : peer.type === 'architecture'
-                      ? { kind: 'architecture' }
-                      : peer.type === 'mailbox'
-                      ? { kind: 'mailbox' }
-                      : peer.type === 'tasks'
-                      ? { kind: 'tasks' }
-                      : peer.type === 'bitbucket'
-                      ? { kind: 'bitbucket', nodeId: peer.id }
-                      : { kind: 'molecule', nodeId: peer.id };
-                  return {
-                    id: e.id,
-                    peerTitle: peer.title,
-                    label: e.label,
-                    direction: (isOut ? 'out' : 'in') as 'in' | 'out',
-                    onClick: () => pushView(peerView),
-                  };
+                  if (peer) {
+                    const peerView: SpatialView =
+                      peer.type === 'prd'
+                        ? { kind: 'prd' }
+                        : peer.type === 'document'
+                        ? { kind: 'document', nodeId: peer.id }
+                        : peer.type === 'architecture'
+                        ? { kind: 'architecture' }
+                        : peer.type === 'mailbox'
+                        ? { kind: 'mailbox' }
+                        : peer.type === 'tasks'
+                        ? { kind: 'tasks' }
+                        : peer.type === 'bitbucket'
+                        ? { kind: 'bitbucket', nodeId: peer.id }
+                        : { kind: 'molecule', nodeId: peer.id };
+                    return {
+                      id: e.id,
+                      peerTitle: peer.title,
+                      label: e.label,
+                      direction: (isOut ? 'out' : 'in') as 'in' | 'out',
+                      onClick: () => pushView(peerView),
+                    };
+                  }
+                  // Resolve architecture domain or internal sub-module peers for L2 design documents
+                  const peerDomain = snapshot.architecture.domains.find((d) => d.id === peerId);
+                  if (peerDomain) {
+                    return {
+                      id: e.id,
+                      peerTitle: peerDomain.name,
+                      label: e.label,
+                      direction: (isOut ? 'out' : 'in') as 'in' | 'out',
+                      onClick: () => pushView({ kind: 'domain', domainId: peerDomain.id }),
+                    };
+                  }
+                  for (const dom of snapshot.architecture.domains) {
+                    const comp = (dom.components || []).find((c) => c.id === peerId);
+                    if (comp) {
+                      return {
+                        id: e.id,
+                        peerTitle: comp.name,
+                        label: e.label,
+                        direction: (isOut ? 'out' : 'in') as 'in' | 'out',
+                        onClick: () => pushView({ kind: 'domain', domainId: dom.id }),
+                      };
+                    }
+                  }
+                  return null;
                 })
                 .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
@@ -1413,6 +1472,8 @@ export function SpatialWorkbench() {
                 attachedDocEdges={(snapshot.topology?.childEdges || []).filter(
                   (e) => e.parentNodeId === 'node-architecture'
                 )}
+                domainDocCounts={domainDocCounts}
+                documentSummaries={snapshot.documentSummaries}
                 drillDomainId={null}
                 selectedEntityId={selectedArchEntity?.id || null}
                 workingArchitecture={workingBoards.has('architecture')}
@@ -1426,6 +1487,7 @@ export function SpatialWorkbench() {
                 onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
                 onEnterDocument={(nodeId) => pushView({ kind: 'document', nodeId })}
+                onEnterContracts={() => pushView({ kind: 'mailbox', initialTab: 'contracts' })}
                 onDropFiles={(files, worldPos) =>
                   void handleCanvasDropFiles(files, {
                     parentNodeId: 'node-architecture',
@@ -1449,6 +1511,8 @@ export function SpatialWorkbench() {
                 attachedDocEdges={(snapshot.topology?.childEdges || []).filter(
                   (e) => e.parentNodeId === currentView.domainId
                 )}
+                domainDocCounts={domainDocCounts}
+                documentSummaries={snapshot.documentSummaries}
                 drillDomainId={currentView.domainId}
                 selectedEntityId={selectedArchEntity?.id || null}
                 workingArchitecture={workingBoards.has('architecture')}
@@ -1462,6 +1526,7 @@ export function SpatialWorkbench() {
                 onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
                 onEnterDocument={(nodeId) => pushView({ kind: 'document', nodeId })}
+                onEnterContracts={() => pushView({ kind: 'mailbox', initialTab: 'contracts' })}
                 onDropFiles={(files, worldPos) =>
                   void handleCanvasDropFiles(files, {
                     parentNodeId: currentView.domainId,
@@ -1479,6 +1544,7 @@ export function SpatialWorkbench() {
                 slug={activeSlug}
                 tasks={snapshot.tasks}
                 domains={snapshot.architecture.domains}
+                members={snapshot.meta.members}
                 conflicts={snapshot.conflicts}
                 currentUserName={user.name}
                 spotlightMe={spotlightMe}
@@ -1490,6 +1556,7 @@ export function SpatialWorkbench() {
                 onViewportModifiedChange={setViewportModified}
                 onSelectTask={setSelectedTaskId}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+                onQuickUpdateTaskStatus={handleQuickUpdateTaskStatus}
               />
             )}
 
@@ -1506,6 +1573,7 @@ export function SpatialWorkbench() {
                 onEnterDomain={(domainId) => pushView({ kind: 'domain', domainId })}
                 onEnterPrd={(anchor) => pushView({ kind: 'prd', anchor })}
                 onEnterContracts={() => pushView({ kind: 'mailbox', initialTab: 'contracts' })}
+                onQuickUpdateTaskStatus={handleQuickUpdateTaskStatus}
               />
             )}
 

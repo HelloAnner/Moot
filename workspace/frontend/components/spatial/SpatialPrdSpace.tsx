@@ -147,6 +147,7 @@ export function SpatialPrdSpace({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Lazy-load chunked sections from PostgreSQL whenever documentSummary is present & super-long
   const isChunkedMode = Boolean(documentSummary && documentSummary.sectionCount > 0);
@@ -158,7 +159,7 @@ export function SpatialPrdSpace({
     }
     let cancelled = false;
     void studioApi
-      .listDocumentSections(slug, targetNodeId, 0, 20)
+      .listDocumentSections(slug, targetNodeId, 0, 40)
       .then((res) => {
         if (!cancelled) setChunkedSections(res.sections || []);
       })
@@ -167,6 +168,33 @@ export function SpatialPrdSpace({
       cancelled = true;
     };
   }, [slug, targetNodeId, isChunkedMode, documentSummary?.version]);
+
+  const jumpToSectionSlug = async (sectionSlug: string) => {
+    setActiveAnchor(sectionSlug);
+    const existingEl = document.getElementById(`prd-${sectionSlug}`);
+    if (existingEl) {
+      existingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (isChunkedMode) {
+      try {
+        const res = await studioApi.getDocumentSection(slug, targetNodeId, sectionSlug);
+        if (res.section) {
+          setChunkedSections((prev) => {
+            if (prev.some((s) => s.id === res.section.id)) return prev;
+            return [...prev, res.section].sort((a, b) => a.ord - b.ord);
+          });
+          setTimeout(() => {
+            document
+              .getElementById(`prd-${res.section.slug}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 80);
+        }
+      } catch {
+        // ignore if not found
+      }
+    }
+  };
 
   // Debounced PostgreSQL full-text search across all sections
   useEffect(() => {
@@ -192,7 +220,7 @@ export function SpatialPrdSpace({
         slug,
         targetNodeId,
         chunkedSections.length,
-        20
+        40
       );
       setChunkedSections((prev) => {
         const seen = new Set(prev.map((s) => s.id));
@@ -256,10 +284,39 @@ export function SpatialPrdSpace({
 
   useEffect(() => {
     if (!focusAnchor) return;
-    setActiveAnchor(focusAnchor);
-    const el = document.getElementById(`prd-${focusAnchor}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    void jumpToSectionSlug(focusAnchor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusAnchor]);
+
+  // Lightweight scroll-spy to keep right margin TOC synced during smooth reading
+  useEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (!scroller || outline.length === 0) return;
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const containerTop = scroller.getBoundingClientRect().top + 128;
+        let current: string | null = null;
+        for (const item of outline) {
+          const el = document.getElementById(`prd-${item.id}`);
+          if (!el) continue;
+          if (el.getBoundingClientRect().top <= containerTop) {
+            current = item.id;
+          } else {
+            break;
+          }
+        }
+        if (current) setActiveAnchor(current);
+      });
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [outline, chunkedSections.length]);
 
   useEffect(() => {
     if (!lightbox) return;
@@ -302,7 +359,10 @@ export function SpatialPrdSpace({
       : null;
 
   return (
-    <div className="spatial-universe moot-scroll relative h-full w-full overflow-y-auto px-6 pb-44 pt-20">
+    <div
+      ref={scrollContainerRef}
+      className="spatial-universe moot-scroll relative h-full w-full overflow-y-auto px-6 pb-44 pt-20"
+    >
       <div className="mx-auto flex max-w-[1040px] items-start justify-center gap-12">
         {/* Borderless Luminous Alabaster Reading Sheet */}
         <article
@@ -426,81 +486,148 @@ export function SpatialPrdSpace({
 
           {renderedMarkdown.trim() ? (
             <div className="moot-prose">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  h1: ({ children }) => {
-                    const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
-                    return (
-                      <h1 id={`prd-${anchorId}`} className="scroll-mt-24">
-                        {cleanTitle}
-                      </h1>
-                    );
-                  },
-                  h2: ({ children }) => {
-                    const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
-                    return (
-                      <h2
-                        id={`prd-${anchorId}`}
-                        onClick={() => setActiveAnchor(anchorId)}
-                        className="scroll-mt-24"
-                      >
-                        {cleanTitle}
-                      </h2>
-                    );
-                  },
-                  h3: ({ children }) => {
-                    const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
-                    return (
-                      <h3
-                        id={`prd-${anchorId}`}
-                        onClick={() => setActiveAnchor(anchorId)}
-                        className="scroll-mt-24"
-                      >
-                        {cleanTitle}
-                      </h3>
-                    );
-                  },
-                  img: ({ src, alt }) => {
-                    const resolved = resolvePrdImageSrc(slug, typeof src === 'string' ? src : '');
-                    if (!resolved) return null;
-                    const caption = alt || '';
-                    return (
-                      <figure className="my-7">
-                        <button
-                          type="button"
-                          onClick={() => setLightbox({ src: resolved, alt: caption })}
-                          className="group relative block w-full overflow-hidden rounded-2xl bg-[#f8fafc] text-left shadow-[0_12px_36px_-18px_rgba(15,23,42,0.14)] transition hover:shadow-[0_18px_44px_-16px_rgba(15,23,42,0.2)]"
+              {chunkedSections.length > 0 ? (
+                chunkedSections.map((sec) => (
+                  <section
+                    key={sec.id}
+                    id={`prd-${sec.slug}`}
+                    data-doc-section={sec.slug}
+                    className="scroll-mt-24"
+                  >
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        h1: ({ children }) => {
+                          const { cleanTitle } = parseAnchorFromHeading(extractText(children));
+                          return <h1>{cleanTitle}</h1>;
+                        },
+                        h2: ({ children }) => {
+                          const { cleanTitle } = parseAnchorFromHeading(extractText(children));
+                          return <h2 onClick={() => setActiveAnchor(sec.slug)}>{cleanTitle}</h2>;
+                        },
+                        h3: ({ children }) => {
+                          const { cleanTitle } = parseAnchorFromHeading(extractText(children));
+                          return <h3 onClick={() => setActiveAnchor(sec.slug)}>{cleanTitle}</h3>;
+                        },
+                        img: ({ src, alt }) => {
+                          const resolved = resolvePrdImageSrc(slug, typeof src === 'string' ? src : '');
+                          if (!resolved) return null;
+                          const caption = alt || '';
+                          return (
+                            <figure className="my-7">
+                              <button
+                                type="button"
+                                onClick={() => setLightbox({ src: resolved, alt: caption })}
+                                className="group relative block w-full overflow-hidden rounded-2xl bg-[#f8fafc] text-left shadow-[0_12px_36px_-18px_rgba(15,23,42,0.14)] transition hover:shadow-[0_18px_44px_-16px_rgba(15,23,42,0.2)]"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={resolved}
+                                  alt={caption || 'PRD 配图'}
+                                  loading="lazy"
+                                  className="mx-auto max-h-[540px] w-auto object-contain"
+                                />
+                                <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#0f172a]/70 px-2.5 py-1 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
+                                  <ZoomIn className="h-3 w-3" />
+                                  查看大图
+                                </span>
+                              </button>
+                              {caption && (
+                                <figcaption className="mt-2.5 text-center text-[11.5px] text-[#94a3b8]">
+                                  {caption}
+                                </figcaption>
+                              )}
+                            </figure>
+                          );
+                        },
+                        table: ({ children }) => (
+                          <div className="my-6 overflow-x-auto rounded-xl border border-[#f1f5f9]">
+                            <table>{children}</table>
+                          </div>
+                        ),
+                      }}
+                    >
+                      {sec.contentMd}
+                    </ReactMarkdown>
+                  </section>
+                ))
+              ) : (
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    h1: ({ children }) => {
+                      const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
+                      return (
+                        <h1 id={`prd-${anchorId}`} className="scroll-mt-24">
+                          {cleanTitle}
+                        </h1>
+                      );
+                    },
+                    h2: ({ children }) => {
+                      const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
+                      return (
+                        <h2
+                          id={`prd-${anchorId}`}
+                          onClick={() => setActiveAnchor(anchorId)}
+                          className="scroll-mt-24"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={resolved}
-                            alt={caption || 'PRD 配图'}
-                            loading="lazy"
-                            className="mx-auto max-h-[540px] w-auto object-contain"
-                          />
-                          <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#0f172a]/70 px-2.5 py-1 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
-                            <ZoomIn className="h-3 w-3" />
-                            查看大图
-                          </span>
-                        </button>
-                        {caption && (
-                          <figcaption className="mt-2.5 text-center text-[11.5px] text-[#94a3b8]">
-                            {caption}
-                          </figcaption>
-                        )}
-                      </figure>
-                    );
-                  },
-                  table: ({ children }) => (
-                    <div className="my-6 overflow-x-auto rounded-xl border border-[#f1f5f9]">
-                      <table>{children}</table>
-                    </div>
-                  ),
-                }}
-              >
-                {renderedMarkdown}
-              </ReactMarkdown>
+                          {cleanTitle}
+                        </h2>
+                      );
+                    },
+                    h3: ({ children }) => {
+                      const { cleanTitle, anchorId } = parseAnchorFromHeading(extractText(children));
+                      return (
+                        <h3
+                          id={`prd-${anchorId}`}
+                          onClick={() => setActiveAnchor(anchorId)}
+                          className="scroll-mt-24"
+                        >
+                          {cleanTitle}
+                        </h3>
+                      );
+                    },
+                    img: ({ src, alt }) => {
+                      const resolved = resolvePrdImageSrc(slug, typeof src === 'string' ? src : '');
+                      if (!resolved) return null;
+                      const caption = alt || '';
+                      return (
+                        <figure className="my-7">
+                          <button
+                            type="button"
+                            onClick={() => setLightbox({ src: resolved, alt: caption })}
+                            className="group relative block w-full overflow-hidden rounded-2xl bg-[#f8fafc] text-left shadow-[0_12px_36px_-18px_rgba(15,23,42,0.14)] transition hover:shadow-[0_18px_44px_-16px_rgba(15,23,42,0.2)]"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={resolved}
+                              alt={caption || 'PRD 配图'}
+                              loading="lazy"
+                              className="mx-auto max-h-[540px] w-auto object-contain"
+                            />
+                            <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#0f172a]/70 px-2.5 py-1 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
+                              <ZoomIn className="h-3 w-3" />
+                              查看大图
+                            </span>
+                          </button>
+                          {caption && (
+                            <figcaption className="mt-2.5 text-center text-[11.5px] text-[#94a3b8]">
+                              {caption}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    },
+                    table: ({ children }) => (
+                      <div className="my-6 overflow-x-auto rounded-xl border border-[#f1f5f9]">
+                        <table>{children}</table>
+                      </div>
+                    ),
+                  }}
+                >
+                  {renderedMarkdown}
+                </ReactMarkdown>
+              )}
               {documentSummary && chunkedSections.length < documentSummary.sectionCount && (
                 <div className="mt-10 flex justify-center">
                   <button
@@ -613,12 +740,7 @@ export function SpatialPrdSpace({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      setActiveAnchor(item.id);
-                      document
-                        .getElementById(`prd-${item.id}`)
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
+                    onClick={() => void jumpToSectionSlug(item.id)}
                     className={`-ml-px block w-full truncate border-l py-1 pr-2 text-left text-[12px] transition ${
                       item.level === 3 ? 'pl-5' : 'pl-3'
                     } ${

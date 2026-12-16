@@ -19,6 +19,8 @@ import type {
   PublicUser,
   SkillSummary,
   SpatialFlowNode,
+  TaskMemo,
+  TaskStatus,
   VisualSpaceConfig,
 } from './moot-studio-types';
 
@@ -77,15 +79,31 @@ export const studioApi = {
     apiFetch<{ snapshot: ProjectSnapshot }>(`/v1/projects/${encodeURIComponent(slug)}/snapshot`),
   taskDownloadUrl: (slug: string, taskId: string) =>
     `/v1/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(taskId)}/download`,
+  patchTask: (
+    slug: string,
+    taskId: string,
+    patch: { status?: TaskStatus; assignee?: string; wave?: number; handwritten_summary?: string }
+  ) =>
+    apiFetch<{ task: TaskMemo }>(
+      `/v1/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(taskId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
 
   // Hierarchical Chunked Document APIs
   getDocumentOutline: (slug: string, nodeId = 'node-prd') =>
     apiFetch<{ document: DocumentSummary | null }>(
       `/v1/projects/${encodeURIComponent(slug)}/documents/${encodeURIComponent(nodeId)}/outline`
     ),
-  listDocumentSections: (slug: string, nodeId = 'node-prd', offset = 0, limit = 20) =>
+  listDocumentSections: (slug: string, nodeId = 'node-prd', offset = 0, limit = 40) =>
     apiFetch<{ document: DocumentSummary | null; sections: DocumentSection[]; total: number }>(
       `/v1/projects/${encodeURIComponent(slug)}/documents/${encodeURIComponent(nodeId)}/sections?offset=${offset}&limit=${limit}`
+    ),
+  getDocumentSection: (slug: string, nodeId: string, sectionIdOrSlug: string) =>
+    apiFetch<{ section: DocumentSection }>(
+      `/v1/projects/${encodeURIComponent(slug)}/documents/${encodeURIComponent(nodeId)}/sections/${encodeURIComponent(sectionIdOrSlug)}`
     ),
   searchDocumentSections: (slug: string, nodeId: string, q: string) =>
     apiFetch<{ query: string; hits: Array<{ section: DocumentSection; snippet: string }> }>(
@@ -214,7 +232,7 @@ export const studioApi = {
     apiFetch<{
       ok: boolean;
       parentNodeId: string | null;
-      mode: 'l0-root' | 'dag';
+      mode: 'l0-root' | 'dag' | 'l2-domain';
       scope: 'root' | 'architecture' | 'domain' | 'subcanvas';
       updatedCount: number;
       nodes: Array<{ id: string; x: number; y: number; w: number; h: number }>;

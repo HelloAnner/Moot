@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  ChevronDown,
   Download,
   Layers,
   Loader2,
@@ -12,6 +13,7 @@ import {
 import type {
   ArchitectureDomain,
   ArrangeMode,
+  ProjectMember,
   ScopeConflict,
   TaskMemo,
   TaskStatus,
@@ -24,6 +26,7 @@ interface SpatialTaskUniverseProps {
   slug: string;
   tasks: TaskMemo[];
   domains: ArchitectureDomain[];
+  members?: ProjectMember[];
   conflicts: ScopeConflict[];
   currentUserName: string;
   spotlightMe: boolean;
@@ -35,19 +38,20 @@ interface SpatialTaskUniverseProps {
   onViewportModifiedChange?: (modified: boolean) => void;
   onSelectTask: (taskId: string | null) => void;
   onEnterTask: (taskId: string) => void;
+  onQuickUpdateTaskStatus?: (taskId: string, status: TaskStatus) => Promise<void>;
 }
 
-const CARD_W = 264;
-const CARD_H = 138;
-const CLUSTER_GAP_X = 324;
-const CARD_GAP_Y = 162;
+const CARD_W = 274;
+const CARD_H = 152;
+const CLUSTER_GAP_X = 332;
+const CARD_GAP_Y = 174;
 
 const STATUS_ORDER: TaskStatus[] = ['ready', 'in_progress', 'review_or_blocked', 'backlog', 'done'];
 
 const ARRANGE_PILLS: Array<{ id: ArrangeMode; label: string }> = [
+  { id: 'assignee', label: '按负责人' },
   { id: 'status', label: '按状态分布' },
   { id: 'domain', label: '按架构域' },
-  { id: 'assignee', label: '按负责人' },
   { id: 'wave', label: '按依赖波次' },
 ];
 
@@ -59,6 +63,11 @@ function avatarTone(name: string): string {
   return AVATAR_TONES[h % AVATAR_TONES.length];
 }
 
+function shortMemberName(name: string): string {
+  const clean = name.replace(/[（(][^）)]*[）)]/g, '').trim();
+  return clean || name.trim();
+}
+
 interface PositionedCard {
   task: TaskMemo;
   x: number;
@@ -68,6 +77,9 @@ interface PositionedCard {
 interface FloatingCluster {
   key: string;
   title: string;
+  subtitle?: string;
+  avatarColor?: string;
+  doneCount: number;
   status?: TaskStatus;
   x: number;
   cards: PositionedCard[];
@@ -77,6 +89,7 @@ export function SpatialTaskUniverse({
   slug,
   tasks,
   domains,
+  members = [],
   conflicts,
   currentUserName,
   spotlightMe,
@@ -88,12 +101,23 @@ export function SpatialTaskUniverse({
   onViewportModifiedChange,
   onSelectTask,
   onEnterTask,
+  onQuickUpdateTaskStatus,
 }: SpatialTaskUniverseProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [arrangeMode, setArrangeMode] = useState<ArrangeMode>('status');
+  const [arrangeMode, setArrangeMode] = useState<ArrangeMode>('assignee');
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
+  const [statusMenuTaskId, setStatusMenuTaskId] = useState<string | null>(null);
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
 
   const domainMap = useMemo(() => new Map(domains.map((d) => [d.id, d])), [domains]);
+  const memberMap = useMemo(() => {
+    const map = new Map<string, ProjectMember>();
+    for (const m of members) {
+      map.set(m.name, m);
+      map.set(shortMemberName(m.name), m);
+    }
+    return map;
+  }, [members]);
 
   const conflictTaskIds = useMemo(() => {
     const set = new Set<string>();
@@ -105,7 +129,14 @@ export function SpatialTaskUniverse({
   }, [conflicts]);
 
   const { clusters, cardMap, totalW, totalH } = useMemo(() => {
-    const groups: Array<{ key: string; title: string; status?: TaskStatus; items: TaskMemo[] }> = [];
+    const groups: Array<{
+      key: string;
+      title: string;
+      subtitle?: string;
+      avatarColor?: string;
+      status?: TaskStatus;
+      items: TaskMemo[];
+    }> = [];
 
     if (arrangeMode === 'status') {
       for (const st of STATUS_ORDER) {
@@ -116,14 +147,57 @@ export function SpatialTaskUniverse({
     } else if (arrangeMode === 'domain') {
       for (const d of domains) {
         const items = tasks.filter((t) => t.domain_id === d.id);
-        if (items.length) groups.push({ key: d.id, title: d.name, items });
+        if (items.length) {
+          groups.push({
+            key: d.id,
+            title: d.name,
+            subtitle: shortMemberName(d.owner),
+            items,
+          });
+        }
       }
       const unmapped = tasks.filter((t) => !domainMap.has(t.domain_id));
       if (unmapped.length) groups.push({ key: 'other', title: '未归属域', items: unmapped });
     } else if (arrangeMode === 'assignee') {
-      const names = Array.from(new Set(tasks.map((t) => t.assignee || '待分配')));
+      const names = Array.from(new Set(tasks.map((t) => t.assignee || '待认领')));
+      // Sort assignees by active task count desc, then total tasks desc (unassigned last)
+      names.sort((a, b) => {
+        if (a === '待认领') return 1;
+        if (b === '待认领') return -1;
+        const aTasks = tasks.filter((t) => (t.assignee || '待认领') === a);
+        const bTasks = tasks.filter((t) => (t.assignee || '待认领') === b);
+        const aActive = aTasks.filter(
+          (t) => t.status === 'in_progress' || t.status === 'review_or_blocked'
+        ).length;
+        const bActive = bTasks.filter(
+          (t) => t.status === 'in_progress' || t.status === 'review_or_blocked'
+        ).length;
+        return bActive - aActive || bTasks.length - aTasks.length || a.localeCompare(b);
+      });
       for (const name of names) {
-        groups.push({ key: name, title: name, items: tasks.filter((t) => (t.assignee || '待分配') === name) });
+        const mem = memberMap.get(name) || memberMap.get(shortMemberName(name));
+        const items = tasks
+          .filter((t) => (t.assignee || '待认领') === name)
+          .sort((a, b) => {
+            const rank = (s: TaskStatus) =>
+              s === 'in_progress'
+                ? 0
+                : s === 'review_or_blocked'
+                ? 1
+                : s === 'ready'
+                ? 2
+                : s === 'backlog'
+                ? 3
+                : 4;
+            return rank(a.status) - rank(b.status) || a.wave - b.wave || a.id.localeCompare(b.id);
+          });
+        groups.push({
+          key: name,
+          title: name,
+          subtitle: mem?.role,
+          avatarColor: mem?.avatarColor || avatarTone(name),
+          items,
+        });
       }
     } else {
       const waves = Array.from(new Set(tasks.map((t) => t.wave))).sort((a, b) => a - b);
@@ -138,21 +212,29 @@ export function SpatialTaskUniverse({
 
     groups.forEach((g, colIdx) => {
       const x = colIdx * CLUSTER_GAP_X;
-      // Gentle organic stagger so it feels like floating spatial cards, never a rigid table
-      const colOffsetY = colIdx % 2 === 1 ? 18 : 0;
+      const headerOffset = g.subtitle ? 58 : 44;
       const cards: PositionedCard[] = g.items.map((task, rowIdx) => {
-        const card = { task, x, y: 42 + colOffsetY + rowIdx * CARD_GAP_Y };
+        const card = { task, x, y: headerOffset + rowIdx * CARD_GAP_Y };
         posMap.set(task.id, card);
         return card;
       });
       maxRows = Math.max(maxRows, g.items.length);
-      built.push({ key: g.key, title: g.title, status: g.status, x, cards });
+      built.push({
+        key: g.key,
+        title: g.title,
+        subtitle: g.subtitle,
+        avatarColor: g.avatarColor,
+        doneCount: g.items.filter((t) => t.status === 'done').length,
+        status: g.status,
+        x,
+        cards,
+      });
     });
 
-    const w = Math.max(built.length * CLUSTER_GAP_X - 48, 320);
-    const h = 72 + maxRows * CARD_GAP_Y;
+    const w = Math.max(built.length * CLUSTER_GAP_X - 48, 340);
+    const h = 80 + maxRows * CARD_GAP_Y;
     return { clusters: built, cardMap: posMap, totalW: w, totalH: h };
-  }, [tasks, domains, domainMap, arrangeMode]);
+  }, [tasks, domains, domainMap, memberMap, arrangeMode]);
 
   const {
     zoom,
@@ -168,10 +250,10 @@ export function SpatialTaskUniverse({
       minY: 0,
       contentW: totalW,
       contentH: totalH,
-      padX: 96,
+      padX: 88,
       padTop: 78,
-      padBottom: 150,
-      minScale: 0.54,
+      padBottom: 148,
+      minScale: 0.42,
       maxScale: 1.0,
     }),
     [arrangeMode, clusters.length, totalW, totalH],
@@ -195,7 +277,7 @@ export function SpatialTaskUniverse({
           const y1 = src.y + CARD_H / 2;
           const x2 = dst.x + CARD_W;
           const y2 = dst.y + CARD_H / 2;
-          path = `M ${x1} ${y1} C ${x1 + 42} ${y1}, ${x2 + 42} ${y2}, ${x2} ${y2}`;
+          path = `M ${x1} ${y1} C ${x1 + 38} ${y1}, ${x2 + 38} ${y2}, ${x2} ${y2}`;
         } else {
           const forward = dst.x > src.x;
           const x1 = forward ? src.x + CARD_W : src.x;
@@ -203,7 +285,7 @@ export function SpatialTaskUniverse({
           const x2 = forward ? dst.x : dst.x + CARD_W;
           const y2 = dst.y + CARD_H / 2;
           const dx = Math.abs(x2 - x1);
-          const ctrl = Math.min(dx * 0.48, 120);
+          const ctrl = Math.min(dx * 0.46, 118);
           path = `M ${x1} ${y1} C ${forward ? x1 + ctrl : x1 - ctrl} ${y1}, ${
             forward ? x2 - ctrl : x2 + ctrl
           } ${y2}, ${x2} ${y2}`;
@@ -215,11 +297,28 @@ export function SpatialTaskUniverse({
   }, [tasks, cardMap]);
 
   const activeFocusId = hoveredTaskId || selectedTaskId;
+  const denseArcs = dependencyArcs.length > 8;
+
+  const handleQuickStatusPick = async (taskId: string, nextStatus: TaskStatus, curStatus: TaskStatus) => {
+    setStatusMenuTaskId(null);
+    if (!onQuickUpdateTaskStatus || nextStatus === curStatus) return;
+    setUpdatingTaskId(taskId);
+    try {
+      await onQuickUpdateTaskStatus(taskId, nextStatus);
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
 
   return (
     <div
       ref={containerRef}
-      onMouseDown={(e) => handleStageMouseDown(e, () => onSelectTask(null))}
+      onMouseDown={(e) =>
+        handleStageMouseDown(e, () => {
+          onSelectTask(null);
+          setStatusMenuTaskId(null);
+        })
+      }
       onMouseMove={handleStageMouseMove}
       onMouseUp={handleStageMouseUp}
       onMouseLeave={handleStageMouseUp}
@@ -227,25 +326,37 @@ export function SpatialTaskUniverse({
         dragging ? 'cursor-grabbing' : 'cursor-default'
       }`}
     >
-      {/* Floating Top-Center Spatial Cluster Switcher */}
+      {/* Floating Top-Center Spatial Cluster Switcher + Conflict Counter */}
       <div
         data-spatial-interactive="true"
-        className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/90 p-1 shadow-xs backdrop-blur-md"
+        className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2"
       >
-        {ARRANGE_PILLS.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => setArrangeMode(opt.id)}
-            className={`rounded-full px-3 py-1 text-[11.5px] font-medium transition ${
-              arrangeMode === opt.id
-                ? 'bg-[#3f76ff] text-white shadow-2xs'
-                : 'text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
-            }`}
+        <div className="flex items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/92 p-1 shadow-xs backdrop-blur-md">
+          {ARRANGE_PILLS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setArrangeMode(opt.id)}
+              className={`rounded-full px-3 py-1 text-[11.5px] font-medium transition ${
+                arrangeMode === opt.id
+                  ? 'bg-[#3f76ff] text-white shadow-2xs'
+                  : 'text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {conflicts.length > 0 && (
+          <div
+            title={conflicts.map((c) => c.reason).join('\n')}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#fecaca] bg-[#fef2f2]/95 px-3 py-1.5 text-[11px] font-medium text-[#dc2626] shadow-2xs backdrop-blur-md"
           >
-            {opt.label}
-          </button>
-        ))}
+            <AlertTriangle className="h-3 w-3 shrink-0" />
+            <span>{conflicts.length} 处路径重叠</span>
+          </div>
+        )}
       </div>
 
       {/* Infinite Floating Space */}
@@ -253,8 +364,8 @@ export function SpatialTaskUniverse({
         className="absolute inset-0 origin-top-left"
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
       >
-        {/* Animated SVG Dependency Lines between Floating Cards */}
-        <svg className="pointer-events-none absolute inset-0 z-10 h-[1800px] w-[2800px] overflow-visible">
+        {/* Calm Animated SVG Dependency Lines between Floating Cards */}
+        <svg className="pointer-events-none absolute inset-0 z-10 h-[2200px] w-[3200px] overflow-visible">
           <defs>
             <marker
               id="task-dep-arrow"
@@ -286,20 +397,21 @@ export function SpatialTaskUniverse({
               activeFocusId === arc.to ||
               updatedEntityIds.has(arc.from) ||
               updatedEntityIds.has(arc.to);
+            const restingOpacity = denseArcs ? 0.08 : 0.48;
+            const opacity = highlighted ? 0.92 : activeFocusId ? 0.04 : restingOpacity;
             return (
-              <g key={arc.id}>
+              <g key={arc.id} className="spatial-edge-fade" style={{ opacity }}>
                 <path
                   d={arc.path}
                   fill="none"
                   stroke={highlighted ? '#3f76ff' : '#cbd5e1'}
-                  strokeWidth={highlighted ? 2 : 1.3}
+                  strokeWidth={highlighted ? 1.9 : 1.2}
                   strokeDasharray={highlighted ? '6 5' : '4 5'}
-                  strokeOpacity={highlighted ? 0.92 : 0.6}
                   markerEnd={highlighted ? 'url(#task-dep-arrow)' : 'url(#task-dep-arrow-muted)'}
                   className={highlighted ? 'spatial-flow-dash-fast' : undefined}
                 />
                 {highlighted && (
-                  <circle r="3" fill="#3f76ff">
+                  <circle r="2.8" fill="#3f76ff">
                     <animateMotion dur="2s" repeatCount="indefinite" path={arc.path} />
                   </circle>
                 )}
@@ -314,33 +426,57 @@ export function SpatialTaskUniverse({
             {/* Airy Floating Cluster Heading */}
             <div
               style={{ left: cluster.x + 2, top: 0, width: CARD_W }}
-              className="pointer-events-none absolute z-20 flex items-center gap-2"
+              className="pointer-events-none absolute z-20"
             >
-              {cluster.status ? (
-                <PlaneStatusIcon status={cluster.status} className="h-3.5 w-3.5" />
-              ) : (
-                <Layers className="h-3.5 w-3.5 text-[#3f76ff]" />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  {cluster.status ? (
+                    <PlaneStatusIcon status={cluster.status} className="h-3.5 w-3.5 shrink-0" />
+                  ) : cluster.avatarColor ? (
+                    <span
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+                      style={{ backgroundColor: cluster.avatarColor }}
+                    >
+                      {shortMemberName(cluster.title).slice(0, 1).toUpperCase()}
+                    </span>
+                  ) : (
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-[#3f76ff]" />
+                  )}
+                  <span className="truncate text-[12.5px] font-semibold tracking-tight text-[#0f172a]">
+                    {cluster.title}
+                  </span>
+                </div>
+                <span className="font-studio-mono shrink-0 rounded-full bg-white/92 px-2 py-0.5 text-[10px] text-[#64748b] ring-1 ring-[#e2e8f0] tabular-nums">
+                  {arrangeMode === 'status'
+                    ? cluster.cards.length
+                    : `${cluster.doneCount}/${cluster.cards.length}`}
+                </span>
+              </div>
+              {cluster.subtitle && (
+                <div className="mt-0.5 truncate pl-7 text-[10.5px] text-[#94a3b8]">
+                  {cluster.subtitle}
+                </div>
               )}
-              <span className="text-xs font-semibold tracking-tight text-[#334155]">
-                {cluster.title}
-              </span>
-              <span className="font-studio-mono rounded-full bg-white/90 px-2 py-0.5 text-[10.5px] text-[#64748b] ring-1 ring-[#e2e8f0]">
-                {cluster.cards.length}
-              </span>
             </div>
 
             {/* Individual Floating Task Cards */}
             {cluster.cards.map(({ task, x, y }) => {
               const domain = domainMap.get(task.domain_id);
-              const isMine = task.assignee.toLowerCase() === currentUserName.toLowerCase();
+              const mem = memberMap.get(task.assignee) || memberMap.get(shortMemberName(task.assignee));
+              const isMine =
+                task.assignee.toLowerCase() === currentUserName.toLowerCase() ||
+                shortMemberName(task.assignee).toLowerCase() === currentUserName.toLowerCase();
               const dimmed = spotlightMe && !isMine;
               const hasConflict = conflictTaskIds.has(task.id);
               const isSelected = selectedTaskId === task.id;
               const isUpdated = updatedEntityIds.has(task.id);
               const hasSpecificWorkingTasks = tasks.some((item) => workingEntityIds.has(item.id));
               const isWorkingThis =
-                workingEntityIds.has(task.id) || (workingTasks && !hasSpecificWorkingTasks && isSelected);
+                workingEntityIds.has(task.id) ||
+                updatingTaskId === task.id ||
+                (workingTasks && !hasSpecificWorkingTasks && isSelected);
               const statusMeta = PLANE_STATUS_META[task.status];
+              const menuOpen = statusMenuTaskId === task.id;
 
               return (
                 <div
@@ -357,45 +493,47 @@ export function SpatialTaskUniverse({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') onEnterTask(task.id);
                   }}
-                  style={{ left: x, top: y, width: CARD_W, minHeight: CARD_H }}
-                  className={`spatial-card group absolute z-20 flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
-                    dimmed ? 'opacity-30' : ''
-                  } ${
+                  style={{ left: x, top: y, width: CARD_W, height: CARD_H }}
+                  className={`spatial-card group absolute flex cursor-pointer flex-col justify-between rounded-2xl p-4 text-left ${
+                    menuOpen ? 'z-40' : 'z-20'
+                  } ${dimmed ? 'opacity-30' : ''} ${
                     isWorkingThis
                       ? 'spatial-node-working'
                       : isUpdated
                       ? 'spatial-node-updated'
                       : isSelected
-                      ? 'ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc] border-[#3f76ff]'
+                      ? 'border-[#3f76ff] ring-2 ring-[#3f76ff] ring-offset-2 ring-offset-[#f7f8fc]'
+                      : hasConflict
+                      ? 'border-[#fca5a5]'
                       : ''
                   }`}
                 >
-                  {/* Top Row: ID + Status + Live/Conflict indicator + quick actions */}
-                  <div>
+                  {/* Top Row: ID + Conflict/Live Badge + Quick Actions */}
+                  <div className="min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <PlaneStatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
-                        <span className="font-studio-mono text-[11px] font-semibold text-[#64748b]">
+                        <span className="font-studio-mono shrink-0 text-[11px] font-semibold text-[#64748b]">
                           {task.id}
                         </span>
                         {hasConflict && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[#fef2f2] px-1.5 py-0.5 text-[10px] font-medium text-[#dc2626]">
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fef2f2] px-1.5 py-0.5 text-[9.5px] font-medium text-[#dc2626]">
                             <AlertTriangle className="h-2.5 w-2.5" />
-                            边界重叠
+                            路径重叠
                           </span>
                         )}
                         {isWorkingThis && (
-                          <Loader2 className="h-3 w-3 animate-spin text-[#3f76ff]" />
+                          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#3f76ff]" />
                         )}
                         {isUpdated && !isWorkingThis && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-medium text-[#15803d]">
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#dcfce7] px-1.5 py-0.5 text-[9.5px] font-medium text-[#15803d]">
                             <Sparkles className="h-2.5 w-2.5" />
                             已更新
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                      <div className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100">
                         <a
                           href={studioApi.taskDownloadUrl(slug, task.id)}
                           download
@@ -411,7 +549,7 @@ export function SpatialTaskUniverse({
                             e.stopPropagation();
                             onEnterTask(task.id);
                           }}
-                          title="双击或点击进入此任务"
+                          title="进入任务详情"
                           className="rounded-md p-1 text-[#3f76ff] hover:bg-[#eff4ff]"
                         >
                           <ArrowUpRight className="h-3.5 w-3.5" />
@@ -419,25 +557,50 @@ export function SpatialTaskUniverse({
                       </div>
                     </div>
 
-                    <h3 className="mt-2 line-clamp-2 text-[13.5px] font-semibold leading-snug text-[#0f172a]">
+                    <h3
+                      title={task.handwritten_summary}
+                      className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-snug text-[#0f172a]"
+                    >
                       {task.handwritten_summary}
                     </h3>
+
+                    {task.owned_paths[0] && (
+                      <div
+                        title={task.owned_paths.join(', ')}
+                        className="font-studio-mono mt-1.5 truncate text-[10px] text-[#94a3b8]"
+                      >
+                        {task.owned_paths[0]}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Bottom Metadata Row */}
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#f1f5f9] pt-2.5">
+                  {/* Bottom Metadata Row: Deterministic Quick Status Switcher + Domain + Wave + Assignee */}
+                  <div className="relative flex items-center justify-between gap-2 border-t border-[#f1f5f9] pt-2">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                      <button
+                        type="button"
+                        data-task-status-trigger={task.id}
+                        disabled={!onQuickUpdateTaskStatus || updatingTaskId === task.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStatusMenuTaskId((cur) => (cur === task.id ? null : task.id));
+                        }}
+                        title={onQuickUpdateTaskStatus ? '点击快捷切换任务状态' : statusMeta.shortLabel}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition hover:ring-1 hover:ring-[#cbd5e1]"
                         style={{
                           backgroundColor: statusMeta.bg,
                           color: statusMeta.color,
                         }}
                       >
-                        {statusMeta.shortLabel}
-                      </span>
+                        <span>{statusMeta.shortLabel}</span>
+                        {onQuickUpdateTaskStatus && <ChevronDown className="h-2.5 w-2.5 opacity-65" />}
+                      </button>
+
                       {domain && (
-                        <span className="truncate rounded-md bg-[#f8fafc] px-1.5 py-0.5 text-[10px] text-[#64748b]">
+                        <span
+                          title={domain.name}
+                          className="truncate rounded-md bg-[#f8fafc] px-1.5 py-0.5 text-[10px] text-[#64748b]"
+                        >
                           {domain.name}
                         </span>
                       )}
@@ -446,13 +609,48 @@ export function SpatialTaskUniverse({
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span className="font-studio-mono text-[10px] text-[#94a3b8]">W{task.wave}</span>
                       <span
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold text-white"
-                        style={{ backgroundColor: avatarTone(task.assignee) }}
                         title={task.assignee}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#f8fafc] py-0.5 pl-0.5 pr-1.5 text-[10px] font-medium text-[#475569]"
                       >
-                        {task.assignee.slice(0, 1).toUpperCase()}
+                        <span
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[8.5px] font-semibold text-white"
+                          style={{ backgroundColor: mem?.avatarColor || avatarTone(task.assignee) }}
+                        >
+                          {shortMemberName(task.assignee).slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="max-w-[56px] truncate">
+                          {shortMemberName(task.assignee)}
+                        </span>
                       </span>
                     </div>
+
+                    {/* Inline Lightweight Deterministic Status Switch Popover */}
+                    {menuOpen && onQuickUpdateTaskStatus && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute bottom-[calc(100%+4px)] left-0 z-50 w-[138px] rounded-xl border border-[#e2e8f0] bg-white p-1 shadow-xl"
+                      >
+                        {STATUS_ORDER.map((st) => {
+                          const m = PLANE_STATUS_META[st];
+                          const active = st === task.status;
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => void handleQuickStatusPick(task.id, st, task.status)}
+                              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition ${
+                                active
+                                  ? 'bg-[#eff4ff] font-semibold text-[#2557d6]'
+                                  : 'text-[#334155] hover:bg-[#f8fafc]'
+                              }`}
+                            >
+                              <PlaneStatusIcon status={st} className="h-3 w-3 shrink-0" />
+                              <span>{m.shortLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
