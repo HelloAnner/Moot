@@ -274,3 +274,137 @@ test("enforceZeroOverlap guarantees non-overlapping bounding boxes even on colli
   const resolved = enforceZeroOverlap(colliding, 24);
   assert.deepEqual(findOverlappingNodePairs(resolved, 24), []);
 });
+
+test("Complex 8-domain multi-layer architecture DAG: zero overlap, collision-free routing, and primary/secondary tiering", () => {
+  const nodes: LayoutNodeInput[] = [
+    { id: "dom-ui", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 0 },
+    { id: "dom-biz", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 1 },
+    { id: "dom-sched", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 1 },
+    { id: "dom-exec", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 1 },
+    { id: "dom-tools", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 1 },
+    { id: "dom-engine", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 2 },
+    { id: "dom-infra", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 2 },
+    { id: "dom-shared", type: "arch_domain", size: { w: 282, h: 176 }, rankHint: 2 },
+  ];
+  const edges: LayoutEdgeInput[] = [
+    { id: "e1", from: "dom-ui", to: "dom-biz", label: "命令请求", kind: "api" },
+    { id: "e2", from: "dom-ui", to: "dom-shared", label: "路由契约", kind: "shared" },
+    { id: "e3", from: "dom-biz", to: "dom-sched", label: "提交任务", kind: "api" },
+    { id: "e4", from: "dom-biz", to: "dom-shared", label: "身份鉴权", kind: "shared" },
+    { id: "e5", from: "dom-sched", to: "dom-exec", label: "持锁拉起", kind: "api" },
+    { id: "e6", from: "dom-exec", to: "dom-tools", label: "工具绑定", kind: "api" },
+    { id: "e7", from: "dom-exec", to: "dom-engine", label: "循环驱动", kind: "api" },
+    { id: "e8", from: "dom-tools", to: "dom-infra", label: "沙箱读写", kind: "data" },
+    { id: "e9", from: "dom-engine", to: "dom-infra", label: "模型通道", kind: "api" },
+    { id: "e10", from: "dom-exec", to: "dom-infra", label: "账本落盘", kind: "data" },
+    { id: "e11", from: "dom-infra", to: "dom-ui", label: "实时推送", kind: "event" },
+    { id: "e12", from: "dom-exec", to: "dom-biz", label: "终态回执", kind: "event" },
+  ];
+
+  const layA = computeSpatialLayout({
+    mode: "dag",
+    nodes,
+    edges,
+    gapX: 112,
+    gapY: 50,
+    defaultWidth: 282,
+    defaultHeight: 176,
+  });
+  const layB = computeSpatialLayout({
+    mode: "dag",
+    nodes: [...nodes].reverse(),
+    edges: [...edges].reverse(),
+    gapX: 112,
+    gapY: 50,
+    defaultWidth: 282,
+    defaultHeight: 176,
+  });
+
+  assert.equal(layA.nodes.length, 8);
+  assert.deepEqual(findOverlappingNodePairs(layA.nodes, 24), []);
+  for (const n of nodes) {
+    assert.deepEqual(layA.positions.get(n.id), layB.positions.get(n.id));
+  }
+  assert.ok(layA.positions.get("dom-ui")!.x < layA.positions.get("dom-biz")!.x);
+  assert.ok(layA.positions.get("dom-biz")!.x < layA.positions.get("dom-sched")!.x);
+  assert.ok(layA.positions.get("dom-sched")!.x < layA.positions.get("dom-exec")!.x);
+
+  const routed = routeSpatialEdges(layA.nodes, edges, { mode: "dag" });
+  assert.equal(routed.length, edges.length);
+  for (const r of routed) {
+    assert.equal(
+      edgeHitsAnyObstacle(r, layA.nodes, 4),
+      false,
+      `8-domain edge ${r.edge.id} (${r.routeKind}) pierced an intermediate domain card`
+    );
+  }
+  // Feedback return edges & outer-corridor skip edges should be classified as secondary
+  const pushEdge = routed.find((r) => r.edge.id === "e11")!;
+  assert.equal(pushEdge.tier, "secondary");
+});
+
+test("L2 Domain mode separates 5 sub-modules in upper DAG and 10 design docs in balanced lower gallery shelf", () => {
+  const comps: LayoutNodeInput[] = [
+    { id: "c1", type: "arch_component", size: { w: 290, h: 184 } },
+    { id: "c2", type: "arch_component", size: { w: 290, h: 184 } },
+    { id: "c3", type: "arch_component", size: { w: 290, h: 184 } },
+    { id: "c4", type: "arch_component", size: { w: 290, h: 184 } },
+    { id: "c5", type: "arch_component", size: { w: 290, h: 184 } },
+  ];
+  const docs: LayoutNodeInput[] = Array.from({ length: 10 }, (_, i) => ({
+    id: `doc-${String(i + 1).padStart(2, "0")}`,
+    type: "document",
+    size: { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H },
+  }));
+  const edges: LayoutEdgeInput[] = [
+    { id: "ce1", from: "c1", to: "c2", label: "校验", kind: "api" },
+    { id: "ce2", from: "c2", to: "c3", label: "执行", kind: "api" },
+    { id: "ce3", from: "c2", to: "c4", label: "整形", kind: "data" },
+    { id: "ce4", from: "c3", to: "c5", label: "挂载", kind: "api" },
+    ...docs.map((d, i) => ({
+      id: `de-${i}`,
+      from: d.id,
+      to: comps[i % comps.length].id,
+      label: "设计规格",
+      kind: "flow" as const,
+    })),
+  ];
+
+  const layout = computeSpatialLayout({
+    mode: "l2-domain",
+    nodes: [...comps, ...docs],
+    edges,
+    gapX: 124,
+    gapY: 50,
+    defaultWidth: 290,
+    defaultHeight: 184,
+  });
+
+  assert.equal(layout.nodes.length, 15);
+  assert.deepEqual(findOverlappingNodePairs(layout.nodes, 24), []);
+
+  const maxCompBottom = Math.max(
+    ...comps.map((c) => {
+      const p = layout.positions.get(c.id)!;
+      return p.y + p.h;
+    })
+  );
+  const minDocTop = Math.min(...docs.map((d) => layout.positions.get(d.id)!.y));
+  assert.ok(
+    minDocTop >= maxCompBottom + 80,
+    `doc shelf (${minDocTop}) must sit cleanly below component DAG (${maxCompBottom})`
+  );
+
+  // Verify docs form a balanced multi-column grid (<= 4 rows for 10 docs, never a 10-row noodle!)
+  const distinctDocYs = new Set(docs.map((d) => layout.positions.get(d.id)!.y));
+  assert.ok(distinctDocYs.size >= 2 && distinctDocYs.size <= 4, `expected 2-4 doc rows, got ${distinctDocYs.size}`);
+
+  const routed = routeSpatialEdges(layout.nodes, edges, { mode: "l2-domain" });
+  for (const r of routed) {
+    assert.equal(
+      edgeHitsAnyObstacle(r, layout.nodes, 4),
+      false,
+      `L2 edge ${r.edge.id} (${r.routeKind}) pierced a card`
+    );
+  }
+});

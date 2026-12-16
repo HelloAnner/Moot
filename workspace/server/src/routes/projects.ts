@@ -17,6 +17,7 @@ import {
   loadProjectSnapshot,
   markMailboxLetterRead,
   patchDagNode,
+  patchTaskMemo,
   pickNonOverlappingDropPosition,
   readTopology,
   recordAuditEvent,
@@ -283,6 +284,49 @@ projectsRouter.get("/:slug/tasks/:taskId/download", async (req, res) => {
     res.send(built.content);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "导出任务文件失败" });
+  }
+});
+
+projectsRouter.patch("/:slug/tasks/:taskId", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const taskId = String(req.params.taskId);
+    const user = req.currentUser!;
+    const { status, assignee, wave, handwritten_summary } = req.body || {};
+
+    const updated = await withProjectLock(slug, () =>
+      patchTaskMemo(slug, taskId, {
+        ...(typeof status === "string" ? { status: status as import("../types.js").TaskStatus } : {}),
+        ...(typeof assignee === "string" ? { assignee } : {}),
+        ...(typeof wave === "number" ? { wave } : {}),
+        ...(typeof handwritten_summary === "string" ? { handwritten_summary } : {}),
+      })
+    );
+    if (!updated) {
+      res.status(404).json({ error: "未找到该任务卡" });
+      return;
+    }
+
+    await recordAuditEvent(slug, {
+      actor: user.name,
+      tool: "quick_update_task",
+      summary: `更新任务 ${updated.id} 状态为 ${updated.status}（${updated.assignee}）`,
+      boardsAffected: ["tasks", "architecture", "topology"],
+      changedFiles: [`tasks/${updated.id}.md`],
+    });
+
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards: ["tasks", "architecture", "topology"],
+      entityIds: [updated.id, updated.domain_id, "node-tasks", "node-architecture"],
+      tool: "quick_update_task",
+      summary: `已更新 ${updated.id} 状态`,
+      ts: Date.now(),
+    });
+
+    res.json({ task: updated });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "更新任务状态失败" });
   }
 });
 

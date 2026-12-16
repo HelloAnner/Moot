@@ -577,6 +577,44 @@ export async function writeTaskMemo(slug: string, memo: TaskMemo): Promise<TaskM
   return mapTaskRow(res.rows[0]);
 }
 
+const VALID_TASK_STATUSES = new Set<TaskStatus>([
+  "backlog",
+  "ready",
+  "in_progress",
+  "review_or_blocked",
+  "done",
+]);
+
+export async function patchTaskMemo(
+  slug: string,
+  taskId: string,
+  patch: Partial<Pick<TaskMemo, "status" | "assignee" | "wave" | "handwritten_summary">>
+): Promise<TaskMemo | null> {
+  const existing = await readTask(slug, taskId);
+  if (!existing) return null;
+  if (patch.status !== undefined && !VALID_TASK_STATUSES.has(patch.status)) {
+    throw new Error(`Invalid task status: ${patch.status}`);
+  }
+  const updated: TaskMemo = {
+    ...existing,
+    status: patch.status ?? existing.status,
+    assignee:
+      typeof patch.assignee === "string" && patch.assignee.trim()
+        ? patch.assignee.trim()
+        : existing.assignee,
+    wave:
+      typeof patch.wave === "number" && Number.isFinite(patch.wave) && patch.wave >= 1
+        ? Math.round(patch.wave)
+        : existing.wave,
+    handwritten_summary:
+      typeof patch.handwritten_summary === "string" && patch.handwritten_summary.trim()
+        ? patch.handwritten_summary.trim()
+        : existing.handwritten_summary,
+    updated_at: new Date().toISOString(),
+  };
+  return writeTaskMemo(slug, updated);
+}
+
 export async function deleteTaskMemo(slug: string, taskId: string): Promise<boolean> {
   const projectId = await getProjectIdBySlug(slug);
   if (!projectId) return false;
@@ -1269,7 +1307,7 @@ export async function deleteEdgesTouchingNode(
 
 export interface AutoLayoutCanvasResult {
   parentNodeId: string | null;
-  mode: "l0-root" | "dag";
+  mode: "l0-root" | "dag" | "l2-domain";
   scope: "root" | "architecture" | "domain" | "subcanvas";
   updatedCount: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number };
@@ -1344,7 +1382,7 @@ export async function autoLayoutProjectCanvas(
         id: d.id,
         type: "arch_domain",
         position: d.position,
-        size: { w: 282, h: 168 },
+        size: { w: 282, h: 176 },
         rankHint: d.layer ? ARCH_LAYER_RANK[d.layer] : undefined,
       })),
       ...childDocs.map((doc) => ({
@@ -1377,9 +1415,9 @@ export async function autoLayoutProjectCanvas(
       nodes: layoutInputs,
       edges: layoutEdges,
       gapX: 112,
-      gapY: 48,
+      gapY: 50,
       defaultWidth: 282,
-      defaultHeight: 168,
+      defaultHeight: 176,
     });
 
     if (arch.domains.length > 0) {
@@ -1429,7 +1467,7 @@ export async function autoLayoutProjectCanvas(
         id: c.id,
         type: "arch_component",
         position: c.position,
-        size: { w: 290, h: 178 },
+        size: { w: 290, h: 184 },
       })),
       ...childNodes.map((n) => ({
         id: n.id,
@@ -1457,13 +1495,13 @@ export async function autoLayoutProjectCanvas(
     ];
 
     const layout = computeSpatialLayout({
-      mode: "dag",
+      mode: "l2-domain",
       nodes: layoutInputs,
       edges: layoutEdges,
-      gapX: 116,
-      gapY: 48,
+      gapX: 124,
+      gapY: 50,
       defaultWidth: 290,
-      defaultHeight: 178,
+      defaultHeight: 184,
     });
 
     if (components.length > 0) {
@@ -1491,7 +1529,7 @@ export async function autoLayoutProjectCanvas(
 
     return {
       parentNodeId,
-      mode: "dag",
+      mode: "l2-domain",
       scope: "domain",
       updatedCount: layout.nodes.length,
       bounds: layout.bounds,

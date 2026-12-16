@@ -1,6 +1,6 @@
 import type { SpatialFlowEdge, SpatialFlowNode } from "./moot-studio-types";
 
-export type SpatialLayoutMode = "l0-root" | "dag";
+export type SpatialLayoutMode = "l0-root" | "dag" | "l2-domain";
 
 export interface LayoutNodeInput {
   id: string;
@@ -376,7 +376,8 @@ export function countLayerEdgeCrossings(
 
 function detectFeedbackEdges(
   nodeIds: string[],
-  edges: LayoutEdgeInput[]
+  edges: LayoutEdgeInput[],
+  rankHints?: Map<string, number>
 ): { forwardEdges: LayoutEdgeInput[]; feedbackEdgeIds: Set<string> } {
   const nodeSet = new Set(nodeIds);
   const feedbackEdgeIds = new Set<string>();
@@ -395,9 +396,13 @@ function detectFeedbackEdges(
     }
   }
 
-  // Sort adjacency lists deterministically
+  // Sort adjacency lists deterministically (visit forward / higher-rank neighbors before lower-rank return edges)
   for (const list of adj.values()) {
-    list.sort((a, b) => a.to.localeCompare(b.to) || a.id.localeCompare(b.id));
+    list.sort((a, b) => {
+      const ra = rankHints?.get(a.to) ?? 999;
+      const rb = rankHints?.get(b.to) ?? 999;
+      return ra - rb || a.to.localeCompare(b.to) || a.id.localeCompare(b.id);
+    });
   }
 
   // DFS cycle breaking: 0 = unvisited, 1 = on recursion stack (gray), 2 = finished (black)
@@ -417,15 +422,18 @@ function detectFeedbackEdges(
     color.set(u, 2);
   };
 
-  // Start DFS from sources (in-degree 0) first for natural forward orientation
+  // Start DFS from lowest rankHint (e.g. experience layer = 0) and lowest in-degree first
   const inDeg = new Map<string, number>();
   for (const id of nodeIds) inDeg.set(id, 0);
   for (const e of candidates) {
     inDeg.set(e.to, (inDeg.get(e.to) || 0) + 1);
   }
-  const startOrder = [...nodeIds].sort(
-    (a, b) => (inDeg.get(a) || 0) - (inDeg.get(b) || 0) || a.localeCompare(b)
-  );
+  const startOrder = [...nodeIds].sort((a, b) => {
+    const ha = rankHints?.get(a) ?? 999;
+    const hb = rankHints?.get(b) ?? 999;
+    if (ha !== hb) return ha - hb;
+    return (inDeg.get(a) || 0) - (inDeg.get(b) || 0) || a.localeCompare(b);
+  });
   for (const id of startOrder) {
     if (color.get(id) === 0) dfs(id);
   }
@@ -638,8 +646,14 @@ function computeGenericDagLayout(
   const nodeMap = new Map(sortedNodes.map((n) => [n.id, n]));
   const nodeIds = sortedNodes.map((n) => n.id);
 
-  // 1. Cycle-safe DFS feedback edge detection
-  const { forwardEdges, feedbackEdgeIds } = detectFeedbackEdges(nodeIds, inputEdges);
+  // 1. Cycle-safe DFS feedback edge detection (honoring semantic rankHint ordering!)
+  const rankHints = new Map<string, number>();
+  for (const n of sortedNodes) {
+    if (typeof n.rankHint === "number" && Number.isFinite(n.rankHint)) {
+      rankHints.set(n.id, n.rankHint);
+    }
+  }
+  const { forwardEdges, feedbackEdgeIds } = detectFeedbackEdges(nodeIds, inputEdges, rankHints);
 
   // 2. Build forward adjacency + degree tables
   const outgoing = new Map<string, string[]>();
@@ -889,6 +903,146 @@ function finalizeLayoutResult(
   };
 }
 
+function computeL2DomainLayout(
+  inputNodes: LayoutNodeInput[],
+  inputEdges: LayoutEdgeInput[],
+  options: SpatialLayoutOptions
+): SpatialLayoutResult {
+  const minPadding = options.minPadding ?? 24;
+  if (inputNodes.length === 0) {
+    return finalizeLayoutResult("l2-domain", [], new Set(), []);
+  }
+
+  const nodeSet = new Set(inputNodes.map((n) => n.id));
+  const validEdges = inputEdges.filter((e) => nodeSet.has(e.from) && nodeSet.has(e.to));
+  const { feedbackEdgeIds } = detectFeedbackEdges(
+    inputNodes.map((n) => n.id),
+    validEdges
+  );
+
+  const structuralNodes = inputNodes.filter((n) => n.type !== "document");
+  const docNodes = inputNodes.filter((n) => n.type === "document");
+
+  // Pure document gallery when no architectural components exist yet
+  if (structuralNodes.length === 0) {
+    const sortedDocs = [...docNodes].sort((a, b) => a.id.localeCompare(b.id));
+    const cols = Math.min(4, Math.max(1, sortedDocs.length));
+    const docGapX = 36;
+    const docGapY = 32;
+    const placed: PlacedLayoutNode[] = [];
+    const layers: string[][] = Array.from({ length: cols }, () => []);
+    for (let i = 0; i < sortedDocs.length; i++) {
+      const d = sortedDocs[i];
+      const w = Math.round(d.size?.w || L0_DOC_CARD_W);
+      const h = Math.round(d.size?.h || L0_DOC_CARD_H);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      layers[col].push(d.id);
+      placed.push({
+        id: d.id,
+        type: d.type,
+        x: col * (L0_DOC_CARD_W + docGapX),
+        y: row * (L0_DOC_CARD_H + docGapY),
+        w,
+        h,
+        rank: col,
+        orderInRank: row,
+      });
+    }
+    const finalNodes = enforceZeroOverlap(placed, minPadding);
+    return finalizeLayoutResult("l2-domain", finalNodes, feedbackEdgeIds, layers);
+  }
+
+  // 1. Lay out structural components cleanly as a horizontal DAG in the upper stage
+  const structuralIds = new Set(structuralNodes.map((n) => n.id));
+  const structuralEdges = validEdges.filter(
+    (e) => structuralIds.has(e.from) && structuralIds.has(e.to)
+  );
+  const compLayout = computeGenericDagLayout(structuralNodes, structuralEdges, {
+    gapX: options.gapX ?? 124,
+    gapY: options.gapY ?? 50,
+    defaultWidth: options.defaultWidth ?? 290,
+    defaultHeight: options.defaultHeight ?? 184,
+    minPadding,
+  });
+
+  if (docNodes.length === 0) {
+    return finalizeLayoutResult(
+      "l2-domain",
+      compLayout.nodes,
+      feedbackEdgeIds,
+      compLayout.layers
+    );
+  }
+
+  // 2. Arrange attached design documents cleanly in a balanced shelf grid below the component DAG
+  // Sort docs by barycenter X of the structural components they connect to, then deterministically by id
+  const docTargetX = new Map<string, number>();
+  for (const d of docNodes) {
+    const connectedXs: number[] = [];
+    for (const e of validEdges) {
+      const peerId = e.from === d.id ? e.to : e.to === d.id ? e.from : null;
+      if (peerId && compLayout.positions.has(peerId)) {
+        const p = compLayout.positions.get(peerId)!;
+        connectedXs.push(p.x + p.w / 2);
+      }
+    }
+    const avgX =
+      connectedXs.length > 0
+        ? connectedXs.reduce((a, b) => a + b, 0) / connectedXs.length
+        : Infinity;
+    docTargetX.set(d.id, avgX);
+  }
+
+  const sortedDocs = [...docNodes].sort(
+    (a, b) => (docTargetX.get(a.id) ?? Infinity) - (docTargetX.get(b.id) ?? Infinity) || a.id.localeCompare(b.id)
+  );
+
+  const docGapX = 32;
+  const docGapY = 28;
+  const shelfGapY = 108;
+  const structCenterX = (compLayout.bounds.minX + compLayout.bounds.maxX) / 2;
+  const naturalCols = Math.max(
+    3,
+    Math.min(4, Math.floor((compLayout.bounds.width + docGapX) / (L0_DOC_CARD_W + docGapX)) || 3)
+  );
+  const cols = Math.min(naturalCols, Math.max(1, sortedDocs.length));
+  const shelfStartY = Math.round(compLayout.bounds.maxY + shelfGapY);
+
+  const placedDocs: PlacedLayoutNode[] = [];
+  const docLayers: string[][] = compLayout.layers.map((l) => [...l]);
+  const totalRows = Math.ceil(sortedDocs.length / cols);
+
+  for (let row = 0; row < totalRows; row++) {
+    const rowItems = sortedDocs.slice(row * cols, (row + 1) * cols);
+    const rowWidth =
+      rowItems.reduce((acc, d) => acc + Math.round(d.size?.w || L0_DOC_CARD_W), 0) +
+      Math.max(0, rowItems.length - 1) * docGapX;
+    let cursorX = Math.round(structCenterX - rowWidth / 2);
+    const rowY = shelfStartY + row * (L0_DOC_CARD_H + docGapY);
+
+    for (let col = 0; col < rowItems.length; col++) {
+      const d = rowItems[col];
+      const w = Math.round(d.size?.w || L0_DOC_CARD_W);
+      const h = Math.round(d.size?.h || L0_DOC_CARD_H);
+      placedDocs.push({
+        id: d.id,
+        type: d.type,
+        x: cursorX,
+        y: rowY,
+        w,
+        h,
+        rank: col,
+        orderInRank: row + 10,
+      });
+      cursorX += w + docGapX;
+    }
+  }
+
+  const combined = enforceZeroOverlap([...compLayout.nodes, ...placedDocs], minPadding);
+  return finalizeLayoutResult("l2-domain", combined, feedbackEdgeIds, docLayers);
+}
+
 export function computeSpatialLayout(
   input: {
     nodes: LayoutNodeInput[];
@@ -899,6 +1053,9 @@ export function computeSpatialLayout(
   const mode: SpatialLayoutMode = input.mode ?? "dag";
   if (mode === "l0-root") {
     return computeL0RootSpineLayout(input.nodes, input.edges, input);
+  }
+  if (mode === "l2-domain") {
+    return computeL2DomainLayout(input.nodes, input.edges, input);
   }
   return computeGenericDagLayout(input.nodes, input.edges, input);
 }
@@ -999,10 +1156,13 @@ export function routeSpatialEdges(
   const globalMinY = nodes.reduce((m, n) => Math.min(m, n.y), Infinity);
   const globalMaxBottom = nodes.reduce((m, n) => Math.max(m, n.y + n.h), -Infinity);
 
-  // Detect cycle back-edges so backward edges cleanly choose outer corridors
+  // Detect cycle back-edges using actual spatial X coordinate ordering so left-to-right flow stays primary
+  const spatialOrderHints = new Map<string, number>();
+  for (const n of nodes) spatialOrderHints.set(n.id, Math.round(n.x));
   const { feedbackEdgeIds } = detectFeedbackEdges(
     nodes.map((n) => n.id),
-    edges
+    edges,
+    spatialOrderHints
   );
 
   // Rainbow-nesting order: route shorter horizontal spans before longer spans so concentric outer
@@ -1017,7 +1177,7 @@ export function routeSpatialEdges(
     return spanA - spanB || a.id.localeCompare(b.id);
   });
 
-  // Pre-count corridor incident degrees per node to place nested rainbow ports cleanly without crossings
+  // Pre-count corridor incident degrees per node (including BOTH feedback/back edges AND obstructed skip-layer edges)
   const isCorridorCandidate = (e: LayoutEdgeInput): boolean => {
     const src = nodeMap.get(e.from);
     const dst = nodeMap.get(e.to);
@@ -1030,7 +1190,19 @@ export function routeSpatialEdges(
     const isBack =
       (dxC < sxC - 24 && Math.abs(dyC - syC) < Math.max(src.h, dst.h)) ||
       dst.x + dst.w <= src.x + 8;
-    return isFb || isBack;
+    if (isFb || isBack) return true;
+    // Also check if direct forward S-curve would pierce any intermediate card
+    if (dst.x >= src.x + src.w - 2) {
+      const obstacles = nodes.filter((n) => n.id !== src.id && n.id !== dst.id);
+      const x1 = src.x + src.w;
+      const y1 = syC;
+      const x2 = dst.x;
+      const y2 = dyC;
+      const span = Math.max((x2 - x1) * 0.46, 36);
+      const sampled = sampleCubicBezier(x1, y1, x1 + span, y1, x2 - span, y2, x2, y2, 20);
+      if (polylineHitsObstacles(sampled, obstacles, obstaclePad)) return true;
+    }
+    return false;
   };
   const corridorTotalPerNode = new Map<string, number>();
   for (const e of orderedEdges) {
@@ -1039,9 +1211,55 @@ export function routeSpatialEdges(
     corridorTotalPerNode.set(e.to, (corridorTotalPerNode.get(e.to) || 0) + 1);
   }
 
+  // Pre-index direct forward fan-out / fan-in edges per node so parallel arrows spread cleanly along card edges
+  const forwardDirectOutgoing = new Map<string, LayoutEdgeInput[]>();
+  const forwardDirectIncoming = new Map<string, LayoutEdgeInput[]>();
+  for (const e of orderedEdges) {
+    const src = nodeMap.get(e.from);
+    const dst = nodeMap.get(e.to);
+    if (!src || !dst || src.id === dst.id) continue;
+    if (isCorridorCandidate(e)) continue;
+    const overlapLeft = Math.max(src.x, dst.x);
+    const overlapRight = Math.min(src.x + src.w, dst.x + dst.w);
+    const verticalSep = dst.y >= src.y + src.h - 2 || src.y >= dst.y + dst.h - 2;
+    if (overlapRight - overlapLeft >= 32 && verticalSep) continue;
+    if (dst.x >= src.x + src.w - 2) {
+      const outList = forwardDirectOutgoing.get(src.id) || [];
+      outList.push(e);
+      forwardDirectOutgoing.set(src.id, outList);
+      const inList = forwardDirectIncoming.get(dst.id) || [];
+      inList.push(e);
+      forwardDirectIncoming.set(dst.id, inList);
+    }
+  }
+  for (const list of forwardDirectOutgoing.values()) {
+    list.sort((a, b) => {
+      const da = nodeMap.get(a.to)!;
+      const db = nodeMap.get(b.to)!;
+      return da.y + da.h / 2 - (db.y + db.h / 2) || a.id.localeCompare(b.id);
+    });
+  }
+  for (const list of forwardDirectIncoming.values()) {
+    list.sort((a, b) => {
+      const sa = nodeMap.get(a.from)!;
+      const sb = nodeMap.get(b.from)!;
+      return sa.y + sa.h / 2 - (sb.y + sb.h / 2) || a.id.localeCompare(b.id);
+    });
+  }
+  const getSpreadPortY = (node: RectBox, edgeId: string, list?: LayoutEdgeInput[]): number => {
+    const center = node.y + node.h / 2;
+    if (!list || list.length <= 1) return center;
+    const idx = list.findIndex((item) => item.id === edgeId);
+    if (idx < 0) return center;
+    const maxSpread = Math.max(0, node.h - 56);
+    const step = Math.min(20, maxSpread / Math.max(1, list.length - 1));
+    return Math.round(center + (idx - (list.length - 1) / 2) * step);
+  };
+
   // Track staggered top/bottom corridor lanes and per-node port usage to prevent overlapping arrowheads
   let topLaneCount = 0;
   let bottomLaneCount = 0;
+  let gutterCount = 0;
   const topPortUse = new Map<string, number>();
   const bottomPortUse = new Map<string, number>();
 
@@ -1143,7 +1361,8 @@ export function routeSpatialEdges(
     const globalMaxRight = nodes.reduce((m, n) => Math.max(m, n.x + n.w), -Infinity);
     const topY = globalMinY - corridorClearance - topLaneCount * laneOffset;
     const botY = globalMaxBottom + corridorClearance + bottomLaneCount * laneOffset;
-    const gutterOffset = 22 + ((topLaneCount + bottomLaneCount) % 3) * 10;
+    const gutterStep = 20 + (gutterCount % 4) * 10;
+    const outerSidePad = 32 + gutterCount * 14;
     const goRightFirst = dst.x >= src.x;
 
     // Column envelope around src/dst in case another node in the same column is wider
@@ -1163,6 +1382,80 @@ export function routeSpatialEdges(
     const srcMidY = src.y + src.h / 2;
     const dstMidY = dst.y + dst.h / 2;
 
+    // 0. Open horizontal aisle between vertically separated zones (e.g. L2 lower doc shelf <-> upper component DAG!)
+    const verticalGapDown = dst.y - (src.y + src.h);
+    const verticalGapUp = src.y - (dst.y + dst.h);
+    if (verticalGapDown >= 28 || verticalGapUp >= 28) {
+      const goingUp = verticalGapUp >= 28;
+      const aisleBase = goingUp
+        ? dst.y + dst.h + Math.min(48, Math.round(verticalGapUp * 0.42))
+        : src.y + src.h + Math.min(48, Math.round(verticalGapDown * 0.42));
+      const aisleOffsets = [0, -14, 14, -26, 26];
+      const srcPortX = src.x + src.w / 2;
+      const dstPortX = dst.x + dst.w / 2;
+      const syEdge = goingUp ? src.y : src.y + src.h;
+      const tyEdge = goingUp ? dst.y + dst.h : dst.y;
+
+      for (const dOff of aisleOffsets) {
+        const aisleY = aisleBase + dOff;
+        // Direct Z-step through open horizontal aisle (works for all Row 0 shelf cards -> any upper component!)
+        const zBuilt = buildRoundedPolylinePath(
+          [
+            { x: srcPortX, y: syEdge },
+            { x: srcPortX, y: aisleY },
+            { x: dstPortX, y: aisleY },
+            { x: dstPortX, y: tyEdge },
+          ],
+          12
+        );
+        if (!polylineHitsObstacles(zBuilt.sampled, obstacles, obstaclePad)) {
+          return {
+            routeKind: "corridor-gutter",
+            path: zBuilt.path,
+            points: zBuilt.sampled,
+            labelX: (srcPortX + dstPortX) / 2,
+            labelY: aisleY,
+          };
+        }
+      }
+
+      // Multi-row shelf escape: exit vertically into local inter-row gap (14px above/below src),
+      // slip laterally to the nearest clear vertical gap or outer side margin, then rise to the main aisle!
+      const localAisleY = goingUp ? src.y - 14 : src.y + src.h + 14;
+      const verticalLanes = [
+        src.x + src.w + 16,
+        src.x - 16,
+        globalMinX - outerSidePad,
+        globalMaxRight + outerSidePad,
+      ];
+      for (const laneX of verticalLanes) {
+        for (const dOff of [0, -14, 14]) {
+          const mainAisleY = aisleBase + dOff;
+          const shelfBuilt = buildRoundedPolylinePath(
+            [
+              { x: srcPortX, y: syEdge },
+              { x: srcPortX, y: localAisleY },
+              { x: laneX, y: localAisleY },
+              { x: laneX, y: mainAisleY },
+              { x: dstPortX, y: mainAisleY },
+              { x: dstPortX, y: tyEdge },
+            ],
+            10
+          );
+          if (!polylineHitsObstacles(shelfBuilt.sampled, obstacles, obstaclePad)) {
+            gutterCount++;
+            return {
+              routeKind: "corridor-gutter",
+              path: shelfBuilt.path,
+              points: shelfBuilt.sampled,
+              labelX: (laneX + dstPortX) / 2,
+              labelY: mainAisleY,
+            };
+          }
+        }
+      }
+    }
+
     const gutterCandidates: Array<{
       corridorY: number;
       side: "top" | "bottom";
@@ -1172,27 +1465,53 @@ export function routeSpatialEdges(
       dstEnterX: number;
     }> = [
       {
+        corridorY: preferSide === "top" ? topY : botY,
+        side: preferSide,
+        srcExitX: goRightFirst ? src.x + src.w : src.x,
+        srcGutterX: goRightFirst ? srcColRight + gutterStep : srcColLeft - gutterStep,
+        dstGutterX: goRightFirst ? dstColLeft - gutterStep : dstColRight + gutterStep,
+        dstEnterX: goRightFirst ? dst.x : dst.x + dst.w,
+      },
+      {
+        corridorY: preferSide === "top" ? botY : topY,
+        side: preferSide === "top" ? "bottom" : "top",
+        srcExitX: goRightFirst ? src.x + src.w : src.x,
+        srcGutterX: goRightFirst ? srcColRight + gutterStep : srcColLeft - gutterStep,
+        dstGutterX: goRightFirst ? dstColLeft - gutterStep : dstColRight + gutterStep,
+        dstEnterX: goRightFirst ? dst.x : dst.x + dst.w,
+      },
+      // Opposite-side local gutters (e.g. exit left of src column, enter right of dst column)
+      {
         corridorY: topY,
         side: "top",
-        srcExitX: goRightFirst ? src.x + src.w : src.x,
-        srcGutterX: goRightFirst ? srcColRight + gutterOffset : srcColLeft - gutterOffset,
-        dstGutterX: goRightFirst ? dstColLeft - gutterOffset : dstColRight + gutterOffset,
-        dstEnterX: goRightFirst ? dst.x : dst.x + dst.w,
+        srcExitX: goRightFirst ? src.x : src.x + src.w,
+        srcGutterX: goRightFirst ? srcColLeft - gutterStep : srcColRight + gutterStep,
+        dstGutterX: goRightFirst ? dstColRight + gutterStep : dstColLeft - gutterStep,
+        dstEnterX: goRightFirst ? dst.x + dst.w : dst.x,
       },
       {
         corridorY: botY,
         side: "bottom",
-        srcExitX: goRightFirst ? src.x + src.w : src.x,
-        srcGutterX: goRightFirst ? srcColRight + gutterOffset : srcColLeft - gutterOffset,
-        dstGutterX: goRightFirst ? dstColLeft - gutterOffset : dstColRight + gutterOffset,
-        dstEnterX: goRightFirst ? dst.x : dst.x + dst.w,
+        srcExitX: goRightFirst ? src.x : src.x + src.w,
+        srcGutterX: goRightFirst ? srcColLeft - gutterStep : srcColRight + gutterStep,
+        dstGutterX: goRightFirst ? dstColRight + gutterStep : dstColLeft - gutterStep,
+        dstEnterX: goRightFirst ? dst.x + dst.w : dst.x,
       },
+      // Guaranteed full-perimeter global envelope escape (top & bottom)
       {
         corridorY: topY,
         side: "top",
         srcExitX: src.x,
-        srcGutterX: globalMinX - 28 - topLaneCount * 14,
-        dstGutterX: globalMaxRight + 28 + topLaneCount * 14,
+        srcGutterX: globalMinX - outerSidePad,
+        dstGutterX: globalMaxRight + outerSidePad,
+        dstEnterX: dst.x + dst.w,
+      },
+      {
+        corridorY: botY,
+        side: "bottom",
+        srcExitX: src.x,
+        srcGutterX: globalMinX - outerSidePad,
+        dstGutterX: globalMaxRight + outerSidePad,
         dstEnterX: dst.x + dst.w,
       },
     ];
@@ -1208,6 +1527,7 @@ export function routeSpatialEdges(
       ];
       const built = buildRoundedPolylinePath(waypoints, 12);
       if (!polylineHitsObstacles(built.sampled, obstacles, obstaclePad)) {
+        gutterCount++;
         if (cand.side === "top") topLaneCount++;
         else bottomLaneCount++;
         return {
@@ -1220,25 +1540,61 @@ export function routeSpatialEdges(
       }
     }
 
+    // Guaranteed top/bottom outer-perimeter exit from src top/bottom edge -> local inter-row gap -> outer side -> corridor -> dst
+    const perimeterEscape = (side: "top" | "bottom", outerX: number, dstOuterX: number) => {
+      const cY = side === "top" ? topY : botY;
+      const sGapY = side === "top" ? src.y - 14 : src.y + src.h + 14;
+      const dGapY = side === "top" ? dst.y - 14 : dst.y + dst.h + 14;
+      const sEdgeY = side === "top" ? src.y : src.y + src.h;
+      const dEdgeY = side === "top" ? dst.y : dst.y + dst.h;
+      const sxC = src.x + src.w / 2;
+      const dxC = dst.x + dst.w / 2;
+      return buildRoundedPolylinePath(
+        [
+          { x: sxC, y: sEdgeY },
+          { x: sxC, y: sGapY },
+          { x: outerX, y: sGapY },
+          { x: outerX, y: cY },
+          { x: dstOuterX, y: cY },
+          { x: dstOuterX, y: dGapY },
+          { x: dxC, y: dGapY },
+          { x: dxC, y: dEdgeY },
+        ],
+        10
+      );
+    };
+    const perimTries: Array<{ side: "top" | "bottom"; ox: number; dox: number }> = [
+      { side: "top", ox: globalMinX - outerSidePad, dox: globalMinX - outerSidePad },
+      { side: "bottom", ox: globalMinX - outerSidePad, dox: globalMinX - outerSidePad },
+      { side: "top", ox: globalMaxRight + outerSidePad, dox: globalMaxRight + outerSidePad },
+      { side: "bottom", ox: globalMaxRight + outerSidePad, dox: globalMaxRight + outerSidePad },
+    ];
+    for (const pt of perimTries) {
+      const built = perimeterEscape(pt.side, pt.ox, pt.dox);
+      if (!polylineHitsObstacles(built.sampled, obstacles, obstaclePad)) {
+        gutterCount++;
+        if (pt.side === "top") topLaneCount++;
+        else bottomLaneCount++;
+        const cY = pt.side === "top" ? topY : botY;
+        return {
+          routeKind: "corridor-gutter",
+          path: built.path,
+          points: built.sampled,
+          labelX: (src.x + dst.x + dst.w) / 2,
+          labelY: cY,
+        };
+      }
+    }
+
+    gutterCount++;
     topLaneCount++;
-    const fallback = gutterCandidates[0];
-    const fallbackBuilt = buildRoundedPolylinePath(
-      [
-        { x: fallback.srcExitX, y: srcMidY },
-        { x: fallback.srcGutterX, y: srcMidY },
-        { x: fallback.srcGutterX, y: fallback.corridorY },
-        { x: fallback.dstGutterX, y: fallback.corridorY },
-        { x: fallback.dstGutterX, y: dstMidY },
-        { x: fallback.dstEnterX, y: dstMidY },
-      ],
-      12
-    );
+    const fallbackBuilt = perimeterEscape("top", globalMinX - outerSidePad, globalMaxRight + outerSidePad);
     return {
       routeKind: "corridor-gutter",
       path: fallbackBuilt.path,
       points: fallbackBuilt.sampled,
-      labelX: (fallback.srcGutterX + fallback.dstGutterX) / 2,
-      labelY: fallback.corridorY,
+      labelX: (globalMinX + globalMaxRight) / 2,
+      labelY: topY,
     };
   };
 
@@ -1258,12 +1614,13 @@ export function routeSpatialEdges(
 
     const isSpine = mode === "l0-root" && isL0SpinePrimaryEdge(src, dst, edge);
     const isFeedback = edge.kind === "feedback" || feedbackEdgeIds.has(edge.id);
-    const tier: "primary" | "secondary" =
+    const isDocEdge = src.type === "document" || dst.type === "document";
+    const baseTier: "primary" | "secondary" =
       mode === "l0-root"
         ? isSpine
           ? "primary"
           : "secondary"
-        : isFeedback
+        : isFeedback || isDocEdge
         ? "secondary"
         : "primary";
 
@@ -1285,7 +1642,7 @@ export function routeSpatialEdges(
       const res = routeViaOuterCorridor(src, dst, obstacles, preferSide);
       routed.push({
         edge,
-        tier,
+        tier: "secondary",
         routeKind: res.routeKind,
         path: res.path,
         points: res.points,
@@ -1314,7 +1671,7 @@ export function routeSpatialEdges(
       if (!polylineHitsObstacles(pts, obstacles, obstaclePad)) {
         routed.push({
           edge,
-          tier,
+          tier: baseTier,
           routeKind: "vertical",
           path: `M ${portX} ${y1} L ${portX} ${y2}`,
           points: pts,
@@ -1342,7 +1699,7 @@ export function routeSpatialEdges(
       if (!polylineHitsObstacles(elbow1.sampled, obstacles, obstaclePad)) {
         routed.push({
           edge,
-          tier,
+          tier: baseTier,
           routeKind: "elbow",
           path: elbow1.path,
           points: elbow1.sampled,
@@ -1367,7 +1724,7 @@ export function routeSpatialEdges(
       if (!polylineHitsObstacles(elbow2.sampled, obstacles, obstaclePad)) {
         routed.push({
           edge,
-          tier,
+          tier: baseTier,
           routeKind: "elbow",
           path: elbow2.path,
           points: elbow2.sampled,
@@ -1381,13 +1738,17 @@ export function routeSpatialEdges(
       }
     }
 
-    // 4. Direct Forward Spine / Horizontal S-Curve (strictly verified against every intermediate obstacle!)
+    // 4. Direct Forward Spine / Horizontal S-Curve (with fan-out/fan-in port spread & strict obstacle check!)
     const forwardHorizontal = dst.x >= src.x + src.w - 2;
     if (forwardHorizontal) {
       const x1 = src.x + src.w;
-      const y1 = syCenter;
+      const y1 = isSpine
+        ? syCenter
+        : getSpreadPortY(src, edge.id, forwardDirectOutgoing.get(src.id));
       const x2 = dst.x;
-      const y2 = dyCenter;
+      const y2 = isSpine
+        ? dyCenter
+        : getSpreadPortY(dst, edge.id, forwardDirectIncoming.get(dst.id));
       const span = Math.max((x2 - x1) * 0.46, 36);
       const cx1 = x1 + span;
       const cx2 = x2 - span;
@@ -1396,7 +1757,7 @@ export function routeSpatialEdges(
         const isAlignedSpine = isSpine && Math.abs(y1 - y2) <= 2;
         routed.push({
           edge,
-          tier,
+          tier: baseTier,
           routeKind: isAlignedSpine ? "spine" : "direct",
           path: isAlignedSpine
             ? `M ${x1} ${y1} L ${x2} ${y2}`
@@ -1412,13 +1773,13 @@ export function routeSpatialEdges(
       }
     }
 
-    // 5. Skip-rank or obstructed edge -> Outer Corridor (prefer bottom for forward/aux, top if bottom crowded)
+    // 5. Skip-rank or obstructed edge -> Outer Corridor (marked secondary so complex DAGs stay serene at rest!)
     const preferSide: "top" | "bottom" =
       dst.y + dst.h / 2 >= (globalMinY + globalMaxBottom) / 2 ? "bottom" : "top";
     const res = routeViaOuterCorridor(src, dst, obstacles, preferSide);
     routed.push({
       edge,
-      tier,
+      tier: "secondary",
       routeKind: res.routeKind,
       path: res.path,
       points: res.points,
@@ -1435,48 +1796,72 @@ export function routeSpatialEdges(
   return routed;
 }
 
+function estimateLabelWidth(text: string): number {
+  let px = 24;
+  for (const ch of text) {
+    px += /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 11.2 : 6.6;
+  }
+  return Math.min(184, Math.max(56, Math.round(px)));
+}
+
 function deoverlapEdgeLabels(routed: RoutedSpatialEdge[], nodes: RectBox[]): void {
-  const labelW = (r: RoutedSpatialEdge) =>
-    Math.min(132, Math.max(58, (r.edge.label || "").length * 11 + 22));
   const labelH = 22;
+  const widths = routed.map((r) => estimateLabelWidth(r.edge.label || ""));
 
   const overlapsAnyNode = (lx: number, ly: number, w: number): boolean => {
     const box: RectBox = { id: "__lbl__", x: lx - w / 2, y: ly - labelH / 2, w, h: labelH };
-    return nodes.some((n) => boxesOverlap(box, n, 4));
+    return nodes.some((n) => boxesOverlap(box, n, 5));
   };
 
-  for (let i = 0; i < routed.length; i++) {
-    const r = routed[i];
-    const w = labelW(r);
-    // If label box touches a node, try small vertical/horizontal nudges
-    if (overlapsAnyNode(r.labelX, r.labelY, w)) {
-      const nudges = [
-        [0, -18],
-        [0, 18],
-        [0, -32],
-        [0, 32],
-        [-28, 0],
-        [28, 0],
-      ];
-      for (const [nx, ny] of nudges) {
-        if (!overlapsAnyNode(r.labelX + nx, r.labelY + ny, w)) {
-          r.labelX += nx;
-          r.labelY += ny;
-          break;
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    for (let i = 0; i < routed.length; i++) {
+      const r = routed[i];
+      if (!r.edge.label) continue;
+      const w = widths[i];
+      if (overlapsAnyNode(r.labelX, r.labelY, w)) {
+        const nudges = [
+          [0, -20],
+          [0, 20],
+          [0, -34],
+          [0, 34],
+          [-34, 0],
+          [34, 0],
+          [-34, -22],
+          [34, -22],
+          [-34, 22],
+          [34, 22],
+        ];
+        for (const [nx, ny] of nudges) {
+          if (!overlapsAnyNode(r.labelX + nx, r.labelY + ny, w)) {
+            r.labelX += nx;
+            r.labelY += ny;
+            moved = true;
+            break;
+          }
+        }
+      }
+      for (let j = 0; j < i; j++) {
+        const prev = routed[j];
+        if (!prev.edge.label) continue;
+        const minDx = (w + widths[j]) / 2 + 8;
+        if (Math.abs(r.labelX - prev.labelX) < minDx && Math.abs(r.labelY - prev.labelY) < 24) {
+          const dir = r.routeKind === "corridor-top" ? -1 : 1;
+          const step = 24 * dir;
+          if (!overlapsAnyNode(r.labelX, r.labelY + step, w)) {
+            r.labelY += step;
+            moved = true;
+          } else if (!overlapsAnyNode(r.labelX, r.labelY - step, w)) {
+            r.labelY -= step;
+            moved = true;
+          } else if (!overlapsAnyNode(r.labelX + minDx * 0.5, r.labelY, w)) {
+            r.labelX += Math.round(minDx * 0.5);
+            moved = true;
+          }
         }
       }
     }
-    // Keep sibling labels cleanly separated
-    for (let j = 0; j < i; j++) {
-      const prev = routed[j];
-      const minDx = (w + labelW(prev)) / 2 + 6;
-      if (Math.abs(r.labelX - prev.labelX) < minDx && Math.abs(r.labelY - prev.labelY) < 22) {
-        const shift = r.routeKind === "corridor-top" ? -22 : 22;
-        if (!overlapsAnyNode(r.labelX, r.labelY + shift, w)) {
-          r.labelY += shift;
-        }
-      }
-    }
+    if (!moved) break;
   }
 }
 
