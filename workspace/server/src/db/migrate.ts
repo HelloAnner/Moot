@@ -10,8 +10,19 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_color TEXT NOT NULL,
   is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
   password_hash TEXT NOT NULL,
+  invite_token TEXT UNIQUE,
+  mcp_token TEXT UNIQUE,
+  member_key TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Idempotent evolution for existing PostgreSQL 17 databases (invite links & MCP tokens)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_token TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mcp_token TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS member_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_invite_token ON users(invite_token) WHERE invite_token IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mcp_token ON users(mcp_token) WHERE mcp_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_users_member_key ON users(member_key) WHERE member_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
@@ -388,6 +399,20 @@ CREATE TABLE IF NOT EXISTS moot_conversation_traces (
 );
 CREATE INDEX IF NOT EXISTS idx_traces_proj ON moot_conversation_traces(project_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_traces_canvas ON moot_conversation_traces(project_slug, canvas_node_id, started_at DESC);
+
+-- 15. Distributed Exclusive Locks for Multi-User Public Board
+CREATE TABLE IF NOT EXISTS moot_locks (
+  resource_key TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  holder_user_id TEXT NOT NULL,
+  holder_name TEXT NOT NULL,
+  holder_source TEXT NOT NULL DEFAULT 'web',
+  lease_token TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moot_locks_proj_exp ON moot_locks(project_id, expires_at);
 `;
 
 let schemaReadyPromise: Promise<void> | null = null;

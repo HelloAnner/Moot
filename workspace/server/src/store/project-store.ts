@@ -30,6 +30,8 @@ import {
 } from "./document-store.js";
 import { listProjectUploads } from "./upload-store.js";
 import { getActiveVisualSpaceConfig } from "./visual-space-store.js";
+import { listActiveProjectLocks } from "./lock-store.js";
+import { namesMatchMember } from "./user-store.js";
 import { sanitizeSlug } from "./fs-utils.js";
 import {
   applySpatialLayoutToFlowNodes,
@@ -1754,6 +1756,7 @@ export async function loadProjectSnapshot(
     mailbox,
     memoryPreview,
     recentEvents,
+    activeLocks,
   ] = await Promise.all([
     readTopology(slug),
     listAllBlueprints(),
@@ -1769,6 +1772,7 @@ export async function loadProjectSnapshot(
     listMailboxLetters(slug),
     readMemoryHot(slug, 80),
     listAuditEvents(slug, 25),
+    listActiveProjectLocks(slug),
   ]);
 
   const nodeData: Record<string, MoleculeNodeData> = {};
@@ -1781,15 +1785,16 @@ export async function loadProjectSnapshot(
   const unreadCount = key
     ? mailbox.filter((m) => {
         const targeted =
-          m.recipient.toLowerCase() === key ||
+          namesMatchMember(m.recipient, viewerKey) ||
           m.recipient.toLowerCase() === "broadcast" ||
           meta.members.some(
             (mem) =>
-              (mem.id.toLowerCase() === key || mem.name.toLowerCase() === key) &&
-              (m.recipient.toLowerCase() === mem.name.toLowerCase() ||
+              (mem.id.toLowerCase() === key || namesMatchMember(mem.name, viewerKey)) &&
+              (namesMatchMember(m.recipient, mem.name) ||
                 m.recipient.toLowerCase() === mem.id.toLowerCase())
           );
-        return targeted && !m.readBy.map((r) => r.toLowerCase()).includes(key);
+        const alreadyRead = m.readBy.some((r) => namesMatchMember(r, viewerKey));
+        return targeted && !alreadyRead;
       }).length
     : 0;
 
@@ -1812,6 +1817,7 @@ export async function loadProjectSnapshot(
     unreadCount,
     memoryPreview,
     recentEvents,
+    activeLocks,
   };
 }
 

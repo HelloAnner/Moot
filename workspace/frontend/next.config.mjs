@@ -13,6 +13,14 @@ const nextConfig = {
         destination: `${target}/v1/:path*`,
       },
       {
+        source: '/mcp',
+        destination: `${target}/mcp`,
+      },
+      {
+        source: '/mcp/:path*',
+        destination: `${target}/mcp/:path*`,
+      },
+      {
         source: '/health',
         destination: `${target}/health`,
       },

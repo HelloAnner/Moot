@@ -5,7 +5,7 @@
 > [!NOTE]
 > **底层分离原则与 Phase 1 / Phase 2 表边界**（详见 [design/design.md](./design/design.md) 与 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
 > - **核心架构不变原则（数据保存到数据库，系统代码仅仅是架子 × 静态精雕组件 × 动态多层级 DAG）**：Phase 1 收刀绝不是写死节点数量——所有业务数据、超长文档切片、多层级动态 DAG 节点与连线、架构拓扑、任务状态与协作上下文始终独立严谨地沉淀在 PostgreSQL 17（及 Blob 卷）中；系统代码用纯手写代码精雕每类原始组件，而画布及各级子空间中的节点数、位置与有向连线永远由 PostgreSQL 动态数据驱动并由 Moot 实时编排。
-> - **Phase 1 活跃主线表**：`users`、`sessions`、`projects`、`canvas_nodes` / `canvas_edges`（**动态多层级 DAG 核心表**：承载 L0 五大默认节点 + 任意数量拖入生长的 `document` 文档节点 + L1/L2 子画布节点与逻辑连线）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
+> - **Phase 1 活跃主线表**：`users`（含 `invite_token` / `mcp_token` / `member_key`）、`sessions`（10 年持久会话）、`projects`、`canvas_nodes` / `canvas_edges`（**动态多层级 DAG 核心表**：承载 L0 五大默认节点 + 任意数量拖入生长的 `document` 文档节点 + L1/L2 子画布节点与逻辑连线）、`documents`、`document_sections`、`document_assets`、`project_uploads`、`project_architecture`、`tasks`、`mailbox_messages`、`connector_snapshots`（Bitbucket 同步快照）、`moot_locks`（多人公共看板分布式排他锁表）、`moot_jobs`、`moot_memory`、`moot_audit_logs`、`chat_turns`、`dag_snapshots`、`moot_conversation_traces`。
 > - **Phase 2 通用底座预留表（保留结构与种子，Phase 1 冻结扩展）**：`visual_space_configs`（锁定 `swan_song_default` 基准令牌）、`connectors`（除 `bitbucket` 活跃外，其余生态占位暂冻结）、`component_blueprints`（仅消费内置原始组件元信息含 `document` 文档节点，冻结自由蓝图 JSX 生成）、`node_records`（通用分子组件结构化记录表，供 Phase 2 通用底座解冻后演进）。
 
 ---
@@ -31,16 +31,20 @@
 | `name` | `TEXT NOT NULL` | 显示名称 |
 | `role` | `TEXT NOT NULL` | 角色头衔 |
 | `avatar_color` | `TEXT NOT NULL` | 头像色值 |
-| `is_super_admin` | `BOOLEAN NOT NULL DEFAULT FALSE` | 超级管理员标记（控制全局配置模式入口） |
+| `is_super_admin` | `BOOLEAN NOT NULL DEFAULT FALSE` | 超级管理员标记（控制邀请成员与全局配置入口） |
 | `password_hash` | `TEXT NOT NULL` | scrypt 哈希 |
+| `invite_token` | `TEXT UNIQUE` | 成员固定专属免密邀请令牌（`moot_inv_<random24>`，永久有效，支持管理员按需重置） |
+| `mcp_token` | `TEXT UNIQUE` | 成员固定专属 MCP 鉴权令牌（`moot_mcp_<random32>`，用于 `/mcp` 实名绑定，支持本人或管理员重置） |
+| `member_key` | `TEXT` | 与 `projects.members[].id` 关联的稳定成员标识，确保项目分工成员与 `users` 账号一一对应且不重复建脏账号 |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | 创建时间 |
+| **索引** | `UNIQUE INDEX (invite_token) WHERE invite_token IS NOT NULL`；`UNIQUE INDEX (mcp_token) WHERE mcp_token IS NOT NULL`；`INDEX (member_key) WHERE member_key IS NOT NULL` | 毫秒级免密邀请兑换与 MCP Bearer 实名鉴权 |
 
 #### 2. `sessions`
 | 列名 | 类型 | 说明 |
 | --- | --- | --- |
-| `token` | `TEXT PRIMARY KEY` | 会话令牌 |
+| `token` | `TEXT PRIMARY KEY` | 会话令牌（`moot_sess_<random>`，由 `localStorage` 与 `HttpOnly` Cookie 双向持久化） |
 | `user_id` | `TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE` | 关联用户 |
-| `expires_at` | `TIMESTAMPTZ NOT NULL` | 过期时间 |
+| `expires_at` | `TIMESTAMPTZ NOT NULL` | 过期时间（免密邀请直登签发 **10 年** 超长期会话；常规密码登录签发 1 年） |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | 创建时间 |
 
 #### 3. `visual_space_configs`
@@ -308,3 +312,17 @@
 - `moot_jobs (id, project_id, target_key, scope, status, summary, actor, started_at, finished_at)` — 非阻塞并发流光任务持久化；
 - `moot_memory (project_id, soul_md, memory_md, updated_at)` — 项目级 Moot 记忆；
 - `moot_audit_logs (id, project_id, actor, tool, summary, boards_affected[], payload JSONB, created_at)` — 变更审计轨迹。
+
+#### 17. `moot_locks`（多人公共看板分布式排他锁表）
+| 列名 | 类型 | 说明 |
+| --- | --- | --- |
+| `resource_key` | `TEXT PRIMARY KEY` | 规范化资源锁键（如 `project:<slug>:global`、`project:<slug>:dag:<scope>`、`project:<slug>:task:<TASK_ID>`、`project:<slug>:architecture`、`project:<slug>:document:<nodeId>`、`project:<slug>:mailbox`） |
+| `project_id` | `TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE` | 所属项目 ID |
+| `holder_user_id` | `TEXT NOT NULL` | 当前持锁用户 ID |
+| `holder_name` | `TEXT NOT NULL` | 当前持锁成员显示名（用于冲突返回与看板提示） |
+| `holder_source` | `TEXT NOT NULL DEFAULT 'web'` | 持锁来源：`web` / `mcp` / `moot` |
+| `lease_token` | `TEXT NOT NULL` | 租约令牌（显式多步租约前缀 `lease_`；单次写操作短时互斥前缀 `ephem_`） |
+| `reason` | `TEXT NOT NULL DEFAULT ''` | 锁定原因说明 |
+| `acquired_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | 获取时间 |
+| `expires_at` | `TIMESTAMPTZ NOT NULL` | 租约自动过期时间（所有抢锁/写操作前先原子清理 `expires_at <= NOW()`，杜绝死锁） |
+| **索引** | `INDEX idx_moot_locks_proj_exp (project_id, expires_at)` | 快速查询项目活跃锁与回收过期租约 |

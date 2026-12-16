@@ -78,13 +78,22 @@ import {
   sanitizeNodeConfig,
   validateFlowNodeCreation,
 } from "../nodes/registry.js";
-import { sanitizeSlug, withProjectLock } from "../store/fs-utils.js";
+import { sanitizeSlug } from "../store/fs-utils.js";
+import {
+  isLockConflictError,
+  normalizeResourceKey,
+  withExclusiveResourceLock,
+} from "../store/lock-store.js";
+import type { LockHolderSource } from "../types.js";
 import { getSkillById, listAllSkills } from "../store/skill-store.js";
 import { sseHub } from "../sse/hub.js";
 
 export interface MootToolContext {
   slug: string;
+  actorId?: string;
   actorName: string;
+  actorSource?: LockHolderSource;
+  leaseToken?: string;
   onBoardMutated?: (boards: BoardId[], summary: string) => void;
 }
 
@@ -2441,14 +2450,91 @@ export function createMootTools(ctx: MootToolContext): AgentTool<any>[] {
     },
   ];
 
-  // Wrap every mutating tool with per-project serialization lock for safe concurrent jobs
+  // Wrap every mutating tool with PostgreSQL distributed exclusive resource lock
+  const inferToolLockKey = (toolName: string, params: any): string => {
+    const slug = ctx.slug;
+    if (
+      toolName === "create_task_memo" ||
+      toolName === "update_task_memo" ||
+      toolName === "transition_task_status" ||
+      toolName === "delete_task_memo"
+    ) {
+      const tid = String(params?.task_id || params?.id || "").trim();
+      return tid ? normalizeResourceKey(slug, `task:${tid}`) : normalizeResourceKey(slug, "tasks");
+    }
+    if (
+      toolName === "upsert_flow_node" ||
+      toolName === "remove_flow_node" ||
+      toolName === "upsert_flow_edge" ||
+      toolName === "remove_flow_edge" ||
+      toolName === "sync_connector_node"
+    ) {
+      return normalizeResourceKey(slug, "dag:root");
+    }
+    if (
+      toolName === "upsert_dag_child_node" ||
+      toolName === "upsert_dag_child_edge" ||
+      toolName === "remove_dag_child_node"
+    ) {
+      const pid = String(params?.parent_node_id || "root").trim();
+      return normalizeResourceKey(slug, `dag:${pid}`);
+    }
+    if (toolName === "integrate_document_node_into_dag") {
+      return normalizeResourceKey(slug, "dag:all");
+    }
+    if (
+      toolName === "save_architecture" ||
+      toolName === "upsert_domain" ||
+      toolName === "upsert_edge" ||
+      toolName === "save_domain_detail" ||
+      toolName === "remove_domain" ||
+      toolName === "save_contracts"
+    ) {
+      return normalizeResourceKey(slug, "architecture");
+    }
+    if (toolName === "save_prd" || toolName === "upsert_document_section") {
+      const nid = String(params?.node_id || "node-prd").trim();
+      return normalizeResourceKey(slug, `document:${nid}`);
+    }
+    if (toolName === "send_mailbox_letter") {
+      return normalizeResourceKey(slug, "mailbox");
+    }
+    if (toolName === "undo_last_mutation" || toolName === "update_project_meta") {
+      return normalizeResourceKey(slug, "global");
+    }
+    const nid = String(params?.node_id || "root").trim();
+    return normalizeResourceKey(slug, `dag:${nid}`);
+  };
+
   return rawTools.map((tool) => {
     if (!WRITE_TOOL_NAMES.has(tool.name)) return tool;
     const origExecute = tool.execute;
     return {
       ...tool,
-      execute: (toolCallId: string, params: any, signal?: AbortSignal, onUpdate?: any) =>
-        withProjectLock(ctx.slug, () => origExecute(toolCallId, params, signal, onUpdate)),
+      execute: async (toolCallId: string, params: any, signal?: AbortSignal, onUpdate?: any) => {
+        try {
+          return await withExclusiveResourceLock(
+            inferToolLockKey(tool.name, params),
+            {
+              userId: ctx.actorId || ctx.actorName,
+              name: ctx.actorName,
+              source: ctx.actorSource || "moot",
+              leaseToken: ctx.leaseToken,
+            },
+            { reason: tool.label },
+            () => origExecute(toolCallId, params, signal, onUpdate)
+          );
+        } catch (err: any) {
+          if (isLockConflictError(err)) {
+            return textResult(
+              JSON.stringify(err.toHttpPayload(), null, 2),
+              { code: "LOCK_CONFLICT", lock: err.conflictingLock },
+              true
+            );
+          }
+          throw err;
+        }
+      },
     };
   });
 }

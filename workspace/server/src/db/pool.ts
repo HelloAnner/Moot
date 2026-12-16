@@ -17,7 +17,7 @@ export function getPool(): Pool {
     currentUrl = url;
     poolInstance = new Pool({
       connectionString: url,
-      max: 16,
+      max: 32,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 8_000,
     });

@@ -10,6 +10,7 @@ import {
   upsertDagNode,
 } from "../store/project-store.js";
 import { L0_DOC_CARD_H, L0_DOC_CARD_W } from "../layout/spatial-layout.js";
+import { normalizeResourceKey, withExclusiveResourceLock } from "../store/lock-store.js";
 import { sseHub } from "../sse/hub.js";
 import { sendMessageToMoot, type ActiveSpatialJob } from "./moot-runtime.js";
 
@@ -37,11 +38,16 @@ export async function fallbackMaterializeDroppedNode(
   ingest: UniversalIngestResult,
   reason?: string
 ): Promise<boolean> {
-  const current = await getDagNodeById(slug, nodeId);
-  if (!current) return false;
-  if (current.status === "materialized" && current.config?.analysisStatus === "materialized") {
-    return false;
-  }
+  return withExclusiveResourceLock(
+    normalizeResourceKey(slug, "dag:all"),
+    { userId: "moot-system", name: "Moot", source: "moot" },
+    { reason: `文档节点落库收敛 ${nodeId}`, waitMs: 500 },
+    async () => {
+      const current = await getDagNodeById(slug, nodeId);
+      if (!current) return false;
+      if (current.status === "materialized" && current.config?.analysisStatus === "materialized") {
+        return false;
+      }
 
   const snap = await loadProjectSnapshot(slug);
   const originalParentId = current.parentNodeId || null;
@@ -235,6 +241,8 @@ export async function fallbackMaterializeDroppedNode(
     ts: Date.now(),
   });
   return true;
+    }
+  );
 }
 
 async function buildDropFileOrchestrationPrompt(

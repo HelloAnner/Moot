@@ -83,8 +83,12 @@ export function SpatialMailboxSpace({
 
           <div className="mt-4 space-y-3">
             {letters.map((letter) => {
+              const normName = (v: string) =>
+                v.replace(/[（(][^）)]*[）)]/g, '').trim().toLowerCase() || v.trim().toLowerCase();
               const isRead = letter.readBy.some(
-                (n) => n.toLowerCase() === currentUserName.toLowerCase()
+                (n) =>
+                  n.toLowerCase() === currentUserName.toLowerCase() ||
+                  normName(n) === normName(currentUserName)
               );
               const linked = letter.relatedTaskIds
                 .map((id) => taskMap.get(id))

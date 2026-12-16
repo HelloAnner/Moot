@@ -6,8 +6,9 @@
 > **Phase 1 垂直主线（静态精雕组件 × 动态多层级 DAG）vs Phase 2 通用底座能力边界**（详见 [00-vertical-scenario-roadmap.md](./00-vertical-scenario-roadmap.md)）：
 > - **Phase 1 活跃核心能力**：
 >   1. **画布拖文件自动生节点 + Moot 实时编排全局 DAG**（`POST /v1/projects/:slug/canvas/drop-file`）与通用大文件/压缩包流式摄入（`POST /v1/projects/:slug/upload`、`GET /v1/projects/:slug/uploads`）；
->   2. **动态多层级 DAG 拓扑工具（Phase 1 核心活跃，非冻结）**：`integrate_document_node_into_dag`、`read_canvas_topology`、`read_dag_subtree`、`upsert_flow_node`、`remove_flow_node`、`upsert_flow_edge`、`remove_flow_edge`、`upsert_dag_child_node`、`upsert_dag_child_edge`、`remove_dag_child_node`——用于让 Moot 动态生长、整理并连线 L0/L1/L2 中的文档节点与 Bitbucket 节点；
->   3. **产研垂直协作与超长文档切片工具**：`list_project_uploads` / `read_upload_file`、`get_document_outline` / `read_document_section` / `search_document_sections` / `upsert_document_section` / `read_prd` / `save_prd`、`read_architecture` / `save_architecture` / `upsert_domain` / `save_domain_detail` / `upsert_edge` / `remove_domain`、`read_contracts` / `save_contracts`、`list_tasks` / `read_task` / `create_task_memo` / `update_task_memo` / `transition_task_status` / `delete_task_memo` / `detect_scope_conflicts`、`list_mailbox` / `send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory` / `append_memory`。
+>   2. **成员专属免密邀请链接、身份绑定全功能 MCP Server（`/mcp`）与多人公共看板分布式排他锁（`moot_locks`）**：管理员一键分发免密邀请直登链接（10 年持久会话）；全员一键复制本地 AI 全局 MCP 安装引导词；所有 Web/MCP/Moot 写路径统一受 PostgreSQL `pg_advisory_xact_lock` + 租约锁保护并实时 SSE 同步；
+>   3. **动态多层级 DAG 拓扑工具（Phase 1 核心活跃，非冻结）**：`integrate_document_node_into_dag`、`read_canvas_topology`、`read_dag_subtree`、`upsert_flow_node`、`remove_flow_node`、`upsert_flow_edge`、`remove_flow_edge`、`upsert_dag_child_node`、`upsert_dag_child_edge`、`remove_dag_child_node`——用于让 Moot 动态生长、整理并连线 L0/L1/L2 中的文档节点与 Bitbucket 节点；
+>   4. **产研垂直协作与超长文档切片工具**：`list_project_uploads` / `read_upload_file`、`get_document_outline` / `read_document_section` / `search_document_sections` / `upsert_document_section` / `read_prd` / `save_prd`、`read_architecture` / `save_architecture` / `upsert_domain` / `save_domain_detail` / `upsert_edge` / `remove_domain`、`read_contracts` / `save_contracts`、`list_tasks` / `read_task` / `create_task_memo` / `update_task_memo` / `transition_task_status` / `delete_task_memo` / `detect_scope_conflicts`、`list_mailbox` / `send_mailbox_letter`、`sync_connector_node`、`undo_last_mutation`、`read_memory` / `append_memory`。
 > - **Phase 2 通用底座预留能力（保留实现，Phase 1 冻结扩展）**：下方第 4 节「全局配置模式（装配师 Moot）」全部工具（`update_visual_space_config`、`upsert_connector_config`、`upsert_component_blueprint`、`delete_component_blueprint`），以及面向自定义自由分子 JSX 换肤与通用 `node_records` 表的工具（`upsert_node_record`、`batch_upsert_node_records`、`delete_node_record`、`mutate_molecule_node_data`、`apply_blueprint_to_current_canvas`）。相关远期架构见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)。
 
 ---
@@ -106,7 +107,40 @@
 
 ---
 
-## 4. Phase 2 冻结能力索引（全局配置装配师与通用分子记录）
+## 4. 成员专属免密邀请体系、身份绑定全功能 MCP Server（`/mcp`）与多人分布式排他锁
+
+### 4.1 人员同步与管理员专属免密邀请链接
+
+- **自动人员同步**：服务端启动及查询项目邀请清单时自动调用 `syncProjectMembersToUsers()`，将 `projects.members` 全部成员按 `member_key` / 归一化简称与 `users` 对齐同步，确保不重复建脏账号、不降级既有 `is_super_admin = true`，并为每位成员持久化生成唯一 `invite_token`（`moot_inv_*`）与 `mcp_token`（`moot_mcp_*`）。
+- **权限隔离**：
+  - `GET /v1/auth/invites?project=<slug>`、`POST /v1/auth/invites/:userId/rotate`、`POST /v1/projects/:slug/members` 均强制校验 `isSuperAdmin === true`，普通成员调用一律返回 `403 Forbidden`，且前端右上角「邀请成员」图标仅对管理员渲染。
+  - `POST /v1/auth/invite-login`（免鉴权兑换）校验 `users.invite_token` 后写入 `sessions` 表签发 **10 年超长期会话**；前端打开 `/?invite=<token>&project=<slug>` 时自动兑换、覆盖 `localStorage` 持久化 Token、切换至目标项目并用 `history.replaceState` 清理 URL 参数。
+  - 所有一键复制操作统一经由 `copyTextSafely` 封装，兼容非 HTTPS HTTP 站点（自动降级至离屏 `<textarea>` + `document.execCommand('copy')`）。
+
+### 4.2 身份绑定 Streamable HTTP MCP Server（`/mcp`）
+
+- **标准协议支持**：`POST /mcp` 支持 JSON-RPC 2.0 单请求与批处理（`initialize`、`notifications/initialized` → `202`、`ping`、`tools/list`、`tools/call`、`resources/list`、`resources/read`），完整处理 `Mcp-Session-Id`、`GET /mcp`（SSE 通道 / 405）、`DELETE /mcp` 与 CORS；Nginx 侧对 `/mcp` 显式透传 `Authorization` 并关闭缓冲（`proxy_buffering off`）。
+- **严格身份绑定**：所有 `/mcp` 请求必须携带 `Authorization: Bearer <user.mcp_token>`（或 `?token=<mcp_token>`），无效或缺失一律返回 `401 Unauthorized`。全员均可通过右上角 MCP 图标（`GET /v1/auth/mcp-config` / `POST /v1/auth/mcp-token/rotate`）一键复制包含自身固定 Token 的本地 AI 全局安装引导词。
+- **完整 22 个 MCP 工具清单**：
+
+| 分类 | 工具名 | 核心能力 |
+| :--- | :--- | :--- |
+| **身份与全局只读视角（9）** | `moot_whoami`、`moot_list_projects`、`moot_get_project_overview`、`moot_get_dag`、`moot_list_tasks`、`moot_get_my_tasks`、`moot_read_document`、`moot_search_documents`、`moot_list_mailbox` | 校验实名绑定身份、读取全局态势（L0/L1/L2 拓扑、领域契约、任务与冲突、文档切片、未读信箱、活跃排他锁） |
+| **排他锁保护的写操作（9）** | `moot_upsert_task`、`moot_transition_task_status`、`moot_upsert_dag_node`、`moot_upsert_dag_edge`、`moot_remove_dag_node`、`moot_auto_layout`、`moot_upload_document`、`moot_save_domain_or_contract`、`moot_send_mailbox` | 全部受 `withExclusiveResourceLock` 保护，自动跑路径冲突检测、实名写入 `moot_audit_logs` 并经 SSE 实时刷新在线协作者看板 |
+| **Moot 全局大脑统筹（1）** | `moot_chat` | 自动注入调用者真实身份与负责领域/任务，同步或异步驱动服务端 Moot 编排更新 PostgreSQL 并广播 SSE |
+| **分布式排他锁协同（3）** | `moot_acquire_lock`、`moot_release_lock`、`moot_list_locks` | 多步写操作前申请短期租约、查看他人锁态与完成后主动释放 |
+
+### 4.3 多人公共看板分布式排他锁（`workspace/server/src/store/lock-store.ts`）
+
+- **双层互斥机制**：
+  1. **锁表仲裁层**：在事务内通过 `pg_advisory_xact_lock(hashtext('moot:lock-mgr:' || projectId))` 串行化锁表仲裁，先原子清理 `expires_at <= NOW()` 过期死锁，再校验 `moot_locks` 是否存在冲突租约；
+  2. **执行串行层**：获取锁后在执行期间持有事务级 `pg_advisory_xact_lock(hashtext('moot:exec:' || resourceKey))`，进程崩溃或连接断开时由 PostgreSQL 自动回收，永不遗留僵尸锁。
+- **层级互斥规则**：`project:<slug>:global` 与该项目下全部子资源互斥；`tasks` 与 `task:*` 互斥；`dag:all` 与 `dag:*` 互斥；`architecture` 与 `dag:node-architecture` / `dag:domain-*` 互斥；互不重叠的兄弟资源（如 `task:T-001` 与 `task:T-002`）支持高并发并行写入。
+- **结构化冲突反馈与实时广播**：当目标资源已被他人（或不同 `lease_token` / 不同来源端）显式锁定时，绝不静默覆盖，立即抛出结构化 `LockConflictError`（HTTP `409` / MCP `LOCK_CONFLICT` 错误对象，含 `holderName`、`holderSource`、`reason`、`expiresAt`、`retryAfterSec`）；显式锁的申请与释放通过 SSE `locks_changed` 实时推送至所有在线浏览器。
+
+---
+
+## 5. Phase 2 冻结能力索引（全局配置装配师与通用分子记录）
 
 以下工具与入口保留在代码库中作为远期资产，Phase 1 期间暂停扩展（详见 [99-future-general-platform/README.md](./99-future-general-platform/README.md)）：
 

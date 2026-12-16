@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { Agent, type AgentEvent, type AgentTool } from "@earendil-works/pi-agent-core";
-import type { BoardId, ChatToolTrace, ChatTurnRecord } from "../types.js";
+import type { BoardId, ChatToolTrace, ChatTurnRecord, LockHolderSource } from "../types.js";
 import {
   appendChatTurn,
   clearChatSession,
@@ -41,6 +41,9 @@ export interface SendChatInput {
   slug: string;
   senderId: string;
   senderName: string;
+  senderRole?: string;
+  actorSource?: LockHolderSource;
+  leaseToken?: string;
   text: string;
   activeBoard?: BoardId;
   focusedEntityId?: string;
@@ -53,6 +56,29 @@ export interface SendChatInput {
     error?: string;
     mutatedEntityIds: string[];
   }) => Promise<void>;
+}
+
+export interface MootChatSyncOutcome {
+  jobId: string;
+  status: "completed" | "error";
+  reply: string;
+  error?: string;
+  toolCalls: Array<{
+    toolName: string;
+    label: string;
+    summary: string;
+    isError: boolean;
+    boardsAffected?: BoardId[];
+  }>;
+  mutatedBoards: BoardId[];
+  mutatedEntityIds: string[];
+}
+
+type TestChatRunner = (input: SendChatInput) => Promise<MootChatSyncOutcome>;
+let testChatRunner: TestChatRunner | null = null;
+
+export function setMootChatTestRunnerForTests(runner: TestChatRunner | null): void {
+  testChatRunner = runner;
 }
 
 export interface ActiveSpatialJob {
@@ -461,7 +487,10 @@ function extractTextFromAssistantMessage(msg: any): string {
     .join("");
 }
 
-async function executeJob(input: SendChatInput, job: ActiveSpatialJob): Promise<void> {
+async function executeJob(
+  input: SendChatInput,
+  job: ActiveSpatialJob
+): Promise<MootChatSyncOutcome> {
   const fc = input.focusContext;
   const canvasKind = fc?.canvasKind || fc?.scopeType || "root";
   const canvasNodeId = inferCanvasNodeId(fc);
@@ -542,7 +571,10 @@ async function executeJob(input: SendChatInput, job: ActiveSpatialJob): Promise<
 
     const toolCtx: MootToolContext = {
       slug: input.slug,
+      actorId: input.senderId,
       actorName: input.senderName,
+      actorSource: input.actorSource || "moot",
+      leaseToken: input.leaseToken,
       onBoardMutated: (boards) => {
         for (const b of boards) mutatedBoards.add(b);
       },
@@ -776,6 +808,79 @@ async function executeJob(input: SendChatInput, job: ActiveSpatialJob): Promise<
       ts: Date.now(),
     });
   }
+
+  return {
+    jobId: job.jobId,
+    status: traceStatus,
+    reply: finalText || (traceError ? `执行失败：${traceError}` : "已完成后台静默更新。"),
+    error: traceError,
+    toolCalls: traces.map((t) => ({
+      toolName: t.toolName,
+      label: t.label,
+      summary: t.summary,
+      isError: Boolean(t.isError),
+      boardsAffected: t.boardsAffected,
+    })),
+    mutatedBoards: Array.from(mutatedBoards.size ? mutatedBoards : job.boards),
+    mutatedEntityIds: Array.from(mutatedEntityIds),
+  };
+}
+
+/**
+ * Synchronous Moot orchestration execution (used by MCP `moot_chat`):
+ * Runs the full Moot global brain turn with real member identity, persists updates
+ * to PostgreSQL, broadcasts SSE to all online collaborators, and awaits the structured outcome.
+ */
+export async function runMootChatSync(input: SendChatInput): Promise<MootChatSyncOutcome> {
+  if (testChatRunner) {
+    return testChatRunner(input);
+  }
+  const inferred = inferInitialTargets(input);
+  const job: ActiveSpatialJob = {
+    jobId: `job-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
+    slug: input.slug,
+    senderName: input.senderName,
+    scopeType: inferred.scopeType,
+    scopeId: inferred.scopeId,
+    scopeLabel: inferred.scopeLabel,
+    boards: inferred.boards,
+    entityIds: inferred.entityIds,
+    startedAt: new Date().toISOString(),
+  };
+
+  const activeJobs = registerJob(job);
+  void upsertPersistentJob({
+    id: job.jobId,
+    slug: input.slug,
+    targetKey: inferred.targetKey,
+    scope: inferred.scopeLabel,
+    status: "running",
+    summary: input.text.slice(0, 120),
+    actor: input.senderName,
+  }).catch(() => {});
+  sseHub.broadcast(input.slug, "spatial_job_started", {
+    slug: input.slug,
+    job,
+    activeJobs,
+    ts: Date.now(),
+  });
+
+  const chainKey = `${input.slug}:${inferred.targetKey}`;
+  const prevChain = targetChains.get(chainKey) || Promise.resolve();
+  let outcome!: MootChatSyncOutcome;
+  const nextChain = prevChain
+    .catch(() => {})
+    .then(async () => {
+      outcome = await executeJob(input, job);
+    })
+    .finally(() => {
+      if (targetChains.get(chainKey) === nextChain) {
+        targetChains.delete(chainKey);
+      }
+    });
+  targetChains.set(chainKey, nextChain);
+  await nextChain;
+  return outcome;
 }
 
 /**
@@ -818,7 +923,9 @@ export async function sendMessageToMoot(input: SendChatInput): Promise<SendChatR
   const prevChain = targetChains.get(chainKey) || Promise.resolve();
   const nextChain = prevChain
     .catch(() => {})
-    .then(() => executeJob(input, job))
+    .then(async () => {
+      await executeJob(input, job);
+    })
     .finally(() => {
       if (targetChains.get(chainKey) === nextChain) {
         targetChains.delete(chainKey);

@@ -11,15 +11,19 @@ import {
   Eye,
   FileArchive,
   LayoutGrid,
+  Lock,
   LogOut,
   Maximize2,
+  Plug,
   Plus,
+  UserPlus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   ActiveSpatialJob,
   BitbucketSyncData,
   BoardId,
+  ProjectLockInfo,
   ProjectMeta,
   ProjectSnapshot,
   PublicUser,
@@ -27,7 +31,8 @@ import type {
   SpatialFocusContext,
   SpatialView,
 } from '@/lib/moot-studio-types';
-import { studioApi } from '@/lib/moot-studio-api';
+import { getStoredAuthToken, studioApi } from '@/lib/moot-studio-api';
+import { buildMcpInstallPrompt, copyTextSafely } from '@/lib/copy-text';
 import { StudioLoginScreen } from '../studio/StudioLoginScreen';
 import { NewProjectStudio } from '../studio/NewProjectStudio';
 import { SpatialRootCanvas } from './SpatialRootCanvas';
@@ -39,6 +44,8 @@ import { SpatialMailboxSpace } from './SpatialMailboxSpace';
 import { SpatialBitbucketSpace } from './SpatialBitbucketSpace';
 import { SpatialMoleculeSpace } from './SpatialMoleculeSpace';
 import { SpatialMootDock, type SpatialAmbientNotice } from './SpatialMootDock';
+import { InviteMembersPopover } from './InviteMembersPopover';
+import { McpConnectPopover } from './McpConnectPopover';
 import { GlobalConfigStudio } from '../admin/GlobalConfigStudio';
 
 interface HistoryEntry {
@@ -84,6 +91,12 @@ export function SpatialWorkbench() {
   // Quiet floating menus
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [inviteMenuOpen, setInviteMenuOpen] = useState(false);
+  const [mcpMenuOpen, setMcpMenuOpen] = useState(false);
+  const [mcpToken, setMcpToken] = useState<string | null>(null);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpJustCopied, setMcpJustCopied] = useState(false);
+  const [activeLocks, setActiveLocks] = useState<ProjectLockInfo[]>([]);
   const [spotlightMe, setSpotlightMe] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
   const [globalConfigMode, setGlobalConfigMode] = useState(false);
@@ -98,6 +111,9 @@ export function SpatialWorkbench() {
 
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
+  const inviteMenuRef = useRef<HTMLDivElement>(null);
+  const mcpMenuRef = useRef<HTMLDivElement>(null);
+  const preferredProjectSlugRef = useRef<string | null>(null);
   const highlightTimers = useRef<number[]>([]);
   const noticeTimerRef = useRef<number | null>(null);
   const pushViewRef = useRef<(view: SpatialView) => void>(() => {});
@@ -106,20 +122,53 @@ export function SpatialWorkbench() {
     setViewportModified(false);
   }, [historyIndex, activeSlug]);
 
-  // Stamp initial browser history state once on mount so trackpad/mouse back-forward stays cleanly inside Moot
+  // Unified startup effect: handle `?invite=...&project=...` BEFORE cleaning URL history state!
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (typeof window.history.state?.mootSpatialIndex !== 'number') {
-      window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
-    }
-  }, []);
+    let cancelled = false;
+    const bootstrapAuth = async () => {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const inviteToken = params.get('invite')?.trim();
+        const inviteProject = params.get('project')?.trim() || undefined;
 
-  useEffect(() => {
-    studioApi
-      .me()
-      .then((res) => setUser(res.user))
-      .catch(() => setUser(null))
-      .finally(() => setAuthChecked(true));
+        if (inviteToken) {
+          try {
+            const res = await studioApi.inviteLogin(inviteToken, inviteProject);
+            if (cancelled) return;
+            const targetSlug = res.projectSlug || inviteProject || null;
+            if (targetSlug) {
+              preferredProjectSlugRef.current = targetSlug;
+            }
+            setUser(res.user);
+            setMcpToken(null);
+            window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+            toast.success(`欢迎加入，已以 ${res.user.name} 身份进入工作台`);
+            setAuthChecked(true);
+            return;
+          } catch (err: any) {
+            if (cancelled) return;
+            window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+            toast.error(err?.message || '专属邀请链接无效或已重置');
+          }
+        } else if (typeof window.history.state?.mootSpatialIndex !== 'number') {
+          window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+        }
+      }
+
+      try {
+        const res = await studioApi.me();
+        if (!cancelled) setUser(res.user);
+      } catch {
+        if (!cancelled) setUser(null);
+      } finally {
+        if (!cancelled) setAuthChecked(true);
+      }
+    };
+
+    void bootstrapAuth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const refreshProjects = useCallback(async (preferredSlug?: string) => {
@@ -129,8 +178,10 @@ export function SpatialWorkbench() {
     ]);
     setProjects(projRes.projects);
     setMembers(memRes.members);
-    if (preferredSlug) {
-      setActiveSlug(preferredSlug);
+    const chosen = preferredSlug || preferredProjectSlugRef.current || undefined;
+    if (chosen && projRes.projects.some((p) => p.slug === chosen)) {
+      preferredProjectSlugRef.current = null;
+      setActiveSlug(chosen);
     } else if (projRes.projects.length > 0) {
       setActiveSlug((prev) => prev || projRes.projects[0].slug);
     }
@@ -146,6 +197,9 @@ export function SpatialWorkbench() {
     try {
       const res = await studioApi.getSnapshot(slug);
       setSnapshot(res.snapshot);
+      if (Array.isArray(res.snapshot.activeLocks)) {
+        setActiveLocks(res.snapshot.activeLocks);
+      }
     } catch (err: any) {
       toast.error(err?.message || '加载项目文件失败');
     }
@@ -238,7 +292,11 @@ export function SpatialWorkbench() {
   // SSE Real-time stream: zero chat bubbles — drives component rings, live updates & quiet notices
   useEffect(() => {
     if (!user || !activeSlug) return;
-    const es = new EventSource(`/v1/events/stream?slug=${encodeURIComponent(activeSlug)}`, {
+    const storedToken = getStoredAuthToken();
+    const sseUrl = `/v1/events/stream?slug=${encodeURIComponent(activeSlug)}${
+      storedToken ? `&token=${encodeURIComponent(storedToken)}` : ''
+    }`;
+    const es = new EventSource(sseUrl, {
       withCredentials: true,
     });
 
@@ -331,6 +389,17 @@ export function SpatialWorkbench() {
     });
 
     es.addEventListener('project_created', () => void refreshProjects());
+
+    es.addEventListener('locks_changed', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data);
+        if (data.slug === activeSlug && Array.isArray(data.locks)) {
+          setActiveLocks(data.locks);
+        }
+      } catch {
+        // ignore
+      }
+    });
 
     return () => es.close();
   }, [user, activeSlug, refreshSnapshot, refreshProjects, flashHighlight, showAmbientNotice]);
@@ -444,9 +513,11 @@ export function SpatialWorkbench() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (projectMenuOpen || avatarMenuOpen) {
+        if (projectMenuOpen || avatarMenuOpen || inviteMenuOpen || mcpMenuOpen) {
           setProjectMenuOpen(false);
           setAvatarMenuOpen(false);
+          setInviteMenuOpen(false);
+          setMcpMenuOpen(false);
           return;
         }
         const tag = (document.activeElement?.tagName || '').toLowerCase();
@@ -472,7 +543,7 @@ export function SpatialWorkbench() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goBack, goForward, projectMenuOpen, avatarMenuOpen]);
+  }, [goBack, goForward, projectMenuOpen, avatarMenuOpen, inviteMenuOpen, mcpMenuOpen]);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -482,6 +553,12 @@ export function SpatialWorkbench() {
       }
       if (avatarMenuRef.current && !avatarMenuRef.current.contains(target)) {
         setAvatarMenuOpen(false);
+      }
+      if (inviteMenuRef.current && !inviteMenuRef.current.contains(target)) {
+        setInviteMenuOpen(false);
+      }
+      if (mcpMenuRef.current && !mcpMenuRef.current.contains(target)) {
+        setMcpMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onClick);
@@ -937,6 +1014,65 @@ export function SpatialWorkbench() {
     }
   }, [activeSlug, currentView, layouting, refreshSnapshot, showAmbientNotice]);
 
+  const copyMcpPromptWithToken = useCallback(
+    async (token: string, silentSuccess = false) => {
+      if (!user || !token) return false;
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const prompt = buildMcpInstallPrompt({
+        origin,
+        userName: user.name,
+        userRole: user.role,
+        mcpToken: token,
+      });
+      const copied = await copyTextSafely(prompt);
+      setMcpJustCopied(copied);
+      if (copied && !silentSuccess) {
+        toast.success('已复制本地 AI 全局安装引导词，直接粘贴给你的 AI 即可');
+      }
+      return copied;
+    },
+    [user]
+  );
+
+  const handleToggleMcpMenu = useCallback(async () => {
+    if (!user) return;
+    if (mcpMenuOpen) {
+      setMcpMenuOpen(false);
+      return;
+    }
+    setInviteMenuOpen(false);
+    setAvatarMenuOpen(false);
+    setProjectMenuOpen(false);
+    setMcpMenuOpen(true);
+
+    if (mcpToken) {
+      await copyMcpPromptWithToken(mcpToken, false);
+      return;
+    }
+
+    setMcpLoading(true);
+    try {
+      const cfg = await studioApi.getMcpConfig();
+      setMcpToken(cfg.mcpToken);
+      await copyMcpPromptWithToken(cfg.mcpToken, false);
+    } catch (err: any) {
+      toast.error(err?.message || '获取 MCP 配置失败');
+    } finally {
+      setMcpLoading(false);
+    }
+  }, [user, mcpMenuOpen, mcpToken, copyMcpPromptWithToken]);
+
+  const handleRotateMcpToken = useCallback(async () => {
+    try {
+      const cfg = await studioApi.rotateMcpToken();
+      setMcpToken(cfg.mcpToken);
+      await copyMcpPromptWithToken(cfg.mcpToken, true);
+      toast.success('已重置 MCP Token 并重新复制安装引导词');
+    } catch (err: any) {
+      toast.error(err?.message || '重置 MCP Token 失败');
+    }
+  }, [copyMcpPromptWithToken]);
+
   const handleQuickUpdateTaskStatus = useCallback(
     async (taskId: string, status: import('@/lib/moot-studio-types').TaskStatus) => {
       if (!activeSlug) return;
@@ -1226,7 +1362,7 @@ export function SpatialWorkbench() {
         )}
       </div>
 
-      {/* TOP-RIGHT FLOATING ANCHOR: Fit Canvas + Spotlight + Member Avatar */}
+      {/* TOP-RIGHT FLOATING ANCHOR: Active Lock + Invite (Admin) + MCP + Auto-Layout + Fit + Admin Studio + Avatar */}
       <div className="fixed right-4 top-4 z-40 flex items-center gap-2">
         {currentView.kind === 'tasks' && (
           <button
@@ -1242,6 +1378,102 @@ export function SpatialWorkbench() {
             仅看我的
           </button>
         )}
+
+        {activeLocks.length > 0 && (() => {
+          const lead = activeLocks[0];
+          const sourceTag =
+            lead.holderSource === 'mcp' ? 'MCP' : lead.holderSource === 'moot' ? 'Moot' : 'Web';
+          const tooltip = activeLocks
+            .map(
+              (l) =>
+                `${l.holderName} (${l.holderSource}) · ${l.resourceKey}${
+                  l.reason ? ` — ${l.reason}` : ''
+                }`
+            )
+            .join('\n');
+          return (
+            <div
+              title={tooltip}
+              data-testid="active-locks-pill"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-200/80 bg-white/92 px-3 text-[11.5px] font-medium text-amber-800 shadow-sm backdrop-blur-xl"
+            >
+              <span className="relative inline-flex h-2 w-2 shrink-0">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
+              </span>
+              <Lock className="h-3 w-3 text-amber-600" strokeWidth={1.9} />
+              <span className="max-w-[160px] truncate">
+                {lead.holderName} ({sourceTag}) 锁定中
+                {activeLocks.length > 1 ? ` +${activeLocks.length - 1}` : ''}
+              </span>
+            </div>
+          );
+        })()}
+
+        {user.isSuperAdmin && (
+          <div ref={inviteMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMcpMenuOpen(false);
+                setAvatarMenuOpen(false);
+                setProjectMenuOpen(false);
+                setInviteMenuOpen((v) => !v);
+              }}
+              aria-label="邀请成员"
+              title="邀请成员"
+              data-testid="btn-invite-members"
+              className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
+                inviteMenuOpen
+                  ? 'border-[#3f76ff] bg-[#eff4ff] text-[#2557d6]'
+                  : 'border-[#dde2ee] bg-white/92 text-[#475569] hover:border-[#3f76ff] hover:text-[#3f76ff]'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+
+            {inviteMenuOpen && (
+              <InviteMembersPopover
+                projectSlug={activeSlug}
+                projectName={snapshot?.meta.name || activeSlug || '当前项目'}
+                onMembersChanged={() => {
+                  void refreshProjects(activeSlug);
+                  if (activeSlug) void refreshSnapshot(activeSlug);
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        <div ref={mcpMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => void handleToggleMcpMenu()}
+            aria-label="接入本地 AI (MCP)"
+            title="接入本地 AI (MCP)"
+            data-testid="btn-mcp-connect"
+            className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
+              mcpMenuOpen
+                ? 'border-[#3f76ff] bg-[#eff4ff] text-[#2557d6]'
+                : 'border-[#dde2ee] bg-white/92 text-[#475569] hover:border-[#3f76ff] hover:text-[#3f76ff]'
+            }`}
+          >
+            <Plug className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+
+          {mcpMenuOpen && (
+            <McpConnectPopover
+              user={user}
+              mcpToken={mcpToken}
+              loading={mcpLoading}
+              justCopiedPrompt={mcpJustCopied}
+              onCopyPromptAgain={async () => {
+                if (mcpToken) await copyMcpPromptWithToken(mcpToken, false);
+              }}
+              onRotateToken={handleRotateMcpToken}
+            />
+          )}
+        </div>
 
         {canAutoLayout && (
           <button
@@ -1310,7 +1542,11 @@ export function SpatialWorkbench() {
                   await studioApi.logout();
                   setUser(null);
                   setSnapshot(null);
+                  setMcpToken(null);
+                  setActiveLocks([]);
                   setAvatarMenuOpen(false);
+                  setInviteMenuOpen(false);
+                  setMcpMenuOpen(false);
                 }}
                 className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#dc2626] hover:bg-[#fef2f2]"
               >

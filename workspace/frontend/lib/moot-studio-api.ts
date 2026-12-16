@@ -10,9 +10,12 @@ import type {
   DocumentSection,
   DocumentSummary,
   DropCanvasFileResponse,
+  McpConfigResponse,
   NodeRecord,
   PrdUploadResult,
+  ProjectLockInfo,
   ProjectMember,
+  ProjectMemberInvite,
   ProjectMeta,
   ProjectSnapshot,
   ProjectUploadRecord,
@@ -24,18 +27,53 @@ import type {
   VisualSpaceConfig,
 } from './moot-studio-types';
 
+export const MOOT_AUTH_TOKEN_KEY = 'moot_auth_token';
+
+export function getStoredAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(MOOT_AUTH_TOKEN_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null | undefined): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token && token.trim()) {
+      window.localStorage.setItem(MOOT_AUTH_TOKEN_KEY, token.trim());
+    } else {
+      window.localStorage.removeItem(MOOT_AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  setStoredAuthToken(null);
+}
+
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const storedToken = getStoredAuthToken();
   const res = await fetch(url, {
     credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(storedToken ? { 'x-moot-token': storedToken } : {}),
       ...(init?.headers || {}),
     },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error || `请求失败 (${res.status})`);
+    const err: any = new Error(data?.error || `请求失败 (${res.status})`);
+    err.status = res.status;
+    if (data?.code) err.code = data.code;
+    if (data?.lock) err.lock = data.lock;
+    throw err;
   }
   return data as T;
 }
@@ -44,20 +82,91 @@ export const studioApi = {
   // Auth
   me: () => apiFetch<{ user: PublicUser | null }>('/v1/auth/me'),
   listMembers: () => apiFetch<{ members: PublicUser[] }>('/v1/auth/members'),
-  login: (email: string, password: string) =>
-    apiFetch<{ user: PublicUser; token: string }>('/v1/auth/login', {
+  login: async (email: string, password: string) => {
+    const res = await apiFetch<{ user: PublicUser; token: string; expiresAt?: string }>(
+      '/v1/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      }
+    );
+    if (res.token) setStoredAuthToken(res.token);
+    return res;
+  },
+  register: async (payload: { email: string; name: string; password: string; role?: string }) => {
+    const res = await apiFetch<{ user: PublicUser; token: string; expiresAt?: string }>(
+      '/v1/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    if (res.token) setStoredAuthToken(res.token);
+    return res;
+  },
+  inviteLogin: async (inviteToken: string, projectSlug?: string) => {
+    const res = await apiFetch<{
+      token: string;
+      expiresAt?: string;
+      user: PublicUser;
+      projectSlug: string | null;
+    }>('/v1/auth/invite-login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
-    }),
-  register: (payload: { email: string; name: string; password: string; role?: string }) =>
-    apiFetch<{ user: PublicUser; token: string }>('/v1/auth/register', {
+      body: JSON.stringify({ inviteToken, projectSlug }),
+    });
+    if (res.token) setStoredAuthToken(res.token);
+    return res;
+  },
+  logout: async () => {
+    try {
+      return await apiFetch<{ ok: boolean }>('/v1/auth/logout', {
+        method: 'POST',
+      });
+    } finally {
+      clearStoredAuthToken();
+    }
+  },
+
+  // Admin-Only Member Invites
+  listInvites: (projectSlug?: string) =>
+    apiFetch<{ projectSlug: string | null; invites: ProjectMemberInvite[] }>(
+      projectSlug
+        ? `/v1/auth/invites?project=${encodeURIComponent(projectSlug)}`
+        : '/v1/auth/invites'
+    ),
+  rotateInviteToken: (userId: string, projectSlug?: string) =>
+    apiFetch<{ userId: string; inviteToken: string; invitePath: string; user: PublicUser }>(
+      `/v1/auth/invites/${encodeURIComponent(userId)}/rotate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ projectSlug }),
+      }
+    ),
+  addProjectMember: (
+    slug: string,
+    payload: { name: string; role?: string; specialty?: string; avatarColor?: string }
+  ) =>
+    apiFetch<{ member: ProjectMember; invite: ProjectMemberInvite }>(
+      `/v1/projects/${encodeURIComponent(slug)}/members`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // Personal MCP Config (All Logged-In Members)
+  getMcpConfig: () => apiFetch<McpConfigResponse>('/v1/auth/mcp-config'),
+  rotateMcpToken: () =>
+    apiFetch<McpConfigResponse>('/v1/auth/mcp-token/rotate', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({}),
     }),
-  logout: () =>
-    apiFetch<{ ok: boolean }>('/v1/auth/logout', {
-      method: 'POST',
-    }),
+
+  // Distributed Exclusive Locks
+  listLocks: (slug: string) =>
+    apiFetch<{ slug: string; locks: ProjectLockInfo[] }>(
+      `/v1/projects/${encodeURIComponent(slug)}/locks`
+    ),
 
   // Projects (PostgreSQL + Blobs)
   listProjects: () => apiFetch<{ projects: ProjectMeta[] }>('/v1/projects'),
@@ -77,8 +186,11 @@ export const studioApi = {
     }),
   getSnapshot: (slug: string) =>
     apiFetch<{ snapshot: ProjectSnapshot }>(`/v1/projects/${encodeURIComponent(slug)}/snapshot`),
-  taskDownloadUrl: (slug: string, taskId: string) =>
-    `/v1/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(taskId)}/download`,
+  taskDownloadUrl: (slug: string, taskId: string) => {
+    const base = `/v1/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(taskId)}/download`;
+    const token = getStoredAuthToken();
+    return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+  },
   patchTask: (
     slug: string,
     taskId: string,
@@ -128,6 +240,8 @@ export const studioApi = {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `/v1/projects/${encodeURIComponent(slug)}/upload`);
       xhr.withCredentials = true;
+      const token = getStoredAuthToken();
+      if (token) xhr.setRequestHeader('x-moot-token', token);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && onProgress) {
           onProgress(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);
@@ -170,6 +284,8 @@ export const studioApi = {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `/v1/projects/${encodeURIComponent(slug)}/canvas/drop-file`);
       xhr.withCredentials = true;
+      const token = getStoredAuthToken();
+      if (token) xhr.setRequestHeader('x-moot-token', token);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && onProgress) {
           onProgress(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);

@@ -8,6 +8,7 @@ import { projectsRouter } from "./routes/projects.js";
 import { mootRouter } from "./routes/moot.js";
 import { adminRouter } from "./routes/admin.js";
 import { eventsRouter } from "./routes/events.js";
+import { mcpRouter } from "./routes/mcp.js";
 import { ensureDemoSeed } from "./store/seed.js";
 import { listAllSkills } from "./store/skill-store.js";
 import { resolveMootModel } from "./agent/model-resolver.js";
@@ -30,6 +31,7 @@ export function createApp() {
         cb(null, false);
       },
       credentials: true,
+      exposedHeaders: ["Mcp-Session-Id", "MCP-Protocol-Version"],
     })
   );
   app.use(cookieParser());
@@ -59,6 +61,7 @@ export function createApp() {
   app.use("/v1/moot", mootRouter);
   app.use("/v1/admin", adminRouter);
   app.use("/v1/events", eventsRouter);
+  app.use("/mcp", mcpRouter);
 
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error("[moot-server] unhandled error:", err);

@@ -20,9 +20,9 @@ import {
   writePrd,
   writeTaskMemo,
 } from "./project-store.js";
-import { loadUsers } from "./user-store.js";
+import { loadUsers, syncAllProjectMembersToUsers } from "./user-store.js";
 import { findOverlappingNodePairs, getCanonicalL0NodeSize } from "../layout/spatial-layout.js";
-import { dbQuery } from "../db/pool.js";
+import { dbQuery, getPool } from "../db/pool.js";
 
 /**
  * Non-destructive Swan Song reconciliation for existing demo project `spark-order-hub`:
@@ -189,6 +189,18 @@ async function reconcileDemoPanoramicCanvas(slug: string): Promise<void> {
 }
 
 export async function ensureDemoSeed(): Promise<void> {
+  // Serialize multi-process bootstrap across concurrent server startups / test workers
+  const lockClient = await getPool().connect();
+  try {
+    await lockClient.query("SELECT pg_advisory_lock(hashtext('moot:bootstrap-seed'))");
+    await ensureDemoSeedLocked();
+  } finally {
+    await lockClient.query("SELECT pg_advisory_unlock(hashtext('moot:bootstrap-seed'))").catch(() => {});
+    lockClient.release();
+  }
+}
+
+async function ensureDemoSeedLocked(): Promise<void> {
   await ensureDatabaseSchema();
   await Promise.all([
     ensureVisualSpaceSeed(),
@@ -203,6 +215,9 @@ export async function ensureDemoSeed(): Promise<void> {
         console.warn("[seed] reconcileDemoPanoramicCanvas skipped:", err?.message || err);
       });
     }
+    await syncAllProjectMembersToUsers().catch((err) => {
+      console.warn("[seed] syncAllProjectMembersToUsers skipped:", err?.message || err);
+    });
     return;
   }
 
@@ -678,4 +693,6 @@ export interface OrderCancelledEvent {
     relatedTaskIds: [],
     relatedDomainIds: ["domain-workbench", "domain-order", "domain-payment", "domain-fulfillment"],
   });
+
+  await syncAllProjectMembersToUsers().catch(() => {});
 }

@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import multer from "multer";
-import { Router } from "express";
-import { requireAuth } from "./auth.js";
+import { Router, type Response } from "express";
+import { requireAuth, requireSuperAdmin } from "./auth.js";
 import {
   autoLayoutProjectCanvas,
   buildDownloadableTaskSpec,
@@ -40,16 +40,50 @@ import {
   resolveBlobFilePath,
 } from "../store/upload-store.js";
 import { listNodeRecords } from "../store/node-instance-store.js";
-import { sanitizeSlug, withProjectLock } from "../store/fs-utils.js";
+import { sanitizeSlug } from "../store/fs-utils.js";
+import {
+  acquireResourceLock,
+  isLockConflictError,
+  listActiveProjectLocks,
+  normalizeResourceKey,
+  releaseResourceLock,
+  withExclusiveResourceLock,
+  type LockActor,
+} from "../store/lock-store.js";
 import {
   getBlueprintByType,
   runNodeConnectorSync,
   sanitizeNodeConfig,
 } from "../nodes/registry.js";
-import { listPublicUsers } from "../store/user-store.js";
+import {
+  addMemberToProjectAndSync,
+  listPublicUsers,
+  syncProjectMembersToUsers,
+} from "../store/user-store.js";
 import { sseHub } from "../sse/hub.js";
 import { sendMessageToMoot } from "../agent/moot-runtime.js";
 import { dispatchDropFileAnalysisJob } from "../agent/drop-file-orchestrator.js";
+
+function webActor(req: import("express").Request): LockActor {
+  const u = req.currentUser!;
+  const leaseToken =
+    (req.header("x-moot-lease-token") || req.body?.leaseToken || "").toString().trim() || undefined;
+  return {
+    userId: u.id,
+    name: u.name,
+    source: "web",
+    leaseToken,
+  };
+}
+
+function handleRouteError(res: Response, err: any, fallbackMessage: string): void {
+  if (isLockConflictError(err)) {
+    res.status(409).json(err.toHttpPayload());
+    return;
+  }
+  const status = typeof err?.status === "number" ? err.status : 400;
+  res.status(status).json({ error: err?.message || fallbackMessage });
+}
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -120,6 +154,7 @@ projectsRouter.post("/", async (req, res) => {
       createdBy: user.name,
     });
 
+    await syncProjectMembersToUsers(meta.slug).catch(() => {});
     sseHub.broadcast("*", "project_created", { meta });
 
     if (autoDesignWithMoot && (prdContent?.trim() || architectureNotes?.trim())) {
@@ -294,13 +329,17 @@ projectsRouter.patch("/:slug/tasks/:taskId", async (req, res) => {
     const user = req.currentUser!;
     const { status, assignee, wave, handwritten_summary } = req.body || {};
 
-    const updated = await withProjectLock(slug, () =>
-      patchTaskMemo(slug, taskId, {
-        ...(typeof status === "string" ? { status: status as import("../types.js").TaskStatus } : {}),
-        ...(typeof assignee === "string" ? { assignee } : {}),
-        ...(typeof wave === "number" ? { wave } : {}),
-        ...(typeof handwritten_summary === "string" ? { handwritten_summary } : {}),
-      })
+    const updated = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, `task:${taskId}`),
+      webActor(req),
+      { reason: `更新任务 ${taskId}` },
+      () =>
+        patchTaskMemo(slug, taskId, {
+          ...(typeof status === "string" ? { status: status as import("../types.js").TaskStatus } : {}),
+          ...(typeof assignee === "string" ? { assignee } : {}),
+          ...(typeof wave === "number" ? { wave } : {}),
+          ...(typeof handwritten_summary === "string" ? { handwritten_summary } : {}),
+        })
     );
     if (!updated) {
       res.status(404).json({ error: "未找到该任务卡" });
@@ -326,7 +365,7 @@ projectsRouter.patch("/:slug/tasks/:taskId", async (req, res) => {
 
     res.json({ task: updated });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "更新任务状态失败" });
+    handleRouteError(res, err, "更新任务状态失败");
   }
 });
 
@@ -374,16 +413,25 @@ projectsRouter.post("/:slug/upload", upload.single("file"), async (req, res) => 
       ? String(req.body.ingestAsDocumentNodeId)
       : undefined;
 
-    const result = await ingestProjectUpload({
-      projectId: meta.id,
-      slug,
-      uploadedBy: req.currentUser!.name,
-      tempFilePath: file.path,
-      originalName,
-      sizeBytes: file.size,
-      scopeNodeId,
-      ingestAsDocumentNodeId,
-    });
+    const result = await withExclusiveResourceLock(
+      normalizeResourceKey(
+        slug,
+        ingestAsDocumentNodeId ? `document:${ingestAsDocumentNodeId}` : `dag:${scopeNodeId || "root"}`
+      ),
+      webActor(req),
+      { reason: `上传文件 ${originalName}` },
+      () =>
+        ingestProjectUpload({
+          projectId: meta.id!,
+          slug,
+          uploadedBy: req.currentUser!.name,
+          tempFilePath: file.path,
+          originalName,
+          sizeBytes: file.size,
+          scopeNodeId,
+          ingestAsDocumentNodeId,
+        })
+    );
 
     await recordAuditEvent(slug, {
       actor: req.currentUser!.name,
@@ -402,7 +450,7 @@ projectsRouter.post("/:slug/upload", upload.single("file"), async (req, res) => 
     });
     res.json({ upload: result });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "上传解析失败" });
+    handleRouteError(res, err, "上传解析失败");
   } finally {
     await fs.unlink(file.path).catch(() => {});
   }
@@ -472,38 +520,43 @@ projectsRouter.post("/:slug/canvas/drop-file", upload.single("file"), async (req
 
     // 2. Atomically create the dynamic `document` node in PostgreSQL canvas_nodes with collision avoidance
     const nodeSize = { w: L0_DOC_CARD_W, h: L0_DOC_CARD_H };
-    const createdNode = await withProjectLock(slug, async () => {
-      const topology = await readTopology(slug);
-      const siblingNodes = parentNodeId
-        ? (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
-        : topology.nodes;
-      const position = pickNonOverlappingDropPosition(siblingNodes, nodeSize, dropX, dropY);
-      const node: import("../types.js").SpatialFlowNode = {
-        id: nodeId,
-        type: "document",
-        parentNodeId,
-        title: ingest.inferredTitle.slice(0, 40),
-        subtitle: `${ingest.classification.categoryLabel} · ${user.name}`,
-        accent: ingest.classification.accent,
-        position,
-        size: nodeSize,
-        status: "analyzing",
-        uploadId: ingest.upload.id,
-        documentId: ingest.document?.id || null,
-        config: {
-          fileName: originalName,
-          fileExt: ingest.fileExt,
-          docCategory: ingest.classification.docCategory,
-          author: user.name,
-          summary: ingest.document?.summary || ingest.summaryText.slice(0, 140),
-          tags: [],
-          blobKey: ingest.primaryBlobKey || null,
-          analysisStatus: "analyzing",
-        },
-      };
-      await upsertDagNode(slug, node);
-      return node;
-    });
+    const createdNode = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, `dag:${parentNodeId || "root"}`),
+      webActor(req),
+      { reason: `拖入文件生成节点 ${originalName}` },
+      async () => {
+        const topology = await readTopology(slug);
+        const siblingNodes = parentNodeId
+          ? (topology.childNodes || []).filter((n) => n.parentNodeId === parentNodeId)
+          : topology.nodes;
+        const position = pickNonOverlappingDropPosition(siblingNodes, nodeSize, dropX, dropY);
+        const node: import("../types.js").SpatialFlowNode = {
+          id: nodeId,
+          type: "document",
+          parentNodeId,
+          title: ingest.inferredTitle.slice(0, 40),
+          subtitle: `${ingest.classification.categoryLabel} · ${user.name}`,
+          accent: ingest.classification.accent,
+          position,
+          size: nodeSize,
+          status: "analyzing",
+          uploadId: ingest.upload.id,
+          documentId: ingest.document?.id || null,
+          config: {
+            fileName: originalName,
+            fileExt: ingest.fileExt,
+            docCategory: ingest.classification.docCategory,
+            author: user.name,
+            summary: ingest.document?.summary || ingest.summaryText.slice(0, 140),
+            tags: [],
+            blobKey: ingest.primaryBlobKey || null,
+            analysisStatus: "analyzing",
+          },
+        };
+        await upsertDagNode(slug, node);
+        return node;
+      }
+    );
 
     await recordAuditEvent(slug, {
       actor: user.name,
@@ -539,7 +592,7 @@ projectsRouter.post("/:slug/canvas/drop-file", upload.single("file"), async (req
       job,
     });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "拖入文件生成节点失败" });
+    handleRouteError(res, err, "拖入文件生成节点失败");
   } finally {
     await fs.unlink(file.path).catch(() => {});
   }
@@ -555,14 +608,20 @@ projectsRouter.patch("/:slug/canvas/nodes/:nodeId", async (req, res) => {
       return;
     }
     const { title, subtitle, position, config } = req.body || {};
-    const updated = await patchDagNode(slug, nodeId, {
-      ...(typeof title === "string" && title.trim() ? { title: title.trim().slice(0, 48) } : {}),
-      ...(typeof subtitle === "string" ? { subtitle: subtitle.trim().slice(0, 60) } : {}),
-      ...(position && typeof position.x === "number" && typeof position.y === "number"
-        ? { position: { x: Math.round(position.x), y: Math.round(position.y) } }
-        : {}),
-      ...(config && typeof config === "object" ? { config } : {}),
-    });
+    const updated = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, `dag:${existing.parentNodeId || "root"}`),
+      webActor(req),
+      { reason: `编辑画布节点 ${nodeId}` },
+      () =>
+        patchDagNode(slug, nodeId, {
+          ...(typeof title === "string" && title.trim() ? { title: title.trim().slice(0, 48) } : {}),
+          ...(typeof subtitle === "string" ? { subtitle: subtitle.trim().slice(0, 60) } : {}),
+          ...(position && typeof position.x === "number" && typeof position.y === "number"
+            ? { position: { x: Math.round(position.x), y: Math.round(position.y) } }
+            : {}),
+          ...(config && typeof config === "object" ? { config } : {}),
+        })
+    );
     sseHub.broadcast(slug, "board_mutated", {
       slug,
       boards: ["topology"],
@@ -573,7 +632,7 @@ projectsRouter.patch("/:slug/canvas/nodes/:nodeId", async (req, res) => {
     });
     res.json({ node: updated });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "更新节点失败" });
+    handleRouteError(res, err, "更新节点失败");
   }
 });
 
@@ -590,7 +649,12 @@ projectsRouter.delete("/:slug/canvas/nodes/:nodeId", async (req, res) => {
       res.status(404).json({ error: "未找到该画布节点" });
       return;
     }
-    await deleteDagNodeAndSubtree(slug, nodeId);
+    await withExclusiveResourceLock(
+      normalizeResourceKey(slug, `dag:${existing.parentNodeId || "root"}`),
+      webActor(req),
+      { reason: `移除画布节点 ${nodeId}` },
+      () => deleteDagNodeAndSubtree(slug, nodeId)
+    );
     sseHub.broadcast(slug, "board_mutated", {
       slug,
       boards: ["topology"],
@@ -601,7 +665,7 @@ projectsRouter.delete("/:slug/canvas/nodes/:nodeId", async (req, res) => {
     });
     res.json({ ok: true, deletedNodeId: nodeId });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "删除节点失败" });
+    handleRouteError(res, err, "删除节点失败");
   }
 });
 
@@ -618,8 +682,11 @@ projectsRouter.post("/:slug/canvas/auto-layout", async (req, res) => {
     const parentNodeId = parentNodeIdRaw || null;
     const force = req.body?.force !== false;
 
-    const result = await withProjectLock(slug, () =>
-      autoLayoutProjectCanvas(slug, { parentNodeId, force })
+    const result = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, `dag:${parentNodeId || "root"}`),
+      webActor(req),
+      { reason: `整理画布布局 (${parentNodeId || "root"})` },
+      () => autoLayoutProjectCanvas(slug, { parentNodeId, force })
     );
 
     const boards: import("../types.js").BoardId[] =
@@ -638,7 +705,7 @@ projectsRouter.post("/:slug/canvas/auto-layout", async (req, res) => {
 
     res.json({ ok: true, ...result });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "自动布局失败" });
+    handleRouteError(res, err, "自动布局失败");
   }
 });
 
@@ -689,32 +756,37 @@ projectsRouter.patch("/:slug/connectors/:nodeId/config", async (req, res) => {
     const nodeId = String(req.params.nodeId);
     const { title, config: rawConfig } = req.body || {};
 
-    const updated = await withProjectLock(slug, async () => {
-      const topology = await readTopology(slug);
-      const idx = topology.nodes.findIndex((n) => n.id === nodeId);
-      if (idx < 0) return null;
-      const node = topology.nodes[idx];
-      const bp = await getBlueprintByType(node.type);
-      if (!bp) return null;
-      const cleanConfig = sanitizeNodeConfig(bp, { ...(node.config || {}), ...(rawConfig || {}) });
-      const repoSubtitle =
-        node.type === "bitbucket"
-          ? [cleanConfig.projectKey, cleanConfig.repoSlug].filter(Boolean).join("/") || "未绑定仓库"
-          : node.subtitle;
+    const updated = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, "dag:root"),
+      webActor(req),
+      { reason: `更新连接器配置 ${nodeId}` },
+      async () => {
+        const topology = await readTopology(slug);
+        const idx = topology.nodes.findIndex((n) => n.id === nodeId);
+        if (idx < 0) return null;
+        const node = topology.nodes[idx];
+        const bp = await getBlueprintByType(node.type);
+        if (!bp) return null;
+        const cleanConfig = sanitizeNodeConfig(bp, { ...(node.config || {}), ...(rawConfig || {}) });
+        const repoSubtitle =
+          node.type === "bitbucket"
+            ? [cleanConfig.projectKey, cleanConfig.repoSlug].filter(Boolean).join("/") || "未绑定仓库"
+            : node.subtitle;
 
-      topology.nodes[idx] = {
-        ...node,
-        title: title ? String(title).trim() : node.title,
-        subtitle: repoSubtitle,
-        config: cleanConfig,
-      };
-      await writeTopology(slug, topology);
-      const syncData = await runNodeConnectorSync(topology.nodes[idx]);
-      if (syncData) {
-        await writeConnectorCache(slug, nodeId, syncData, bp.connectorType || node.type);
+        topology.nodes[idx] = {
+          ...node,
+          title: title ? String(title).trim() : node.title,
+          subtitle: repoSubtitle,
+          config: cleanConfig,
+        };
+        await writeTopology(slug, topology);
+        const syncData = await runNodeConnectorSync(topology.nodes[idx]);
+        if (syncData) {
+          await writeConnectorCache(slug, nodeId, syncData, bp.connectorType || node.type);
+        }
+        return { node: topology.nodes[idx], data: syncData };
       }
-      return { node: topology.nodes[idx], data: syncData };
-    });
+    );
 
     if (!updated) {
       res.status(404).json({ error: "未找到该连接器节点" });
@@ -731,7 +803,7 @@ projectsRouter.patch("/:slug/connectors/:nodeId/config", async (req, res) => {
     });
     res.json(updated);
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "更新连接器配置失败" });
+    handleRouteError(res, err, "更新连接器配置失败");
   }
 });
 
@@ -768,7 +840,12 @@ projectsRouter.post("/:slug/connectors/:nodeId/sync", async (req, res) => {
 projectsRouter.post("/:slug/undo", async (req, res) => {
   try {
     const slug = String(req.params.slug);
-    const result = await undoLastMutation(slug);
+    const result = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, "global"),
+      webActor(req),
+      { reason: "撤销最近一次变更" },
+      () => undoLastMutation(slug)
+    );
     if (!result.undone) {
       res.status(404).json({ error: "没有可撤销的变更记录" });
       return;
@@ -784,6 +861,109 @@ projectsRouter.post("/:slug/undo", async (req, res) => {
     });
     res.json(result);
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || "撤销失败" });
+    handleRouteError(res, err, "撤销失败");
+  }
+});
+
+// ======================== Admin-Only Project Member Addition ========================
+
+projectsRouter.post("/:slug/members", requireSuperAdmin, async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const { name, role, specialty, avatarColor } = req.body || {};
+    if (!name || !String(name).trim()) {
+      res.status(400).json({ error: "请填写成员姓名" });
+      return;
+    }
+    const result = await withExclusiveResourceLock(
+      normalizeResourceKey(slug, "global"),
+      webActor(req),
+      { reason: `添加项目成员 ${String(name).trim()}` },
+      () =>
+        addMemberToProjectAndSync(slug, {
+          name: String(name),
+          role: role ? String(role) : undefined,
+          specialty: specialty ? String(specialty) : undefined,
+          avatarColor: avatarColor ? String(avatarColor) : undefined,
+        })
+    );
+
+    await recordAuditEvent(slug, {
+      actor: req.currentUser!.name,
+      tool: "add_project_member",
+      summary: `添加项目成员「${result.member.name}」并生成专属邀请链接`,
+      boardsAffected: ["tasks", "topology"],
+      changedFiles: ["project:members"],
+    });
+
+    sseHub.broadcast(slug, "board_mutated", {
+      slug,
+      boards: ["tasks", "topology"],
+      entityIds: ["node-tasks"],
+      tool: "add_project_member",
+      summary: `新增成员「${result.member.name}」`,
+      ts: Date.now(),
+    });
+
+    res.status(201).json(result);
+  } catch (err: any) {
+    handleRouteError(res, err, "添加项目成员失败");
+  }
+});
+
+// ======================== Distributed Exclusive Locks API ========================
+
+projectsRouter.get("/:slug/locks", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const locks = await listActiveProjectLocks(slug);
+    res.json({ slug, locks });
+  } catch (err: any) {
+    handleRouteError(res, err, "读取排他锁状态失败");
+  }
+});
+
+projectsRouter.post("/:slug/locks/acquire", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const { resourceKey, ttlSeconds, reason } = req.body || {};
+    const result = await acquireResourceLock({
+      projectSlug: slug,
+      resourceKey: resourceKey ? String(resourceKey) : "global",
+      actor: webActor(req),
+      ttlSeconds: ttlSeconds !== undefined ? Number(ttlSeconds) : 120,
+      reason: reason ? String(reason) : "",
+    });
+    res.status(201).json(result);
+  } catch (err: any) {
+    handleRouteError(res, err, "申请排他锁失败");
+  }
+});
+
+projectsRouter.delete("/:slug/locks", async (req, res) => {
+  try {
+    const slug = String(req.params.slug);
+    const resourceKey =
+      typeof req.query.resourceKey === "string"
+        ? req.query.resourceKey
+        : req.body?.resourceKey
+        ? String(req.body.resourceKey)
+        : undefined;
+    const leaseToken =
+      typeof req.query.leaseToken === "string"
+        ? req.query.leaseToken
+        : req.body?.leaseToken
+        ? String(req.body.leaseToken)
+        : undefined;
+    const result = await releaseResourceLock({
+      projectSlug: slug,
+      resourceKey,
+      leaseToken,
+      actor: webActor(req),
+      isSuperAdmin: Boolean(req.currentUser?.isSuperAdmin),
+    });
+    res.json(result);
+  } catch (err: any) {
+    handleRouteError(res, err, "释放排他锁失败");
   }
 });

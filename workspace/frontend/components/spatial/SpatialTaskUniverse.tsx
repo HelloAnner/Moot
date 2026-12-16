@@ -465,7 +465,8 @@ export function SpatialTaskUniverse({
               const mem = memberMap.get(task.assignee) || memberMap.get(shortMemberName(task.assignee));
               const isMine =
                 task.assignee.toLowerCase() === currentUserName.toLowerCase() ||
-                shortMemberName(task.assignee).toLowerCase() === currentUserName.toLowerCase();
+                shortMemberName(task.assignee).toLowerCase() ===
+                  shortMemberName(currentUserName).toLowerCase();
               const dimmed = spotlightMe && !isMine;
               const hasConflict = conflictTaskIds.has(task.id);
               const isSelected = selectedTaskId === task.id;

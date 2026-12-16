@@ -527,6 +527,43 @@ export interface PublicUser {
   role: string;
   avatarColor: string;
   isSuperAdmin?: boolean;
+  memberKey?: string | null;
+}
+
+export interface ProjectMemberInvite {
+  userId: string;
+  memberKey?: string | null;
+  name: string;
+  displayName: string;
+  email: string;
+  role: string;
+  specialty?: string;
+  avatarColor: string;
+  isSuperAdmin: boolean;
+  inviteToken: string;
+  invitePath: string;
+}
+
+export interface McpConfigResponse {
+  user: PublicUser;
+  mcpToken: string;
+  mcpEndpointPath: string;
+}
+
+export type LockHolderSource = 'web' | 'mcp' | 'moot';
+
+export interface ProjectLockInfo {
+  resourceKey: string;
+  projectId: string;
+  projectSlug: string;
+  holderUserId: string;
+  holderName: string;
+  holderSource: LockHolderSource;
+  leaseToken?: string;
+  reason: string;
+  acquiredAt: string;
+  expiresAt: string;
+  remainingSec: number;
 }
 
 export interface ProjectMember {
@@ -685,4 +722,5 @@ export interface ProjectSnapshot {
   unreadCount: number;
   memoryPreview: string;
   recentEvents: AuditEvent[];
+  activeLocks?: ProjectLockInfo[];
 }
