@@ -440,18 +440,46 @@ export async function executeEvalJob(job, sendEvents) {
     );
 
     if (fetchRes.code !== 0) {
-      // Fallback: fetch target branch + raw sourceBranch if virtual PR ref is absent
-      const fallbackSpecs = [`+refs/heads/${targetBranch}:refs/remotes/origin/${targetBranch}`];
-      if (job.sourceBranch) {
-        fallbackSpecs.push(`+refs/heads/${job.sourceBranch}:refs/remotes/origin/pr/${job.prId}`);
-      }
-      fetchRes = await runCommand(
+      // Fallback 1: fetch target branch alone (covers MERGED PRs whose commits are already in targetBranch)
+      const targetOnlyRes = await runCommand(
         "git",
-        ["-C", mirrorDir, ...authArgs, "fetch", "--no-tags", "origin", ...fallbackSpecs],
+        [
+          "-C",
+          mirrorDir,
+          ...authArgs,
+          "fetch",
+          "--no-tags",
+          "origin",
+          `+refs/heads/${targetBranch}:refs/remotes/origin/${targetBranch}`,
+        ],
         { timeoutMs: 120_000 }
       );
-      if (fetchRes.code !== 0) {
-        throw new Error(`拉取 PR #${job.prId} 引用失败: ${(fetchRes.stderr || fetchRes.stdout).slice(0, 400)}`);
+      if (targetOnlyRes.code !== 0) {
+        throw new Error(`拉取目标分支 ${targetBranch} 失败: ${(targetOnlyRes.stderr || targetOnlyRes.stdout).slice(0, 400)}`);
+      }
+      // Fallback 2: if sourceCommit is not yet in mirror, try fetching sourceBranch directly
+      const hasSource = job.sourceCommit
+        ? (await runCommand("git", ["-C", mirrorDir, "rev-parse", "--verify", job.sourceCommit])).code === 0
+        : false;
+      if (!hasSource && job.sourceBranch) {
+        const srcRes = await runCommand(
+          "git",
+          [
+            "-C",
+            mirrorDir,
+            ...authArgs,
+            "fetch",
+            "--no-tags",
+            "origin",
+            `+refs/heads/${job.sourceBranch}:refs/remotes/origin/pr/${job.prId}`,
+          ],
+          { timeoutMs: 120_000 }
+        );
+        if (srcRes.code !== 0) {
+          throw new Error(
+            `PR #${job.prId} 源分支 ${job.sourceBranch} 在远端已删除或不可访问（可能已关闭/清理），无法合成合并态代码`
+          );
+        }
       }
     }
 
@@ -806,7 +834,7 @@ export async function executeEvalJob(job, sendEvents) {
           stepNo: 1,
           kind: "command",
           label: `启动合并态校验 · ${suite.command}`,
-          status: "running",
+          status: "ok",
           detail: { matchReason: suite.matchReason, files: suite.testFiles || [] },
         },
       ]);

@@ -290,8 +290,17 @@ export function SpatialBitbucketSpace({
   }, [evalByPr]);
 
   const filteredPrs = useMemo(() => {
-    if (prFilter === 'ALL') return prs;
-    return prs.filter((p) => p.state.toUpperCase() === prFilter);
+    const base =
+      prFilter === 'ALL' ? prs : prs.filter((p) => p.state.toUpperCase() === prFilter);
+    if (prFilter !== 'ALL') return base;
+    // Prioritize OPEN PRs first, then MERGED, then DECLINED while preserving recency within each group
+    const rank = (st: string) => {
+      const u = String(st || '').toUpperCase();
+      if (u === 'OPEN') return 0;
+      if (u === 'MERGED') return 1;
+      return 2;
+    };
+    return [...base].sort((a, b) => rank(a.state) - rank(b.state));
   }, [prs, prFilter]);
 
   if (!node) {
