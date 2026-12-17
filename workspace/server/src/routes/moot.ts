@@ -12,6 +12,17 @@ import type { BoardId } from "../types.js";
 
 export const mootRouter = Router();
 
+// Public read-only active job ring telemetry (no prompt/trace/chat leakage)
+mootRouter.get("/projects/:slug/jobs", async (req, res) => {
+  const slug = String(req.params.slug);
+  const meta = await getProjectMeta(slug);
+  if (!meta) {
+    res.status(404).json({ error: "项目不存在" });
+    return;
+  }
+  res.json({ jobs: listActiveJobs(slug) });
+});
+
 mootRouter.use(requireAuth);
 
 mootRouter.get("/skills", async (_req, res) => {
@@ -57,16 +68,6 @@ mootRouter.get("/status", async (_req, res) => {
       skillCount: (await listAllSkills()).length,
     });
   }
-});
-
-mootRouter.get("/projects/:slug/jobs", async (req, res) => {
-  const slug = String(req.params.slug);
-  const meta = await getProjectMeta(slug);
-  if (!meta) {
-    res.status(404).json({ error: "项目不存在" });
-    return;
-  }
-  res.json({ jobs: listActiveJobs(slug) });
 });
 
 mootRouter.get("/projects/:slug/history", async (req, res) => {

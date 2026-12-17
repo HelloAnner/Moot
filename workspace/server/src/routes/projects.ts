@@ -107,7 +107,14 @@ const upload = multer({
 
 export const projectsRouter = Router();
 
-projectsRouter.use(requireAuth);
+// Public read-only GET (secrets are redacted via redactNodeForClient); all write mutations require login
+projectsRouter.use((req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    next();
+    return;
+  }
+  requireAuth(req, res, next);
+});
 
 projectsRouter.get("/", async (_req, res) => {
   const projects = await listProjects();
@@ -195,8 +202,8 @@ projectsRouter.post("/", async (req, res) => {
 
 projectsRouter.get("/:slug/snapshot", async (req, res) => {
   try {
-    const user = req.currentUser!;
-    const snapshot = await loadProjectSnapshot(String(req.params.slug), user.name);
+    const viewerName = req.currentUser?.name || "访客";
+    const snapshot = await loadProjectSnapshot(String(req.params.slug), viewerName);
     if (!snapshot) {
       res.status(404).json({ error: "项目不存在" });
       return;

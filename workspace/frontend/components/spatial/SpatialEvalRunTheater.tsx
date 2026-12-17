@@ -113,7 +113,10 @@ export function SpatialEvalRunTheater({
         const overview = await studioApi.listNodeEvalRuns(slug, nodeId);
         if (cancelled) return;
         setRunnerStatus(overview.runnerStatus);
-        const latest = overview.latestByPr?.[prId];
+        const latest =
+          prId && prId !== 'latest'
+            ? overview.latestByPr?.[prId]
+            : overview.recentRuns?.[0] || Object.values(overview.latestByPr || {})[0];
         if (latest) {
           await loadRunById(latest.id, true);
         } else {
@@ -132,6 +135,8 @@ export function SpatialEvalRunTheater({
     };
   }, [slug, nodeId, prId, initialRunId, loadRunById]);
 
+  const effectivePrId = run?.prId || (prId && prId !== 'latest' ? prId : '');
+
   // Real-time SSE listener: updates DAG nodes, edges & steps frame by frame
   useEffect(() => {
     const token = getStoredAuthToken();
@@ -143,7 +148,8 @@ export function SpatialEvalRunTheater({
     es.addEventListener('eval_run_updated', (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
-        if (data.slug !== slug || data.prId !== prId || !data.run) return;
+        if (data.slug !== slug || !data.run) return;
+        if (effectivePrId && data.prId !== effectivePrId) return;
         const incoming: PrEvalRunSummary = data.run;
         setRun((prev) => {
           if (!prev || prev.id === incoming.id || incoming.status === 'queued') {
@@ -159,7 +165,8 @@ export function SpatialEvalRunTheater({
     es.addEventListener('eval_case_updated', (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
-        if (data.slug !== slug || data.prId !== prId || !data.caseItem) return;
+        if (data.slug !== slug || !data.caseItem) return;
+        if (effectivePrId && data.prId !== effectivePrId) return;
         const item: PrEvalCaseSummary = data.caseItem;
         setRun((prev) => {
           if (!prev || prev.id !== data.runId) return prev;
@@ -178,7 +185,8 @@ export function SpatialEvalRunTheater({
     es.addEventListener('eval_step_appended', (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
-        if (data.slug !== slug || data.prId !== prId || !data.step) return;
+        if (data.slug !== slug || !data.step) return;
+        if (effectivePrId && data.prId !== effectivePrId) return;
         const step: PrEvalStepRecord = data.step;
         setStepsByCase((prev) => {
           const list = prev[step.caseId] || [];
@@ -191,17 +199,22 @@ export function SpatialEvalRunTheater({
     });
 
     return () => es.close();
-  }, [slug, prId]);
+  }, [slug, effectivePrId]);
 
   const handleLaunch = async () => {
+    const targetPr = effectivePrId;
+    if (!targetPr) {
+      toast.error('请先选择一个 PR');
+      return;
+    }
     setLaunching(true);
     setInspectedCaseId(null);
     try {
-      const res = await studioApi.triggerPrEvalRun(slug, nodeId, prId, { tierMode: 'diff' });
+      const res = await studioApi.triggerPrEvalRun(slug, nodeId, targetPr, { tierMode: 'diff' });
       setRun(res.run);
       setStepsByCase({});
       setRunnerStatus(res.runnerStatus);
-      toast.success(`已启动 PR #${prId} 分阶段 DAG 自动化评测`);
+      toast.success(`已启动 PR #${targetPr} 分阶段 DAG 自动化评测`);
     } catch (err: any) {
       toast.error(err?.message || '启动评测失败');
     } finally {
@@ -394,7 +407,9 @@ export function SpatialEvalRunTheater({
         data-spatial-interactive="true"
         className="pointer-events-auto fixed left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[#e2e8f0]/90 bg-white/92 px-4 py-1.5 shadow-sm backdrop-blur-xl"
       >
-        <span className="font-studio-mono text-xs font-semibold text-[#0f172a]">PR #{prId}</span>
+        <span className="font-studio-mono text-xs font-semibold text-[#0f172a]">
+          PR #{effectivePrId || '—'}
+        </span>
         {run?.mergeCommit && (
           <span className="inline-flex items-center gap-1 font-studio-mono text-[11px] text-[#059669]">
             <GitMerge className="h-3 w-3" />

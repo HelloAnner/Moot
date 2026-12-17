@@ -981,9 +981,10 @@ async function maybeSyncBitbucketStatus(run: PrEvalRunSummary): Promise<void> {
         ? "FAILED"
         : "INPROGRESS";
 
-    const url = config.publicBaseUrl
-      ? `${config.publicBaseUrl}/?project=${encodeURIComponent(run.projectSlug)}`
-      : `http://47.116.219.16:8420/?project=${encodeURIComponent(run.projectSlug)}`;
+    const base = config.publicBaseUrl || "http://47.116.219.16:8420";
+    const url = `${base}/?project=${encodeURIComponent(run.projectSlug)}#bitbucket_eval/${encodeURIComponent(
+      run.nodeId
+    )}/${encodeURIComponent(run.prId)}/${encodeURIComponent(run.id)}`;
 
     const res = await postBitbucketBuildStatus(nodeCfg, run.sourceCommit, {
       state: bbState,

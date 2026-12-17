@@ -34,7 +34,14 @@ function requireEvalRunnerAuth(req: Request, res: Response, next: NextFunction):
 // ======================== 1. User-Facing Eval Gate APIs (/v1/projects/:slug/evals) ========================
 
 export const projectEvalsRouter = Router({ mergeParams: true });
-projectEvalsRouter.use(requireAuth);
+// Public read-only GET for shareable PR Eval Gate & DAG URLs; mutating actions require login
+projectEvalsRouter.use((req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    next();
+    return;
+  }
+  requireAuth(req, res, next);
+});
 
 projectEvalsRouter.get("/nodes/:nodeId/runs", async (req, res) => {
   try {

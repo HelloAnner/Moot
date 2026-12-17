@@ -12,11 +12,13 @@ import {
   FileArchive,
   LayoutGrid,
   Lock,
+  LogIn,
   LogOut,
   Maximize2,
   Plug,
   Plus,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
@@ -59,6 +61,79 @@ const ROOT_ENTRY: HistoryEntry = {
   trail: [{ kind: 'root' }],
 };
 
+function parseHashToHistoryEntry(rawHash: string): HistoryEntry | null {
+  const cleaned = String(rawHash || '').replace(/^#/, '').trim();
+  if (!cleaned) return null;
+  const parts = cleaned.split('/').map((s) => decodeURIComponent(s)).filter(Boolean);
+  const kind = parts[0];
+  if (!kind || kind === 'root') return null;
+
+  if (kind === 'bitbucket_eval') {
+    const nodeId = parts[1] || 'node-bitbucket';
+    const prId = parts[2] || 'latest';
+    const runId = parts[3] || undefined;
+    const view: SpatialView = { kind: 'bitbucket_eval', nodeId, prId, runId };
+    return {
+      view,
+      trail: [{ kind: 'root' }, { kind: 'bitbucket', nodeId }, view],
+    };
+  }
+  if (kind === 'bitbucket') {
+    const nodeId = parts[1] || 'node-bitbucket';
+    const view: SpatialView = { kind: 'bitbucket', nodeId };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'architecture') {
+    const view: SpatialView = { kind: 'architecture' };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'domain' && parts[1]) {
+    const view: SpatialView = { kind: 'domain', domainId: parts[1] };
+    return { view, trail: [{ kind: 'root' }, { kind: 'architecture' }, view] };
+  }
+  if (kind === 'prd') {
+    const view: SpatialView = { kind: 'prd', anchor: parts[1] };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'document' && parts[1]) {
+    const view: SpatialView = { kind: 'document', nodeId: parts[1], anchor: parts[2] };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'tasks') {
+    const view: SpatialView = { kind: 'tasks' };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'task' && parts[1]) {
+    const view: SpatialView = { kind: 'task', taskId: parts[1] };
+    return { view, trail: [{ kind: 'root' }, { kind: 'tasks' }, view] };
+  }
+  if (kind === 'mailbox') {
+    const view: SpatialView = { kind: 'mailbox' };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  return null;
+}
+
+function buildUrlForSpatialView(slug: string, view: SpatialView): string {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const query = slug ? `?project=${encodeURIComponent(slug)}` : '';
+  if (view.kind === 'root') return `${pathname}${query}`;
+  if (view.kind === 'bitbucket_eval') {
+    const prSeg = view.prId && view.prId !== 'latest' ? `/${encodeURIComponent(view.prId)}` : '';
+    const runSeg = prSeg && view.runId ? `/${encodeURIComponent(view.runId)}` : '';
+    return `${pathname}${query}#bitbucket_eval/${encodeURIComponent(view.nodeId)}${prSeg}${runSeg}`;
+  }
+  const suffix =
+    'taskId' in view
+      ? `/${encodeURIComponent(view.taskId)}`
+      : 'domainId' in view
+      ? `/${encodeURIComponent(view.domainId)}`
+      : 'nodeId' in view
+      ? `/${encodeURIComponent(view.nodeId)}`
+      : '';
+  return `${pathname}${query}#${view.kind}${suffix}`;
+}
+
 export function SpatialWorkbench() {
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -100,6 +175,7 @@ export function SpatialWorkbench() {
   const [activeLocks, setActiveLocks] = useState<ProjectLockInfo[]>([]);
   const [spotlightMe, setSpotlightMe] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
   const [globalConfigMode, setGlobalConfigMode] = useState(false);
   const [draggingFile, setDraggingFile] = useState(false);
 
@@ -115,6 +191,7 @@ export function SpatialWorkbench() {
   const inviteMenuRef = useRef<HTMLDivElement>(null);
   const mcpMenuRef = useRef<HTMLDivElement>(null);
   const preferredProjectSlugRef = useRef<string | null>(null);
+  const initialDeepLinkRef = useRef<HistoryEntry | null>(null);
   const highlightTimers = useRef<number[]>([]);
   const noticeTimerRef = useRef<number | null>(null);
   const pushViewRef = useRef<(view: SpatialView) => void>(() => {});
@@ -131,6 +208,13 @@ export function SpatialWorkbench() {
         const params = new URLSearchParams(window.location.search);
         const inviteToken = params.get('invite')?.trim();
         const inviteProject = params.get('project')?.trim() || undefined;
+        if (inviteProject) {
+          preferredProjectSlugRef.current = inviteProject;
+        }
+        const parsedHash = parseHashToHistoryEntry(window.location.hash);
+        if (parsedHash) {
+          initialDeepLinkRef.current = parsedHash;
+        }
 
         if (inviteToken) {
           try {
@@ -142,17 +226,29 @@ export function SpatialWorkbench() {
             }
             setUser(res.user);
             setMcpToken(null);
-            window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+            window.history.replaceState(
+              { mootSpatialIndex: 0 },
+              '',
+              `${window.location.pathname}${window.location.hash || ''}`
+            );
             toast.success(`欢迎加入，已以 ${res.user.name} 身份进入工作台`);
             setAuthChecked(true);
             return;
           } catch (err: any) {
             if (cancelled) return;
-            window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+            window.history.replaceState(
+              { mootSpatialIndex: 0 },
+              '',
+              `${window.location.pathname}${window.location.hash || ''}`
+            );
             toast.error(err?.message || '专属邀请链接无效或已重置');
           }
         } else if (typeof window.history.state?.mootSpatialIndex !== 'number') {
-          window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+          window.history.replaceState(
+            { mootSpatialIndex: 0 },
+            '',
+            `${window.location.pathname}${window.location.search}${window.location.hash}`
+          );
         }
       }
 
@@ -184,14 +280,20 @@ export function SpatialWorkbench() {
       preferredProjectSlugRef.current = null;
       setActiveSlug(chosen);
     } else if (projRes.projects.length > 0) {
-      setActiveSlug((prev) => prev || projRes.projects[0].slug);
+      const deepKind = initialDeepLinkRef.current?.view.kind;
+      const bbPreferred =
+        deepKind === 'bitbucket' || deepKind === 'bitbucket_eval'
+          ? projRes.projects.find((p) => p.slug === 'fx-agent') ||
+            projRes.projects.find((p) => p.slug !== 'spark-order-hub')
+          : undefined;
+      setActiveSlug((prev) => prev || bbPreferred?.slug || projRes.projects[0].slug);
     }
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!authChecked) return;
     void refreshProjects();
-  }, [user, refreshProjects]);
+  }, [authChecked, user, refreshProjects]);
 
   const refreshSnapshot = useCallback(async (slug: string) => {
     if (!slug) return;
@@ -223,16 +325,34 @@ export function SpatialWorkbench() {
   }, []);
 
   useEffect(() => {
-    if (!user || !activeSlug) return;
-    setHistory([ROOT_ENTRY]);
-    setHistoryIndex(0);
-    if (typeof window !== 'undefined') {
-      window.history.replaceState({ mootSpatialIndex: 0 }, '', window.location.pathname);
+    if (!authChecked || !activeSlug) return;
+    const deepLink = initialDeepLinkRef.current;
+    if (deepLink) {
+      initialDeepLinkRef.current = null;
+      setHistory([deepLink]);
+      setHistoryIndex(0);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          { mootSpatialIndex: 0 },
+          '',
+          buildUrlForSpatialView(activeSlug, deepLink.view)
+        );
+      }
+    } else {
+      setHistory([ROOT_ENTRY]);
+      setHistoryIndex(0);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          { mootSpatialIndex: 0 },
+          '',
+          buildUrlForSpatialView(activeSlug, { kind: 'root' })
+        );
+      }
     }
     clearSelections();
     void refreshSnapshot(activeSlug);
     void refreshActiveJobs(activeSlug);
-  }, [user, activeSlug, refreshSnapshot, refreshActiveJobs, clearSelections]);
+  }, [authChecked, activeSlug, refreshSnapshot, refreshActiveJobs, clearSelections]);
 
   const flashHighlight = useCallback((boards: BoardId[], entityIds: string[]) => {
     if (boards.length > 0) {
@@ -290,9 +410,9 @@ export function SpatialWorkbench() {
     return { workingBoards: boards, workingEntityIds: entities };
   }, [activeJobs]);
 
-  // SSE Real-time stream: zero chat bubbles — drives component rings, live updates & quiet notices
+  // SSE Real-time stream: zero chat bubbles — drives component rings, live updates & quiet notices (works in public guest view too)
   useEffect(() => {
-    if (!user || !activeSlug) return;
+    if (!authChecked || !activeSlug) return;
     const storedToken = getStoredAuthToken();
     const sseUrl = `/v1/events/stream?slug=${encodeURIComponent(activeSlug)}${
       storedToken ? `&token=${encodeURIComponent(storedToken)}` : ''
@@ -442,26 +562,14 @@ export function SpatialWorkbench() {
       setHistoryIndex(nextIdx);
 
       if (typeof window !== 'undefined') {
-        const hashLabel =
-          view.kind === 'root'
-            ? ''
-            : `#${view.kind}${
-                'taskId' in view
-                  ? `/${view.taskId}`
-                  : 'domainId' in view
-                  ? `/${view.domainId}`
-                  : 'nodeId' in view
-                  ? `/${view.nodeId}`
-                  : ''
-              }`;
         window.history.pushState(
           { mootSpatialIndex: nextIdx },
           '',
-          `${window.location.pathname}${hashLabel}`
+          buildUrlForSpatialView(activeSlug, view)
         );
       }
     },
-    [clearSelections]
+    [activeSlug, clearSelections]
   );
   pushViewRef.current = pushView;
 
@@ -598,7 +706,7 @@ export function SpatialWorkbench() {
           return node?.title || 'Bitbucket';
         }
         case 'bitbucket_eval':
-          return `PR #${v.prId} 自动化评测`;
+          return v.prId && v.prId !== 'latest' ? `PR #${v.prId} 自动化评测` : 'PR 自动化评测';
         case 'molecule': {
           const node =
             snapshot?.topology?.nodes.find((n) => n.id === v.nodeId) ||
@@ -1165,18 +1273,7 @@ export function SpatialWorkbench() {
     );
   }
 
-  if (!user) {
-    return (
-      <StudioLoginScreen
-        onSignedIn={(u) => {
-          setUser(u);
-          toast.success(`欢迎回来，${u.name}`);
-        }}
-      />
-    );
-  }
-
-  if (user.isSuperAdmin && globalConfigMode) {
+  if (user?.isSuperAdmin && globalConfigMode) {
     return (
       <GlobalConfigStudio
         onExit={() => {
@@ -1328,14 +1425,16 @@ export function SpatialWorkbench() {
               />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowNewProject(true)}
-              title="新建项目"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#dde2ee] bg-white/92 text-[#475569] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setShowNewProject(true)}
+                title="新建项目"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#dde2ee] bg-white/92 text-[#475569] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
 
             {projectMenuOpen && (
               <div className="absolute left-0 top-[calc(100%+8px)] w-[264px] rounded-2xl border border-[#e2e8f0] bg-white p-1.5 shadow-xl">
@@ -1362,18 +1461,22 @@ export function SpatialWorkbench() {
                     )}
                   </button>
                 ))}
-                <div className="my-1 border-t border-[#f1f5f9]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProjectMenuOpen(false);
-                    setShowNewProject(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#3f76ff] hover:bg-[#eff4ff]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  新建项目空间
-                </button>
+                {user && (
+                  <>
+                    <div className="my-1 border-t border-[#f1f5f9]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProjectMenuOpen(false);
+                        setShowNewProject(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#3f76ff] hover:bg-[#eff4ff]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      新建项目空间
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -1428,7 +1531,7 @@ export function SpatialWorkbench() {
           );
         })()}
 
-        {user.isSuperAdmin && (
+        {user?.isSuperAdmin && (
           <div ref={inviteMenuRef} className="relative">
             <button
               type="button"
@@ -1463,35 +1566,37 @@ export function SpatialWorkbench() {
           </div>
         )}
 
-        <div ref={mcpMenuRef} className="relative">
-          <button
-            type="button"
-            onClick={() => void handleToggleMcpMenu()}
-            aria-label="接入本地 AI (MCP)"
-            title="接入本地 AI (MCP)"
-            data-testid="btn-mcp-connect"
-            className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
-              mcpMenuOpen
-                ? 'border-[#3f76ff] bg-[#eff4ff] text-[#2557d6]'
-                : 'border-[#dde2ee] bg-white/92 text-[#475569] hover:border-[#3f76ff] hover:text-[#3f76ff]'
-            }`}
-          >
-            <Plug className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
+        {user && (
+          <div ref={mcpMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => void handleToggleMcpMenu()}
+              aria-label="接入本地 AI (MCP)"
+              title="接入本地 AI (MCP)"
+              data-testid="btn-mcp-connect"
+              className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-xl transition ${
+                mcpMenuOpen
+                  ? 'border-[#3f76ff] bg-[#eff4ff] text-[#2557d6]'
+                  : 'border-[#dde2ee] bg-white/92 text-[#475569] hover:border-[#3f76ff] hover:text-[#3f76ff]'
+              }`}
+            >
+              <Plug className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
 
-          {mcpMenuOpen && (
-            <McpConnectPopover
-              user={user}
-              mcpToken={mcpToken}
-              loading={mcpLoading}
-              justCopiedPrompt={mcpJustCopied}
-              onCopyPromptAgain={async () => {
-                if (mcpToken) await copyMcpPromptWithToken(mcpToken, false);
-              }}
-              onRotateToken={handleRotateMcpToken}
-            />
-          )}
-        </div>
+            {mcpMenuOpen && (
+              <McpConnectPopover
+                user={user}
+                mcpToken={mcpToken}
+                loading={mcpLoading}
+                justCopiedPrompt={mcpJustCopied}
+                onCopyPromptAgain={async () => {
+                  if (mcpToken) await copyMcpPromptWithToken(mcpToken, false);
+                }}
+                onRotateToken={handleRotateMcpToken}
+              />
+            )}
+          </div>
+        )}
 
         {canAutoLayout && (
           <button
@@ -1521,7 +1626,7 @@ export function SpatialWorkbench() {
           </button>
         )}
 
-        {user.isSuperAdmin && (
+        {user?.isSuperAdmin && (
           <button
             type="button"
             onClick={() => setGlobalConfigMode(true)}
@@ -1533,47 +1638,58 @@ export function SpatialWorkbench() {
           </button>
         )}
 
-        <div ref={avatarMenuRef} className="relative">
+        {user ? (
+          <div ref={avatarMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAvatarMenuOpen((v) => !v)}
+              className="flex items-center gap-2 rounded-full border border-[#dde2ee] bg-white/92 py-1 pl-1.5 pr-3 text-xs shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff]/60"
+            >
+              <span
+                className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                style={{ backgroundColor: user.avatarColor }}
+              >
+                {user.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="hidden font-medium text-[#0f172a] sm:inline">{user.name}</span>
+            </button>
+
+            {avatarMenuOpen && (
+              <div className="absolute right-0 top-[calc(100%+8px)] w-[216px] rounded-2xl border border-[#e2e8f0] bg-white p-1.5 shadow-xl">
+                <div className="border-b border-[#f1f5f9] px-3 py-2">
+                  <div className="text-xs font-semibold text-[#0f172a]">{user.name}</div>
+                  <div className="text-[11px] text-[#64748b]">{user.email}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await studioApi.logout();
+                    setUser(null);
+                    setMcpToken(null);
+                    setActiveLocks([]);
+                    setAvatarMenuOpen(false);
+                    setInviteMenuOpen(false);
+                    setMcpMenuOpen(false);
+                  }}
+                  className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#dc2626] hover:bg-[#fef2f2]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  退出登录
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
           <button
             type="button"
-            onClick={() => setAvatarMenuOpen((v) => !v)}
-            className="flex items-center gap-2 rounded-full border border-[#dde2ee] bg-white/92 py-1 pl-1.5 pr-3 text-xs shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff]/60"
+            data-testid="btn-guest-login"
+            onClick={() => setShowLoginModal(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dde2ee] bg-white/92 px-3.5 text-xs font-medium text-[#0f172a] shadow-sm backdrop-blur-xl transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
           >
-            <span
-              className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold text-white"
-              style={{ backgroundColor: user.avatarColor }}
-            >
-              {user.name.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="hidden font-medium text-[#0f172a] sm:inline">{user.name}</span>
+            <LogIn className="h-3.5 w-3.5" />
+            <span>登录</span>
           </button>
-
-          {avatarMenuOpen && (
-            <div className="absolute right-0 top-[calc(100%+8px)] w-[216px] rounded-2xl border border-[#e2e8f0] bg-white p-1.5 shadow-xl">
-              <div className="border-b border-[#f1f5f9] px-3 py-2">
-                <div className="text-xs font-semibold text-[#0f172a]">{user.name}</div>
-                <div className="text-[11px] text-[#64748b]">{user.email}</div>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await studioApi.logout();
-                  setUser(null);
-                  setSnapshot(null);
-                  setMcpToken(null);
-                  setActiveLocks([]);
-                  setAvatarMenuOpen(false);
-                  setInviteMenuOpen(false);
-                  setMcpMenuOpen(false);
-                }}
-                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#dc2626] hover:bg-[#fef2f2]"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                退出登录
-              </button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* FULL-VIEWPORT ZOOMABLE SPATIAL LAYER */}
@@ -1800,7 +1916,7 @@ export function SpatialWorkbench() {
                 domains={snapshot.architecture.domains}
                 members={snapshot.meta.members}
                 conflicts={snapshot.conflicts}
-                currentUserName={user.name}
+                currentUserName={user?.name || '访客'}
                 spotlightMe={spotlightMe}
                 selectedTaskId={selectedTaskId}
                 workingTasks={workingBoards.has('tasks')}
@@ -1837,7 +1953,7 @@ export function SpatialWorkbench() {
                 contracts={snapshot.contracts}
                 recentEvents={snapshot.recentEvents}
                 tasks={snapshot.tasks}
-                currentUserName={user.name}
+                currentUserName={user?.name || '访客'}
                 working={workingBoards.has('mailbox') || workingEntityIds.has('mailbox')}
                 recentlyUpdated={updatedBoards.has('mailbox')}
                 onMarkRead={async (letterId) => {
@@ -1942,8 +2058,8 @@ export function SpatialWorkbench() {
         )}
       </main>
 
-      {/* PERSISTENT BOTTOM-CENTER COMMAND BAR (ZERO CHAT BUBBLES EVER!) */}
-      {snapshot && (
+      {/* PERSISTENT BOTTOM-CENTER COMMAND BAR (Authenticated Members Only; Pure Showcase for Public Viewers!) */}
+      {snapshot && user && (
         <SpatialMootDock
           slug={activeSlug}
           focusContext={focusContext}
@@ -1956,6 +2072,27 @@ export function SpatialWorkbench() {
           }}
           onSend={dispatchToMoot}
         />
+      )}
+
+      {/* Optional On-Demand Login Modal for Public Guests */}
+      {showLoginModal && !user && (
+        <div className="fixed inset-0 z-50 bg-white/95 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setShowLoginModal(false)}
+            aria-label="关闭登录"
+            className="fixed right-5 top-5 z-50 flex h-9 w-9 items-center justify-center rounded-full border border-[#e2e8f0] bg-white text-[#64748b] shadow-sm transition hover:text-[#0f172a]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <StudioLoginScreen
+            onSignedIn={(u) => {
+              setUser(u);
+              setShowLoginModal(false);
+              toast.success(`欢迎回来，${u.name}`);
+            }}
+          />
+        </div>
       )}
 
       {/* Create New Project Wizard */}
