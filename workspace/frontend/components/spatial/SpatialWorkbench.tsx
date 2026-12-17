@@ -42,6 +42,7 @@ import { SpatialArchitectureCanvas } from './SpatialArchitectureCanvas';
 import { SpatialPrdSpace } from './SpatialPrdSpace';
 import { SpatialMailboxSpace } from './SpatialMailboxSpace';
 import { SpatialBitbucketSpace } from './SpatialBitbucketSpace';
+import { SpatialEvalRunTheater } from './SpatialEvalRunTheater';
 import { SpatialMoleculeSpace } from './SpatialMoleculeSpace';
 import { SpatialMootDock, type SpatialAmbientNotice } from './SpatialMootDock';
 import { InviteMembersPopover } from './InviteMembersPopover';
@@ -596,6 +597,8 @@ export function SpatialWorkbench() {
           const node = snapshot?.topology?.nodes.find((n) => n.id === v.nodeId);
           return node?.title || 'Bitbucket';
         }
+        case 'bitbucket_eval':
+          return `PR #${v.prId} 自动化评测`;
         case 'molecule': {
           const node =
             snapshot?.topology?.nodes.find((n) => n.id === v.nodeId) ||
@@ -715,6 +718,19 @@ export function SpatialWorkbench() {
         scopeType: 'bitbucket',
         scopeId: currentView.nodeId,
         scopeLabel: node?.title || 'Bitbucket 代码仓库',
+        breadcrumb,
+      };
+    }
+
+    if (currentView.kind === 'bitbucket_eval') {
+      return {
+        canvasKind: 'bitbucket_eval',
+        canvasNodeId: currentView.nodeId,
+        canvasTitle: `PR #${currentView.prId} 自动化评测`,
+        canvasDepth: 2,
+        scopeType: 'bitbucket',
+        scopeId: currentView.nodeId,
+        scopeLabel: `PR #${currentView.prId} 自动化评测`,
         breadcrumb,
       };
     }
@@ -1852,9 +1868,34 @@ export function SpatialWorkbench() {
                 working={workingEntityIds.has(currentView.nodeId)}
                 recentlyUpdated={updatedEntityIds.has(currentView.nodeId)}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
+                onEnterEval={(prId, runId) =>
+                  pushView({
+                    kind: 'bitbucket_eval',
+                    nodeId: currentView.nodeId,
+                    prId,
+                    runId,
+                  })
+                }
                 onRefreshed={() => void refreshSnapshot(activeSlug)}
               />
             )}
+
+            {currentView.kind === 'bitbucket_eval' && (() => {
+              const bbSync =
+                (snapshot.connectorData?.[currentView.nodeId] as BitbucketSyncData) || null;
+              const prInfo =
+                bbSync?.pullRequests?.find((p) => p.id === currentView.prId) || null;
+              return (
+                <SpatialEvalRunTheater
+                  slug={activeSlug}
+                  nodeId={currentView.nodeId}
+                  prId={currentView.prId}
+                  initialRunId={currentView.runId}
+                  prInfo={prInfo}
+                  onTriggerMootPrompt={(prompt) => dispatchToMoot({ text: prompt })}
+                />
+              );
+            })()}
 
             {(currentView.kind === 'molecule' || currentView.kind === 'molecule_item') && (() => {
               const node = allDagNodes.find((n) => n.id === currentView.nodeId) || null;

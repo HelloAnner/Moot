@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   ExternalLink,
+  FlaskConical,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -16,7 +19,9 @@ import {
   KeyRound,
   Loader2,
   MessageSquare,
+  Play,
   RefreshCw,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   XCircle,
@@ -26,10 +31,14 @@ import type {
   BitbucketPullRequest,
   BitbucketReviewer,
   BitbucketSyncData,
+  EvalRunnerStatus,
+  PrEvalCaseSummary,
+  PrEvalRunSummary,
   SpatialFlowNode,
   TaskMemo,
 } from '@/lib/moot-studio-types';
-import { studioApi } from '@/lib/moot-studio-api';
+import { getStoredAuthToken, studioApi } from '@/lib/moot-studio-api';
+import { copyTextSafely } from '@/lib/copy-text';
 import { PlaneStatusIcon } from '../studio/PlaneStatusIcon';
 
 interface SpatialBitbucketSpaceProps {
@@ -40,10 +49,12 @@ interface SpatialBitbucketSpaceProps {
   working: boolean;
   recentlyUpdated: boolean;
   onEnterTask: (taskId: string) => void;
+  onEnterEval: (prId: string, runId?: string) => void;
   onRefreshed: () => void;
 }
 
 type PrFilterTab = 'ALL' | 'OPEN' | 'MERGED' | 'DECLINED';
+type DeliverySectionTab = 'pipeline' | 'activity';
 
 function formatRelativeTime(iso?: string): string {
   if (!iso) return '';
@@ -61,10 +72,19 @@ function formatRelativeTime(iso?: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+function formatDuration(ms?: number | null): string {
+  if (ms === null || ms === undefined || ms <= 0) return '';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const min = Math.floor(sec / 60);
+  const rem = Math.round(sec % 60);
+  return `${min}m${rem}s`;
+}
+
 function shortPersonName(name: string): string {
   const trimmed = (name || '').trim();
   if (!trimmed) return '未知';
-  // Prefer readable Chinese or short handle for patterns like "Levy.Xie-解安森"
   const hyphenParts = trimmed.split('-');
   if (hyphenParts.length === 2 && hyphenParts[1].trim()) {
     return hyphenParts[1].trim();
@@ -90,15 +110,15 @@ function previewInputHint(input: string, baseUrl: string, serverHostHint?: strin
     return '已识别完整自建 Bitbucket 地址 · 自动解析服务域名与仓库路径';
   }
   if (raw.includes('/')) {
-    if (baseUrl.trim()) {
-      return `简写路径 · 将请求 ${baseUrl.trim()}`;
-    }
-    if (serverHostHint) {
-      return `简写路径 · 将使用服务端默认地址（${serverHostHint}）`;
-    }
+    if (baseUrl.trim()) return `简写路径 · 将请求 ${baseUrl.trim()}`;
+    if (serverHostHint) return `简写路径 · 将使用服务端默认地址（${serverHostHint}）`;
     return '简写路径 · 未填服务地址时默认请求 Bitbucket Cloud';
   }
   return null;
+}
+
+function isEvalRunning(status?: string): boolean {
+  return status === 'queued' || status === 'merging' || status === 'preparing' || status === 'running';
 }
 
 export function SpatialBitbucketSpace({
@@ -109,6 +129,7 @@ export function SpatialBitbucketSpace({
   working,
   recentlyUpdated,
   onEnterTask,
+  onEnterEval,
   onRefreshed,
 }: SpatialBitbucketSpaceProps) {
   const nodeCfg = node?.config || {};
@@ -123,6 +144,7 @@ export function SpatialBitbucketSpace({
 
   const initialRepoInput = [nodeCfg.projectKey, nodeCfg.repoSlug].filter(Boolean).join('/');
 
+  const [sectionTab, setSectionTab] = useState<DeliverySectionTab>('pipeline');
   const [syncing, setSyncing] = useState(false);
   const [editingConfig, setEditingConfig] = useState(
     !nodeCfg.projectKey || !nodeCfg.repoSlug
@@ -137,10 +159,21 @@ export function SpatialBitbucketSpace({
   const [clearNodeToken, setClearNodeToken] = useState(false);
   const [username, setUsername] = useState<string>(nodeCfg.username || '');
   const [passwordInput, setPasswordInput] = useState<string>('');
+  const [autoEvalOnPrChange, setAutoEvalOnPrChange] = useState<boolean>(
+    Boolean(nodeCfg.autoEvalOnPrChange)
+  );
+  const [enableBuildStatus, setEnableBuildStatus] = useState<boolean>(
+    Boolean(nodeCfg.enableBitbucketBuildStatus)
+  );
 
   const [prFilter, setPrFilter] = useState<PrFilterTab>('ALL');
   const [showAllPrs, setShowAllPrs] = useState(false);
   const [showAllCommits, setShowAllCommits] = useState(false);
+
+  // Live PR Eval Gate state
+  const [runnerStatus, setRunnerStatus] = useState<EvalRunnerStatus | null>(null);
+  const [evalByPr, setEvalByPr] = useState<Record<string, PrEvalRunSummary>>({});
+  const [launchingPrIds, setLaunchingPrIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const cfg = node?.config || {};
@@ -149,10 +182,85 @@ export function SpatialBitbucketSpace({
     setBaseUrl(cfg.baseUrl || '');
     setDefaultBranch(cfg.defaultBranch || '');
     setUsername(cfg.username || '');
+    setAutoEvalOnPrChange(Boolean(cfg.autoEvalOnPrChange));
+    setEnableBuildStatus(Boolean(cfg.enableBitbucketBuildStatus));
     setTokenInput('');
     setPasswordInput('');
     setClearNodeToken(false);
-  }, [node?.id, node?.config?.projectKey, node?.config?.repoSlug, node?.config?.baseUrl, node?.config?.defaultBranch]);
+  }, [
+    node?.id,
+    node?.config?.projectKey,
+    node?.config?.repoSlug,
+    node?.config?.baseUrl,
+    node?.config?.defaultBranch,
+    node?.config?.autoEvalOnPrChange,
+    node?.config?.enableBitbucketBuildStatus,
+  ]);
+
+  const loadEvalOverview = useCallback(async () => {
+    if (!node?.id) return;
+    try {
+      const res = await studioApi.listNodeEvalRuns(slug, node.id);
+      setRunnerStatus(res.runnerStatus);
+      setEvalByPr(res.latestByPr || {});
+    } catch {
+      // ignore initial load error
+    }
+  }, [slug, node?.id]);
+
+  useEffect(() => {
+    void loadEvalOverview();
+  }, [loadEvalOverview]);
+
+  // Real-time SSE stream for PR Eval Gate nodes & inline mini case dots
+  useEffect(() => {
+    if (!node?.id) return;
+    const token = getStoredAuthToken();
+    const sseUrl = `/v1/events/stream?slug=${encodeURIComponent(slug)}${
+      token ? `&token=${encodeURIComponent(token)}` : ''
+    }`;
+    const es = new EventSource(sseUrl, { withCredentials: true });
+
+    es.addEventListener('eval_run_updated', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data);
+        if (data.slug !== slug || data.nodeId !== node.id || !data.run) return;
+        const incoming: PrEvalRunSummary = data.run;
+        setEvalByPr((prev) => ({ ...prev, [incoming.prId]: incoming }));
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('eval_case_updated', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data);
+        if (data.slug !== slug || data.nodeId !== node.id || !data.caseItem) return;
+        const item: PrEvalCaseSummary = data.caseItem;
+        setEvalByPr((prev) => {
+          const cur = prev[data.prId];
+          if (!cur || cur.id !== data.runId) return prev;
+          const idx = cur.cases.findIndex((c) => c.caseId === item.caseId);
+          const nextCases =
+            idx >= 0
+              ? cur.cases.map((c, i) => (i === idx ? item : c))
+              : [...cur.cases, item].sort((a, b) => a.ord - b.ord);
+          return {
+            ...prev,
+            [data.prId]: {
+              ...cur,
+              cases: nextCases,
+              summary: data.summary || cur.summary,
+            },
+          };
+        });
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => es.close();
+  }, [slug, node?.id]);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
@@ -169,6 +277,18 @@ export function SpatialBitbucketSpace({
     syncData?.counts?.declinedPrs ??
     prs.filter((p) => p.state.toUpperCase() === 'DECLINED').length;
 
+  const evalSummaryStats = useMemo(() => {
+    let running = 0;
+    let passed = 0;
+    let failed = 0;
+    for (const r of Object.values(evalByPr)) {
+      if (isEvalRunning(r.status)) running += 1;
+      else if (r.status === 'passed') passed += 1;
+      else if (r.status === 'failed' || r.status === 'conflict' || r.status === 'error') failed += 1;
+    }
+    return { running, passed, failed };
+  }, [evalByPr]);
+
   const filteredPrs = useMemo(() => {
     if (prFilter === 'ALL') return prs;
     return prs.filter((p) => p.state.toUpperCase() === prFilter);
@@ -183,19 +303,23 @@ export function SpatialBitbucketSpace({
   }
 
   const visiblePrs = showAllPrs ? filteredPrs : filteredPrs.slice(0, 12);
-  const visibleCommits = showAllCommits ? commits : commits.slice(0, 10);
-
+  const visibleCommits = showAllCommits ? commits : commits.slice(0, 12);
   const repoDisplayText = formatRepoTitle(
     syncData?.repoDisplay || initialRepoInput || node.subtitle
   );
   const browseUrl = syncData?.browseUrl || syncData?.repo?.browseUrl;
   const inputHint = previewInputHint(repoInput, baseUrl, serverDefaultBaseUrlHint);
+  const webhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/v1/webhooks/bitbucket/${encodeURIComponent(slug)}/${encodeURIComponent(node.id)}`
+      : `/v1/webhooks/bitbucket/${slug}/${node.id}`;
 
   const handleSync = async () => {
     setSyncing(true);
     try {
       const res = await studioApi.syncConnector(slug, node.id);
       onRefreshed();
+      void loadEvalOverview();
       if (res.data?.status === 'connected') {
         toast.success(res.data.message || '同步完成');
       } else if (res.data?.status === 'error') {
@@ -224,6 +348,8 @@ export function SpatialBitbucketSpace({
         repoUrl: cleanedRepo,
         baseUrl: baseUrl.trim(),
         defaultBranch: defaultBranch.trim(),
+        autoEvalOnPrChange,
+        enableBitbucketBuildStatus: enableBuildStatus,
         ...(clearNodeToken ? { clearToken: true } : {}),
         ...(tokenInput.trim() ? { token: tokenInput.trim() } : {}),
         ...(username.trim() ? { username: username.trim() } : { username: '' }),
@@ -253,6 +379,29 @@ export function SpatialBitbucketSpace({
     }
   };
 
+  const handleTriggerPrEval = async (
+    e: React.MouseEvent,
+    pr: BitbucketPullRequest,
+    tierMode: 'diff' | 'full' = 'diff'
+  ) => {
+    e.stopPropagation();
+    setLaunchingPrIds((prev) => new Set([...prev, pr.id]));
+    try {
+      const res = await studioApi.triggerPrEvalRun(slug, node.id, pr.id, { tierMode });
+      setEvalByPr((prev) => ({ ...prev, [pr.id]: res.run }));
+      setRunnerStatus(res.runnerStatus);
+      toast.success(`已拦截 PR #${pr.id}，正在合并态代码上执行 E2E`);
+    } catch (err: any) {
+      toast.error(err?.message || `触发 PR #${pr.id} 评测失败`);
+    } finally {
+      setLaunchingPrIds((prev) => {
+        const next = new Set(prev);
+        next.delete(pr.id);
+        return next;
+      });
+    }
+  };
+
   const renderTaskPills = (ids: string[]) => {
     if (!ids.length) return null;
     return (
@@ -263,13 +412,16 @@ export function SpatialBitbucketSpace({
             <button
               key={tid}
               type="button"
-              onClick={() => onEnterTask(tid)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEnterTask(tid);
+              }}
               className="inline-flex items-center gap-1 rounded-full border border-[#e2e8f0] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#334155] transition hover:border-[#0891b2] hover:text-[#0891b2]"
             >
               {t && <PlaneStatusIcon status={t.status} className="h-2.5 w-2.5" />}
               <span className="font-studio-mono whitespace-nowrap">{tid}</span>
               {t && (
-                <span className="max-w-[160px] truncate text-[#64748b]">
+                <span className="max-w-[140px] truncate text-[#64748b]">
                   {t.handwritten_summary}
                 </span>
               )}
@@ -286,7 +438,7 @@ export function SpatialBitbucketSpace({
     const approvedCount = reviewers.filter(
       (r) => r.approved || r.status === 'APPROVED'
     ).length;
-    const visible = reviewers.slice(0, 5);
+    const visible = reviewers.slice(0, 4);
     const extra = Math.max(0, reviewers.length - visible.length);
 
     return (
@@ -304,28 +456,18 @@ export function SpatialBitbucketSpace({
             : needsWork
             ? 'bg-[#f59e0b]'
             : 'bg-[#cbd5e1]';
-          const titleText = `${rv.name} · ${
-            isApproved ? '已批准' : needsWork ? '需修改' : '待评审'
-          }`;
           return (
             <span
               key={`${rv.slug || rv.name}-${idx}`}
-              title={titleText}
               className="inline-flex items-center gap-1 rounded-full border border-[#eef2f6] bg-white px-2 py-0.5 text-[10.5px] text-[#475569]"
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
-              <span className="max-w-[84px] truncate">{shortPersonName(rv.name)}</span>
+              <span className="max-w-[78px] truncate">{shortPersonName(rv.name)}</span>
             </span>
           );
         })}
         {extra > 0 && (
-          <span
-            title={reviewers
-              .slice(5)
-              .map((r) => `${r.name} (${r.status})`)
-              .join('、')}
-            className="rounded-full bg-[#f8fafc] px-1.5 py-0.5 text-[10px] text-[#64748b] tabular-nums"
-          >
+          <span className="rounded-full bg-[#f8fafc] px-1.5 py-0.5 text-[10px] text-[#64748b] tabular-nums">
             +{extra}
           </span>
         )}
@@ -361,7 +503,7 @@ export function SpatialBitbucketSpace({
 
   return (
     <div className="spatial-universe moot-scroll relative h-full w-full overflow-y-auto px-6 pb-40 pt-20">
-      <div className="mx-auto max-w-[1100px] space-y-6">
+      <div className="mx-auto max-w-[1180px] space-y-6">
         {/* Top Floating Repository Sheet — Pure Swan Song Restraint */}
         <section
           data-working={working ? 'true' : 'false'}
@@ -408,6 +550,27 @@ export function SpatialBitbucketSpace({
                       : status === 'error'
                       ? '连接异常'
                       : '待绑定仓库'}
+                  </span>
+
+                  {/* Live Eval Runner Heartbeat Pill */}
+                  <span
+                    title={
+                      runnerStatus?.online
+                        ? `Eval Runner 在线 · ${runnerStatus.runners[0]?.host} (并发 ${runnerStatus.runners[0]?.concurrency})`
+                        : 'Eval Runner 未连接，请检查 moss-dev-2 eval-runner 容器'
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                      runnerStatus?.online
+                        ? 'border-[#dbeafe] bg-[#eff6ff] text-[#1d4ed8]'
+                        : 'border-[#e2e8f0] bg-[#f8fafc] text-[#64748b]'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        runnerStatus?.online ? 'bg-[#3f76ff]' : 'bg-[#cbd5e1]'
+                      }`}
+                    />
+                    {runnerStatus?.online ? 'E2E Runner 在线' : 'E2E Runner 待机'}
                   </span>
                 </div>
 
@@ -461,7 +624,7 @@ export function SpatialBitbucketSpace({
                 }`}
               >
                 <Settings2 className="h-3.5 w-3.5" />
-                绑定配置
+                绑定与门禁
               </button>
               <button
                 type="button"
@@ -479,7 +642,7 @@ export function SpatialBitbucketSpace({
             </div>
           </div>
 
-          {/* Economist-style Quiet Metric Strip */}
+          {/* Economist-style Quiet Metric Strip + View Mode Toggle */}
           {status === 'connected' && (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#f1f5f9] pt-4">
               <div className="flex flex-wrap items-center gap-x-7 gap-y-2">
@@ -493,42 +656,72 @@ export function SpatialBitbucketSpace({
                   <span className="font-studio-mono text-lg font-semibold text-[#0f172a] tabular-nums">
                     {mergedPrsCount}
                   </span>
-                  <span className="text-[11.5px] text-[#64748b]">已合并 PR</span>
+                  <span className="text-[11.5px] text-[#64748b]">已合并</span>
                 </div>
                 <div className="flex items-baseline gap-2">
-                  <span className="font-studio-mono text-lg font-semibold text-[#0f172a] tabular-nums">
-                    {branches.length}
+                  <span className="font-studio-mono text-lg font-semibold text-[#047857] tabular-nums">
+                    {evalSummaryStats.passed}
                   </span>
-                  <span className="text-[11.5px] text-[#64748b]">活跃分支</span>
+                  <span className="text-[11.5px] text-[#64748b]">门禁通过</span>
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-studio-mono text-lg font-semibold text-[#0f172a] tabular-nums">
-                    {commits.length}
-                  </span>
-                  <span className="text-[11.5px] text-[#64748b]">最近提交</span>
-                </div>
+                {evalSummaryStats.running > 0 && (
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-studio-mono text-lg font-semibold text-[#3f76ff] tabular-nums">
+                      {evalSummaryStats.running}
+                    </span>
+                    <span className="text-[11.5px] text-[#64748b]">评测中</span>
+                  </div>
+                )}
+                {evalSummaryStats.failed > 0 && (
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-studio-mono text-lg font-semibold text-[#e11d48] tabular-nums">
+                      {evalSummaryStats.failed}
+                    </span>
+                    <span className="text-[11.5px] text-[#64748b]">阻塞拦截</span>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[11px] text-[#94a3b8]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#10b981]" />
-                <span>
-                  {hasNodeToken
-                    ? '节点独立凭证'
-                    : usingServerToken
-                    ? '服务端 Bearer Token'
-                    : '匿名访问'}
-                </span>
-                {serverDefaultBaseUrlHint && syncData?.mode === 'server' && (
-                  <>
-                    <span>·</span>
-                    <span className="font-studio-mono">{serverDefaultBaseUrlHint}</span>
-                  </>
-                )}
+              <div className="flex items-center gap-3">
+                <div className="inline-flex items-center rounded-full border border-[#e2e8f0] bg-[#f8fafc] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSectionTab('pipeline')}
+                    className={`rounded-full px-3 py-1 font-medium transition ${
+                      sectionTab === 'pipeline'
+                        ? 'bg-white text-[#0f172a] shadow-xs'
+                        : 'text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    PR 门禁流
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSectionTab('activity')}
+                    className={`rounded-full px-3 py-1 font-medium transition ${
+                      sectionTab === 'activity'
+                        ? 'bg-white text-[#0f172a] shadow-xs'
+                        : 'text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    分支与提交 ({branches.length})
+                  </button>
+                </div>
+
+                <div className="hidden items-center gap-1.5 text-[11px] text-[#94a3b8] sm:flex">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#10b981]" />
+                  <span>
+                    {hasNodeToken
+                      ? '节点凭证'
+                      : usingServerToken
+                      ? '服务端 Bearer'
+                      : '匿名访问'}
+                  </span>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Quiet Left-Bar Diagnostic Callout on Error (Zero Raw HTML!) */}
           {status === 'error' && syncData?.message && (
             <div className="mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border-l-2 border-[#e11d48] bg-[#fff1f2]/55 px-4 py-3 text-xs text-[#9f1239]">
               <div className="flex items-start gap-2 leading-relaxed">
@@ -547,7 +740,7 @@ export function SpatialBitbucketSpace({
             </div>
           )}
 
-          {/* Serene Inline Binding Configuration Sheet */}
+          {/* Serene Inline Binding + Eval Gate Interception Configuration Sheet */}
           {editingConfig && (
             <form
               onSubmit={(e) => void handleSaveConfig(e)}
@@ -567,7 +760,7 @@ export function SpatialBitbucketSpace({
                     type="text"
                     value={repoInput}
                     onChange={(e) => setRepoInput(e.target.value)}
-                    placeholder="如 PROJECT/repo、~username/repo 或粘贴完整 Bitbucket 仓库链接"
+                    placeholder="如 FX/fx-agent 或粘贴完整 Bitbucket 仓库链接"
                     className="font-studio-mono w-full rounded-xl border border-[#e2e8f0] bg-[#fafbfc] px-3.5 py-2.5 text-xs text-[#0f172a] transition focus:border-[#0f172a] focus:bg-white focus:outline-none"
                   />
                   {inputHint && (
@@ -648,7 +841,66 @@ export function SpatialBitbucketSpace({
                 </label>
               </div>
 
-              {/* Optional Advanced Row (Default branch & Basic Auth) */}
+              {/* Eval Gate Automation Settings */}
+              <div className="rounded-xl border border-[#eef2f6] bg-[#fafbfc] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#0f172a]">
+                    PR 合并态自动化评测门禁策略
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await copyTextSafely(webhookUrl);
+                      toast.success('已复制 Bitbucket Server Webhook 拦截地址');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#e2e8f0] bg-white px-2.5 py-1 text-[10.5px] font-medium text-[#475569] transition hover:border-[#3f76ff] hover:text-[#3f76ff]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    复制 Webhook 地址
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={autoEvalOnPrChange}
+                      onChange={(e) => setAutoEvalOnPrChange(e.target.checked)}
+                      className="mt-0.5 rounded border-[#cbd5e1]"
+                    />
+                    <span>
+                      <span className="block font-medium text-[#0f172a]">
+                        同步时自动拦截变更 PR
+                      </span>
+                      <span className="text-[11px] text-[#64748b]">
+                        检测到 Open PR 有新提交或目标分支前进时自动启动合并态 E2E
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={enableBuildStatus}
+                      onChange={(e) => setEnableBuildStatus(e.target.checked)}
+                      className="mt-0.5 rounded border-[#cbd5e1]"
+                    />
+                    <span>
+                      <span className="block font-medium text-[#0f172a]">
+                        回写 Bitbucket Build Status
+                      </span>
+                      <span className="text-[11px] text-[#64748b]">
+                        评测完成后将通过/拦截灯号写回 Bitbucket PR 页面
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="font-studio-mono truncate rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-[10.5px] text-[#64748b]">
+                  Webhook: {webhookUrl}
+                </div>
+              </div>
+
               <div>
                 <button
                   type="button"
@@ -724,17 +976,20 @@ export function SpatialBitbucketSpace({
           )}
         </section>
 
-        {/* Two-Column Gallery Canvas: Pull Requests + Branch/Commit Pulse */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr]">
-          {/* Left Sheet: Pull Requests */}
-          <section className="spatial-card-swan rounded-2xl p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f1f5f9] pb-4">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0f172a]">
-                <GitPullRequest className="h-4 w-4 text-[#0891b2]" strokeWidth={1.7} />
-                Pull Requests
+        {/* SECTION 1: Spatial PR Node ──▶ Eval Gate Node Pipeline */}
+        {sectionTab === 'pipeline' ? (
+          <div className="space-y-4">
+            {/* Serene Filter & Legend Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#475569]">
+                <GitPullRequest className="h-3.5 w-3.5 text-[#0891b2]" />
+                <span>PR 变更节点</span>
+                <span className="text-[#cbd5e1]">──▶</span>
+                <FlaskConical className="h-3.5 w-3.5 text-[#3f76ff]" />
+                <span>合并态 E2E 自动化测试节点（点击查看实时用例）</span>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 rounded-full border border-[#e2e8f0]/80 bg-white/85 p-0.5 backdrop-blur">
                 {(
                   [
                     { key: 'ALL', label: '全部', count: prs.length },
@@ -770,100 +1025,370 @@ export function SpatialBitbucketSpace({
               </div>
             </div>
 
-            <div className="divide-y divide-[#f1f5f9]">
-              {visiblePrs.map((pr) => (
-                <article
-                  key={pr.id}
-                  className="-mx-2 rounded-xl px-2 py-3.5 transition hover:bg-[#fafbfc]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {renderPrStatePill(pr.state)}
-                        <span className="font-studio-mono shrink-0 text-[11px] text-[#94a3b8]">
-                          #{pr.id}
-                        </span>
-                        {pr.url ? (
-                          <a
-                            href={pr.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={pr.title}
-                            className="truncate text-[13px] font-medium text-[#0f172a] transition hover:text-[#0891b2]"
-                          >
-                            {pr.title}
-                          </a>
-                        ) : (
-                          <span
-                            title={pr.title}
-                            className="truncate text-[13px] font-medium text-[#0f172a]"
-                          >
-                            {pr.title}
+            {/* Paired Spatial Pipeline Rows: [PR Node] ~~~flow~~~> [Eval Gate Node] */}
+            <div className="space-y-4">
+              {visiblePrs.map((pr) => {
+                const evalRun = evalByPr[pr.id] || null;
+                const evalActive = isEvalRunning(evalRun?.status);
+                const launching = launchingPrIds.has(pr.id);
+                const cases = evalRun?.cases || [];
+                const total = evalRun?.summary?.total ?? cases.length;
+                const passed =
+                  evalRun?.summary?.passed ?? cases.filter((c) => c.status === 'passed').length;
+                const failed =
+                  evalRun?.summary?.failed ?? cases.filter((c) => c.status === 'failed').length;
+
+                const pipeColor = evalActive
+                  ? '#3f76ff'
+                  : evalRun?.status === 'passed'
+                  ? '#10b981'
+                  : evalRun?.status === 'failed' || evalRun?.status === 'error'
+                  ? '#e11d48'
+                  : evalRun?.status === 'conflict'
+                  ? '#f59e0b'
+                  : '#cbd5e1';
+
+                return (
+                  <div
+                    key={pr.id}
+                    className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1.28fr_88px_1fr] lg:gap-0"
+                  >
+                    {/* LEFT NODE: PR Spatial Card */}
+                    <article className="spatial-card-swan group relative flex flex-col justify-between rounded-2xl px-5 py-4 transition hover:border-[#cbd5e1]">
+                      <div>
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            {renderPrStatePill(pr.state)}
+                            <span className="font-studio-mono shrink-0 text-[11px] font-semibold text-[#64748b]">
+                              #{pr.id}
+                            </span>
+                            {pr.url ? (
+                              <a
+                                href={pr.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={pr.title}
+                                className="truncate text-[13.5px] font-semibold text-[#0f172a] transition hover:text-[#0891b2]"
+                              >
+                                {pr.title}
+                              </a>
+                            ) : (
+                              <span
+                                title={pr.title}
+                                className="truncate text-[13.5px] font-semibold text-[#0f172a]"
+                              >
+                                {pr.title}
+                              </span>
+                            )}
+                          </div>
+
+                          {pr.url && (
+                            <a
+                              href={pr.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="在 Bitbucket 打开此 PR"
+                              className="shrink-0 rounded-lg p-1 text-[#94a3b8] transition hover:bg-[#f1f5f9] hover:text-[#0891b2]"
+                            >
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#64748b]">
+                          <span className="font-studio-mono max-w-[240px] truncate text-[#334155]">
+                            {pr.sourceBranch}
                           </span>
-                        )}
+                          <span className="text-[#cbd5e1]">→</span>
+                          <span className="font-studio-mono text-[#334155]">{pr.targetBranch}</span>
+                          {pr.sourceCommit && (
+                            <>
+                              <span className="text-[#cbd5e1]">·</span>
+                              <span className="font-studio-mono rounded bg-[#f8fafc] px-1.5 py-0.2 text-[10px] text-[#64748b]">
+                                {pr.sourceCommit.slice(0, 7)}
+                              </span>
+                            </>
+                          )}
+                          <span className="text-[#cbd5e1]">·</span>
+                          <span>{shortPersonName(pr.author)}</span>
+                          {pr.updatedAt && (
+                            <>
+                              <span className="text-[#cbd5e1]">·</span>
+                              <span className="tabular-nums text-[#94a3b8]">
+                                {formatRelativeTime(pr.updatedAt)}
+                              </span>
+                            </>
+                          )}
+                          {typeof pr.commentCount === 'number' && pr.commentCount > 0 && (
+                            <>
+                              <span className="text-[#cbd5e1]">·</span>
+                              <span className="inline-flex items-center gap-1 tabular-nums text-[#94a3b8]">
+                                <MessageSquare className="h-3 w-3" />
+                                {pr.commentCount}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#64748b]">
-                        <span className="font-studio-mono max-w-[240px] truncate text-[#475569]">
-                          {pr.sourceBranch}
-                        </span>
-                        <span className="text-[#cbd5e1]">→</span>
-                        <span className="font-studio-mono text-[#475569]">{pr.targetBranch}</span>
-                        <span className="text-[#cbd5e1]">·</span>
-                        <span>{shortPersonName(pr.author)}</span>
-                        {pr.updatedAt && (
-                          <>
-                            <span className="text-[#cbd5e1]">·</span>
-                            <span className="tabular-nums text-[#94a3b8]">
-                              {formatRelativeTime(pr.updatedAt)}
-                            </span>
-                          </>
-                        )}
-                        {typeof pr.commentCount === 'number' && pr.commentCount > 0 && (
-                          <>
-                            <span className="text-[#cbd5e1]">·</span>
-                            <span className="inline-flex items-center gap-1 tabular-nums text-[#94a3b8]">
-                              <MessageSquare className="h-3 w-3" />
-                              {pr.commentCount}
-                            </span>
-                          </>
-                        )}
+                      <div>
+                        {renderReviewerBadges(pr.reviewers)}
+                        {renderTaskPills(pr.linkedTaskIds)}
                       </div>
+                    </article>
 
-                      {renderReviewerBadges(pr.reviewers)}
-                      {renderTaskPills(pr.linkedTaskIds)}
+                    {/* CENTER CONNECTOR: Animated Swan Song Bezier Flow Pipe */}
+                    <div className="hidden items-center justify-center lg:flex" aria-hidden="true">
+                      <svg width="88" height="56" viewBox="0 0 88 56" className="overflow-visible">
+                        <defs>
+                          <marker
+                            id={`arrow-pr-${pr.id}`}
+                            viewBox="0 0 10 10"
+                            refX="8"
+                            refY="5"
+                            markerWidth="5.5"
+                            markerHeight="5.5"
+                            orient="auto-start-reverse"
+                          >
+                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={pipeColor} />
+                          </marker>
+                        </defs>
+                        <path
+                          d="M 2 28 C 28 28, 56 28, 82 28"
+                          fill="none"
+                          stroke={pipeColor}
+                          strokeWidth={evalActive ? 2 : 1.5}
+                          strokeDasharray={evalActive ? '6 5' : evalRun ? undefined : '4 4'}
+                          markerEnd={`url(#arrow-pr-${pr.id})`}
+                          className={evalActive ? 'animate-pulse' : ''}
+                        />
+                        {evalActive && (
+                          <circle r="3" fill="#3f76ff">
+                            <animateMotion
+                              dur="1.4s"
+                              repeatCount="indefinite"
+                              path="M 2 28 C 28 28, 56 28, 82 28"
+                            />
+                          </circle>
+                        )}
+                        <g transform="translate(44, 15)">
+                          <rect
+                            x="-26"
+                            y="-9"
+                            width="52"
+                            height="16"
+                            rx="8"
+                            fill="#ffffff"
+                            stroke="#e2e8f0"
+                            strokeWidth="1"
+                          />
+                          <text
+                            x="0"
+                            y="2"
+                            textAnchor="middle"
+                            fontSize="9"
+                            fill={evalActive ? '#2563eb' : '#64748b'}
+                            fontFamily="ui-monospace, SFMono-Regular, monospace"
+                          >
+                            {evalActive ? '合并评测' : evalRun?.mergeCommit ? evalRun.mergeCommit.slice(0, 6) : 'E2E拦截'}
+                          </text>
+                        </g>
+                      </svg>
                     </div>
 
-                    {pr.url && (
-                      <a
-                        href={pr.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="在 Bitbucket 打开此 PR"
-                        className="mt-0.5 shrink-0 rounded-lg p-1.5 text-[#94a3b8] transition hover:bg-white hover:text-[#0891b2]"
-                      >
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </a>
-                    )}
+                    {/* RIGHT NODE: Paired Automated E2E Test Gate Node */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      data-testid={`eval-gate-node-${pr.id}`}
+                      onClick={() => onEnterEval(pr.id, evalRun?.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onEnterEval(pr.id, evalRun?.id);
+                        }
+                      }}
+                      className={`spatial-card-swan group relative flex cursor-pointer flex-col justify-between rounded-2xl px-5 py-4 transition hover:-translate-y-0.5 hover:border-[#3f76ff]/45 ${
+                        evalActive
+                          ? 'spatial-node-working border-[#3f76ff]/45'
+                          : evalRun?.status === 'failed' || evalRun?.status === 'error'
+                          ? 'border-[#fecdd3]'
+                          : evalRun?.status === 'passed'
+                          ? 'border-[#a7f3d0]/80'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border ${
+                              evalActive
+                                ? 'border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb]'
+                                : evalRun?.status === 'passed'
+                                ? 'border-[#a7f3d0] bg-[#ecfdf5] text-[#047857]'
+                                : evalRun?.status === 'failed' || evalRun?.status === 'error'
+                                ? 'border-[#fecdd3] bg-[#fff1f2] text-[#be123c]'
+                                : evalRun?.status === 'conflict'
+                                ? 'border-[#fde68a] bg-[#fffbeb] text-[#b45309]'
+                                : 'border-[#e2e8f0] bg-[#f8fafc] text-[#64748b]'
+                            }`}
+                          >
+                            {evalActive ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : evalRun?.status === 'passed' ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : evalRun?.status === 'failed' || evalRun?.status === 'error' ? (
+                              <XCircle className="h-3.5 w-3.5" />
+                            ) : evalRun?.status === 'conflict' ? (
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                            ) : (
+                              <FlaskConical className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[12.5px] font-semibold text-[#0f172a]">
+                                自动化 E2E 门禁
+                              </span>
+                              {evalRun && (
+                                <span
+                                  className={`rounded-full px-1.5 py-0.2 text-[9.5px] font-medium ${
+                                    evalActive
+                                      ? 'bg-[#eff6ff] text-[#1d4ed8]'
+                                      : evalRun.status === 'passed'
+                                      ? 'bg-[#ecfdf5] text-[#047857]'
+                                      : evalRun.status === 'failed' || evalRun.status === 'error'
+                                      ? 'bg-[#fff1f2] text-[#be123c]'
+                                      : evalRun.status === 'conflict'
+                                      ? 'bg-[#fffbeb] text-[#b45309]'
+                                      : 'bg-[#f1f5f9] text-[#64748b]'
+                                  }`}
+                                >
+                                  {evalRun.status === 'queued'
+                                    ? '排队中'
+                                    : evalRun.status === 'merging'
+                                    ? '合并试跑中'
+                                    : evalRun.status === 'preparing'
+                                    ? '编译准备中'
+                                    : evalRun.status === 'running'
+                                    ? `运行中 ${passed + failed}/${total}`
+                                    : evalRun.status === 'passed'
+                                    ? `通过 ${passed}/${total}`
+                                    : evalRun.status === 'failed'
+                                    ? `拦截 ${failed} 失败`
+                                    : evalRun.status === 'conflict'
+                                    ? '合并冲突'
+                                    : evalRun.status === 'canceled'
+                                    ? '已中止'
+                                    : '异常'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-[#64748b]">
+                              {evalRun
+                                ? evalRun.phaseMessage || '点击查看实时用例与轨迹'
+                                : '未执行 · 点击运行将拉取合并态代码实测'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={launching || evalActive}
+                          data-testid={`btn-run-eval-${pr.id}`}
+                          onClick={(e) => void handleTriggerPrEval(e, pr, 'diff')}
+                          title={evalRun ? '重新执行合并态 E2E' : '启动合并态 E2E 测试'}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            evalActive
+                              ? 'border-[#dbeafe] bg-[#eff6ff] text-[#2563eb]'
+                              : 'border-[#e2e8f0] bg-white text-[#334155] hover:border-[#0f172a] hover:bg-[#0f172a] hover:text-white'
+                          } disabled:opacity-55`}
+                        >
+                          {launching || evalActive ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : evalRun ? (
+                            <RotateCcw className="h-3 w-3" />
+                          ) : (
+                            <Play className="h-3 w-3" />
+                          )}
+                          <span>{evalActive ? '运行中' : evalRun ? '重跑' : '运行 E2E'}</span>
+                        </button>
+                      </div>
+
+                      {/* Live Mini Case Dots Strip + Timing Footer */}
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#f1f5f9] pt-2.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {cases.length > 0 ? (
+                            cases.slice(0, 10).map((c) => (
+                              <span
+                                key={c.caseId}
+                                title={`${c.caseId} ${c.title} (${c.status})`}
+                                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-studio-mono text-[9.5px] ${
+                                  c.status === 'passed'
+                                    ? 'bg-[#ecfdf5] text-[#047857]'
+                                    : c.status === 'failed'
+                                    ? 'bg-[#fff1f2] text-[#be123c]'
+                                    : c.status === 'running'
+                                    ? 'bg-[#eff6ff] text-[#1d4ed8] animate-pulse'
+                                    : 'bg-[#f8fafc] text-[#94a3b8]'
+                                }`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    c.status === 'passed'
+                                      ? 'bg-[#10b981]'
+                                      : c.status === 'failed'
+                                      ? 'bg-[#e11d48]'
+                                      : c.status === 'running'
+                                      ? 'bg-[#3f76ff]'
+                                      : 'bg-[#cbd5e1]'
+                                  }`}
+                                />
+                                {c.caseId.replace(/^E2E-/, '')}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[10.5px] text-[#94a3b8]">
+                              {evalActive
+                                ? '正在合成合并态并路由用例…'
+                                : '点击节点进入实时 Case 剧场'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5 text-[10.5px] text-[#64748b]">
+                          {evalRun?.summary?.durationMs ? (
+                            <span className="font-studio-mono tabular-nums text-[#94a3b8]">
+                              {formatDuration(evalRun.summary.durationMs)}
+                            </span>
+                          ) : null}
+                          <span className="inline-flex items-center gap-0.5 font-medium text-[#3f76ff] opacity-85 transition group-hover:opacity-100">
+                            详情
+                            <ArrowUpRight className="h-3 w-3" />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </article>
-              ))}
+                );
+              })}
 
               {visiblePrs.length === 0 && (
-                <div className="py-12 text-center text-xs text-[#94a3b8]">
+                <div className="spatial-card-swan rounded-2xl py-14 text-center text-xs text-[#94a3b8]">
                   {status === 'connected'
                     ? '当前筛选条件下暂无 Pull Request'
-                    : '绑定并同步仓库后，此处将实时展示 Open / Merged Pull Requests 与评审进度'}
+                    : '绑定并同步仓库后，此处将呈现 PR 节点与配对的合并态 E2E 自动化测试门禁'}
                 </div>
               )}
             </div>
 
             {filteredPrs.length > 12 && (
-              <div className="mt-3 border-t border-[#f1f5f9] pt-3 text-center">
+              <div className="pt-1 text-center">
                 <button
                   type="button"
                   onClick={() => setShowAllPrs((v) => !v)}
-                  className="text-xs font-medium text-[#64748b] transition hover:text-[#0f172a]"
+                  className="rounded-full border border-[#e2e8f0] bg-white px-4 py-1.5 text-xs font-medium text-[#64748b] transition hover:border-[#94a3b8] hover:text-[#0f172a]"
                 >
                   {showAllPrs
                     ? '收起部分 PR'
@@ -871,11 +1396,10 @@ export function SpatialBitbucketSpace({
                 </button>
               </div>
             )}
-          </section>
-
-          {/* Right Column: Active Branches & Recent Commits */}
-          <div className="space-y-6">
-            {/* Active Branches */}
+          </div>
+        ) : (
+          /* SECTION 2: Active Branches & Recent Commits */
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="spatial-card-swan rounded-2xl p-6">
               <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-3.5">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0f172a]">
@@ -888,7 +1412,7 @@ export function SpatialBitbucketSpace({
               </div>
 
               <div className="mt-2 divide-y divide-[#f1f5f9]">
-                {branches.slice(0, 10).map((b) => (
+                {branches.slice(0, 15).map((b) => (
                   <div key={b.name} className="py-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
@@ -947,7 +1471,6 @@ export function SpatialBitbucketSpace({
               </div>
             </section>
 
-            {/* Recent Commits */}
             <section className="spatial-card-swan rounded-2xl p-6">
               <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-3.5">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0f172a]">
@@ -1003,7 +1526,7 @@ export function SpatialBitbucketSpace({
                 )}
               </div>
 
-              {commits.length > 10 && (
+              {commits.length > 12 && (
                 <div className="mt-2 border-t border-[#f1f5f9] pt-2.5 text-center">
                   <button
                     type="button"
@@ -1016,7 +1539,7 @@ export function SpatialBitbucketSpace({
               )}
             </section>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

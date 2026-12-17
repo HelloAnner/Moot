@@ -154,7 +154,9 @@ export function SpatialMootDock({
       case 'mailbox':
         return '修订共享接口契约或向成员投递通知…';
       case 'bitbucket':
-        return `绑定或同步「${focusContext.scopeLabel}」仓库的分支与 PR…`;
+        return focusContext.canvasKind === 'bitbucket_eval'
+          ? `向 Moot 提问「${focusContext.scopeLabel}」的失败根因或修复方案…`
+          : `绑定或同步「${focusContext.scopeLabel}」仓库的分支与 PR…`;
       case 'molecule':
         return `向 Moot 下达「${focusContext.scopeLabel}」的更新指令…`;
       case 'molecule_item':

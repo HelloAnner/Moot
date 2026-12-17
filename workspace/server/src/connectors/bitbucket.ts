@@ -14,6 +14,9 @@ export interface BitbucketPullRequest {
   author: string;
   sourceBranch: string;
   targetBranch: string;
+  sourceCommit?: string;
+  targetCommit?: string;
+  mergeOutcome?: string;
   url?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -899,6 +902,16 @@ export function normalizeBitbucketConfigForStorage(
     if (v === "cloud" || v === "server") merged.provider = v;
     else delete merged.provider;
   }
+  if (Object.prototype.hasOwnProperty.call(incomingConfig, "autoEvalOnPrChange")) {
+    merged.autoEvalOnPrChange = Boolean(incomingConfig.autoEvalOnPrChange);
+  }
+  if (Object.prototype.hasOwnProperty.call(incomingConfig, "enableBitbucketBuildStatus")) {
+    merged.enableBitbucketBuildStatus = Boolean(incomingConfig.enableBitbucketBuildStatus);
+  }
+  if (Object.prototype.hasOwnProperty.call(incomingConfig, "evalDefaultTier")) {
+    const t = String(incomingConfig.evalDefaultTier || "").trim().toLowerCase();
+    merged.evalDefaultTier = t === "full" ? "full" : "diff";
+  }
 
   // Handle secret inputs without ever overwriting existing secrets with empty strings
   if (typeof incomingConfig.token === "string" && incomingConfig.token.trim()) {
@@ -1687,6 +1700,11 @@ export async function syncBitbucketConnector(
         author: String(pr.author?.user?.displayName || pr.author?.user?.name || "unknown"),
         sourceBranch,
         targetBranch,
+        sourceCommit: pr.fromRef?.latestCommit ? String(pr.fromRef.latestCommit) : undefined,
+        targetCommit: pr.toRef?.latestCommit ? String(pr.toRef.latestCommit) : undefined,
+        mergeOutcome: pr.properties?.mergeResult?.outcome
+          ? String(pr.properties.mergeResult.outcome).toUpperCase()
+          : undefined,
         url: pr.links?.self?.[0]?.href || `${prBaseWebUrl}/pull-requests/${pr.id}`,
         createdAt: toIsoDate(pr.createdDate),
         updatedAt: toIsoDate(pr.updatedDate),
@@ -1777,5 +1795,232 @@ export async function syncBitbucketConnector(
       branches: [],
       commits: [],
     };
+  }
+}
+
+// ======================== PR Eval Gate Helpers (Diff, Merge Check, Clone & Build Status) ========================
+
+export interface BitbucketPrEvalContext {
+  prId: string;
+  title: string;
+  state: string;
+  sourceBranch: string;
+  targetBranch: string;
+  sourceCommit: string;
+  targetCommit: string;
+  mergeOutcome: string;
+  conflicted: boolean;
+  changedFiles: string[];
+  prUrl?: string;
+}
+
+export interface BitbucketGitCloneConfig {
+  mode: "cloud" | "server";
+  cloneUrl: string;
+  authHeader?: string;
+  projectKey: string;
+  repoSlug: string;
+  defaultBranch: string;
+  baseUrl: string;
+}
+
+export function resolveBitbucketGitCloneConfig(
+  nodeConfig: Record<string, any> | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): BitbucketGitCloneConfig | null {
+  const cfg = nodeConfig || {};
+  const target = parseBitbucketTarget(cfg, env);
+  if (!target.valid) return null;
+  const { headers } = buildAuthHeaders(cfg, env);
+
+  if (target.mode === "cloud") {
+    return {
+      mode: "cloud",
+      cloneUrl: `https://bitbucket.org/${encodeURIComponent(target.projectKey)}/${encodeURIComponent(
+        target.repoSlug
+      )}.git`,
+      authHeader: headers.Authorization,
+      projectKey: target.projectKey,
+      repoSlug: target.repoSlug,
+      defaultBranch: target.defaultBranch,
+      baseUrl: target.baseUrl,
+    };
+  }
+
+  const scmOwner =
+    target.repoKind === "user"
+      ? `~${encodeURIComponent(target.ownerSlug.replace(/^~/, ""))}`
+      : encodeURIComponent(target.projectKey.toLowerCase());
+
+  return {
+    mode: "server",
+    cloneUrl: `${target.baseUrl}/scm/${scmOwner}/${encodeURIComponent(target.repoSlug)}.git`,
+    authHeader: headers.Authorization,
+    projectKey: target.projectKey,
+    repoSlug: target.repoSlug,
+    defaultBranch: target.defaultBranch,
+    baseUrl: target.baseUrl,
+  };
+}
+
+export async function fetchBitbucketPrEvalContext(
+  nodeConfig: Record<string, any> | undefined,
+  prId: string,
+  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+): Promise<BitbucketPrEvalContext> {
+  const cfg = nodeConfig || {};
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const target = parseBitbucketTarget(cfg, env);
+  if (!target.valid) {
+    throw new Error(target.reason || "Bitbucket 仓库未正确配置");
+  }
+  const { headers } = buildAuthHeaders(cfg, env);
+
+  if (target.mode === "cloud") {
+    const apiBase = `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(
+      target.projectKey
+    )}/${encodeURIComponent(target.repoSlug)}`;
+    const [pr, diffstat] = await Promise.all([
+      fetchJsonWithTimeout(`${apiBase}/pullrequests/${encodeURIComponent(prId)}`, headers, timeoutMs, fetchImpl),
+      fetchJsonWithTimeout(
+        `${apiBase}/pullrequests/${encodeURIComponent(prId)}/diffstat?pagelen=200`,
+        headers,
+        timeoutMs,
+        fetchImpl
+      ).catch(() => ({ values: [] })),
+    ]);
+    const changedFiles: string[] = Array.from(
+      new Set(
+        (diffstat?.values || [])
+          .map((d: any) => String(d?.new?.path || d?.old?.path || "").trim())
+          .filter(Boolean)
+      )
+    );
+    return {
+      prId: String(pr?.id || prId),
+      title: String(pr?.title || `PR #${prId}`),
+      state: String(pr?.state || "OPEN").toUpperCase(),
+      sourceBranch: String(pr?.source?.branch?.name || ""),
+      targetBranch: String(pr?.destination?.branch?.name || target.defaultBranch),
+      sourceCommit: String(pr?.source?.commit?.hash || ""),
+      targetCommit: String(pr?.destination?.commit?.hash || ""),
+      mergeOutcome: "CLEAN",
+      conflicted: false,
+      changedFiles,
+      prUrl: pr?.links?.html?.href,
+    };
+  }
+
+  const ownerPath =
+    target.repoKind === "user"
+      ? `users/${encodeURIComponent(target.ownerSlug)}`
+      : `projects/${encodeURIComponent(target.projectKey)}`;
+  const apiBase = `${target.baseUrl}/rest/api/1.0/${ownerPath}/repos/${encodeURIComponent(
+    target.repoSlug
+  )}`;
+
+  const [pr, changesRes, mergeRes] = await Promise.all([
+    fetchJsonWithTimeout(
+      `${apiBase}/pull-requests/${encodeURIComponent(prId)}`,
+      headers,
+      timeoutMs,
+      fetchImpl
+    ),
+    fetchJsonWithTimeout(
+      `${apiBase}/pull-requests/${encodeURIComponent(prId)}/changes?limit=250`,
+      headers,
+      timeoutMs,
+      fetchImpl
+    ).catch(() => ({ values: [] })),
+    fetchJsonWithTimeout(
+      `${apiBase}/pull-requests/${encodeURIComponent(prId)}/merge`,
+      headers,
+      timeoutMs,
+      fetchImpl
+    ).catch(() => null),
+  ]);
+
+  const changedFiles: string[] = Array.from(
+    new Set(
+      (changesRes?.values || [])
+        .map((c: any) => String(c?.path?.toString || c?.srcPath?.toString || "").trim())
+        .filter(Boolean)
+    )
+  );
+  const outcome = String(
+    mergeRes?.outcome || pr?.properties?.mergeResult?.outcome || "CLEAN"
+  ).toUpperCase();
+  const conflicted = Boolean(mergeRes?.conflicted || outcome === "CONFLICTED");
+
+  return {
+    prId: String(pr?.id || prId),
+    title: String(pr?.title || `PR #${prId}`),
+    state: String(pr?.state || "OPEN").toUpperCase(),
+    sourceBranch: String(pr?.fromRef?.displayId || ""),
+    targetBranch: String(pr?.toRef?.displayId || target.defaultBranch),
+    sourceCommit: String(pr?.fromRef?.latestCommit || ""),
+    targetCommit: String(pr?.toRef?.latestCommit || ""),
+    mergeOutcome: outcome,
+    conflicted,
+    changedFiles,
+    prUrl: pr?.links?.self?.[0]?.href,
+  };
+}
+
+export async function postBitbucketBuildStatus(
+  nodeConfig: Record<string, any> | undefined,
+  commitSha: string,
+  payload: {
+    state: "INPROGRESS" | "SUCCESSFUL" | "FAILED";
+    key: string;
+    name: string;
+    url: string;
+    description: string;
+  },
+  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+): Promise<{ ok: boolean; error?: string }> {
+  if (!commitSha) return { ok: false, error: "missing commitSha" };
+  const cfg = nodeConfig || {};
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const target = parseBitbucketTarget(cfg, env);
+  if (!target.valid) return { ok: false, error: target.reason || "invalid target" };
+  const { headers } = buildAuthHeaders(cfg, env);
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const endpoint =
+        target.mode === "cloud"
+          ? `https://api.bitbucket.org/2.0/repositories/${encodeURIComponent(
+              target.projectKey
+            )}/${encodeURIComponent(target.repoSlug)}/commit/${encodeURIComponent(
+              commitSha
+            )}/statuses/build`
+          : `${target.baseUrl}/rest/build-status/1.0/commits/${encodeURIComponent(commitSha)}`;
+
+      const res = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 160)}` };
+      }
+      return { ok: true };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "build status request failed" };
   }
 }

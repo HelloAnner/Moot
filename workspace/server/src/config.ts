@@ -22,6 +22,10 @@ export const config = {
     process.env.MOOT_SESSION_SECRET ||
     process.env.WORKSPACE_SESSION_SECRET ||
     crypto.createHash("sha256").update("moot-studio-pg-session-secret-v2").digest("hex"),
+  evalRunnerSecret:
+    process.env.MOOT_EVAL_RUNNER_SECRET ||
+    crypto.createHash("sha256").update("moot-eval-runner-local-secret-v1").digest("hex"),
+  publicBaseUrl: (process.env.MOOT_PUBLIC_BASE_URL || process.env.FRONTEND_BASE_URL || "").replace(/\/+$/, ""),
   corsOrigins: (process.env.CORS_ORIGINS || "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3001")
     .split(",")
     .map((s) => s.trim())
