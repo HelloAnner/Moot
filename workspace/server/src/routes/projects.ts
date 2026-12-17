@@ -67,6 +67,7 @@ import {
   syncProjectMembersToUsers,
 } from "../store/user-store.js";
 import { sseHub } from "../sse/hub.js";
+import { publishMootNotification } from "../mcp/mcp-push-hub.js";
 import { sendMessageToMoot } from "../agent/moot-runtime.js";
 import { dispatchDropFileAnalysisJob } from "../agent/drop-file-orchestrator.js";
 import { autoInterceptChangedPrsOnSync } from "./evals.js";
@@ -376,6 +377,19 @@ projectsRouter.patch("/:slug/tasks/:taskId", async (req, res) => {
       summary: `已更新 ${updated.id} 状态`,
       ts: Date.now(),
     });
+
+    void publishMootNotification({
+      projectSlug: slug,
+      kind: "task_status_changed",
+      severity: "info",
+      actor: user.name,
+      recipient: updated.assignee || "broadcast",
+      title: `${updated.id} 状态更新为 ${updated.status}`,
+      summary: `${user.name} 在看板中更新了「${updated.handwritten_summary}」(${updated.assignee} · ${updated.status})`,
+      resourceUris: [`moot://projects/${slug}/tasks`, `moot://projects/${slug}/overview`],
+      entityIds: [updated.id, updated.domain_id],
+      payload: { taskId: updated.id, status: updated.status, assignee: updated.assignee },
+    }).catch(() => {});
 
     res.json({ task: updated });
   } catch (err: any) {

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getPool } from "../db/pool.js";
 import { ensureDatabaseSchema } from "../db/migrate.js";
 import { sseHub } from "../sse/hub.js";
+import { publishMootNotification } from "../mcp/mcp-push-hub.js";
 import { config } from "../config.js";
 import {
   fetchBitbucketPrEvalContext,
@@ -963,6 +964,42 @@ export async function applyEvalRunnerEvents(
   }
   if (shouldSyncBitbucket && latest) {
     void maybeSyncBitbucketStatus(latest);
+    if (
+      latest.status === "passed" ||
+      latest.status === "failed" ||
+      latest.status === "conflict" ||
+      latest.status === "error"
+    ) {
+      void publishMootNotification({
+        projectSlug: latest.projectSlug,
+        kind: "pr_eval_completed",
+        severity: latest.status === "passed" ? "info" : "warning",
+        actor: "Eval Runner",
+        recipient: "broadcast",
+        title: `PR #${latest.prId} 自动化评测${
+          latest.status === "passed"
+            ? "通过"
+            : latest.status === "conflict"
+            ? "合并冲突"
+            : "拦截失败"
+        }`,
+        summary: `${latest.phaseMessage}${
+          latest.summary?.durationMs ? ` · ${(latest.summary.durationMs / 1000).toFixed(1)}s` : ""
+        }`,
+        resourceUris: [
+          `moot://projects/${latest.projectSlug}/evals`,
+          `moot://projects/${latest.projectSlug}/overview`,
+        ],
+        entityIds: [latest.nodeId, `pr-${latest.prId}`, latest.id],
+        payload: {
+          nodeId: latest.nodeId,
+          prId: latest.prId,
+          runId: latest.id,
+          status: latest.status,
+          summary: latest.summary,
+        },
+      }).catch(() => {});
+    }
   }
 
   return { canceled: false, status: latest?.status || String(runMeta.status) };

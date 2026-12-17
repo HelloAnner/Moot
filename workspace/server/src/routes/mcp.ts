@@ -3,12 +3,16 @@ import { Router, type Request, type Response } from "express";
 import type { UserRecord } from "../types.js";
 import { findUserByMcpToken } from "../store/user-store.js";
 import {
+  listMailboxLetters,
   listProjects,
+  listTasks,
   loadProjectSnapshot,
   readContracts,
   readPrd,
 } from "../store/project-store.js";
+import { listNodeEvalOverview } from "../store/eval-store.js";
 import { invokeMcpTool, listMcpToolDescriptors } from "../mcp/mcp-tools.js";
+import { mcpPushHub } from "../mcp/mcp-push-hub.js";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -111,6 +115,24 @@ async function listMcpResources() {
         name: `${p.name} · PRD 需求文档`,
         description: `项目 ${p.slug} 的主 PRD 文档内容`,
         mimeType: "text/markdown",
+      },
+      {
+        uri: `moot://projects/${p.slug}/tasks`,
+        name: `${p.name} · 任务分工清单`,
+        description: `项目 ${p.slug} 的全部任务卡与状态（支持 resources/subscribe 实时推送变更）`,
+        mimeType: "application/json",
+      },
+      {
+        uri: `moot://projects/${p.slug}/mailbox`,
+        name: `${p.name} · 协作信箱`,
+        description: `项目 ${p.slug} 的协作信件与通知流（支持 resources/subscribe 实时推送）`,
+        mimeType: "application/json",
+      },
+      {
+        uri: `moot://projects/${p.slug}/evals`,
+        name: `${p.name} · PR 自动化评测门禁`,
+        description: `项目 ${p.slug} 各 PR 最新合并态 E2E DAG 评测状态`,
+        mimeType: "application/json",
       }
     );
   }
@@ -131,11 +153,35 @@ async function readMcpResource(user: UserRecord, uri: string) {
     };
   }
 
-  const match = uri.match(/^moot:\/\/projects\/([^/]+)\/(overview|contracts|prd)$/);
+  const match = uri.match(/^moot:\/\/projects\/([^/]+)\/(overview|contracts|prd|tasks|mailbox|evals)$/);
   if (!match) {
     throw new Error(`Unsupported resource URI: ${uri}`);
   }
   const [, slug, kind] = match;
+  if (kind === "tasks") {
+    const tasks = await listTasks(slug);
+    return {
+      contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ tasks }, null, 2) }],
+    };
+  }
+  if (kind === "mailbox") {
+    const letters = await listMailboxLetters(slug);
+    return {
+      contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ letters }, null, 2) }],
+    };
+  }
+  if (kind === "evals") {
+    const snap = await loadProjectSnapshot(slug, user.name);
+    if (!snap) throw new Error(`Project not found: ${slug}`);
+    const bbNode = snap.topology.nodes.find((n) => n.type === "bitbucket");
+    const evals =
+      snap.meta.id && bbNode
+        ? await listNodeEvalOverview(snap.meta.id, bbNode.id)
+        : { runnerStatus: { online: false, runners: [] }, latestByPr: {}, recentRuns: [] };
+    return {
+      contents: [{ uri, mimeType: "application/json", text: JSON.stringify(evals, null, 2) }],
+    };
+  }
   if (kind === "overview") {
     const snap = await loadProjectSnapshot(slug, user.name);
     if (!snap) throw new Error(`Project not found: ${slug}`);
@@ -226,15 +272,16 @@ async function handleSingleRpc(
             protocolVersion,
             capabilities: {
               tools: { listChanged: false },
-              resources: { subscribe: false, listChanged: false },
+              resources: { subscribe: true, listChanged: true },
+              logging: {},
             },
             serverInfo: {
               name: "moot-mcp",
-              version: "1.0.0",
+              version: "1.1.0",
             },
             instructions: `当前已以实名身份「${user.name}」（${user.role}${
               user.isSuperAdmin ? " · 管理员" : ""
-            }）接入 Moot 产研协同空间。所有写操作均受分布式排他锁保护并实时同步到在线协作者看板；执行多步变更前建议先调用 moot_acquire_lock，完成后调用 moot_release_lock。`,
+            }）接入 Moot 产研协同空间。支持通过 GET /mcp SSE 通道主动接收任务变更、协作信箱与 PR E2E 评测推送（也可用 moot_poll_notifications 拉取未读推送）；所有写操作均受分布式排他锁保护并实时同步到在线协作者看板。`,
           },
         },
       };
@@ -314,6 +361,30 @@ async function handleSingleRpc(
         isNotification: false,
         response: { jsonrpc: "2.0", id, result },
       };
+    }
+
+    if (method === "resources/subscribe") {
+      const uri = String(rpc.params?.uri || "").trim();
+      if (!uri) {
+        return {
+          isNotification: false,
+          response: { jsonrpc: "2.0", id, error: { code: -32602, message: "Missing resource uri" } },
+        };
+      }
+      mcpPushHub.subscribeResource(sessionId, uri);
+      return { isNotification: false, response: { jsonrpc: "2.0", id, result: {} } };
+    }
+
+    if (method === "resources/unsubscribe") {
+      const uri = String(rpc.params?.uri || "").trim();
+      if (uri) mcpPushHub.unsubscribeResource(sessionId, uri);
+      return { isNotification: false, response: { jsonrpc: "2.0", id, result: {} } };
+    }
+
+    if (method === "logging/setLevel") {
+      const level = String(rpc.params?.level || "info").trim();
+      mcpPushHub.setLogLevel(sessionId, level);
+      return { isNotification: false, response: { jsonrpc: "2.0", id, result: {} } };
     }
 
     return {
@@ -414,7 +485,9 @@ mcpRouter.get("/", async (req, res) => {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders();
 
-  res.write(`: connected user=${user.name} session=${sessionId}\n\n`);
+  res.write(`: connected user=${user.name} session=${sessionId} push=enabled\n\n`);
+  mcpPushHub.attachStream(sessionId, user, res, req.header("last-event-id") || undefined);
+
   const keepalive = setInterval(() => {
     try {
       res.write(`: keepalive ${Date.now()}\n\n`);
@@ -436,6 +509,7 @@ mcpRouter.delete("/", async (req, res) => {
   const sessionId = req.header("mcp-session-id")?.trim();
   if (sessionId) {
     activeSessions.delete(sessionId);
+    mcpPushHub.detachSession(sessionId);
   }
   res.status(200).json({ ok: true, terminatedSessionId: sessionId || null });
 });

@@ -522,8 +522,63 @@ export function SpatialWorkbench() {
       }
     });
 
+    es.addEventListener('moot_notification', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data);
+        const notif = data?.notification;
+        if (!notif || data.slug !== activeSlug) return;
+        // Skip echoing back a toast for notifications triggered directly by the same user's own web action
+        if (user?.name && notif.actor === user.name && notif.kind === 'task_status_changed') {
+          return;
+        }
+        const action =
+          notif.kind === 'pr_eval_completed' && notif.payload?.prId
+            ? {
+                label: '查看 DAG',
+                onClick: () =>
+                  pushViewRef.current({
+                    kind: 'bitbucket_eval',
+                    nodeId: String(notif.payload.nodeId || 'node-bitbucket'),
+                    prId: String(notif.payload.prId),
+                    runId: notif.payload.runId ? String(notif.payload.runId) : undefined,
+                  }),
+              }
+            : notif.payload?.taskId
+            ? {
+                label: '查看任务',
+                onClick: () => pushViewRef.current({ kind: 'task', taskId: String(notif.payload.taskId) }),
+              }
+            : notif.kind === 'mailbox_letter'
+            ? {
+                label: '打开信箱',
+                onClick: () => pushViewRef.current({ kind: 'mailbox' }),
+              }
+            : undefined;
+
+        if (notif.severity === 'warning' || notif.severity === 'error') {
+          toast.warning(notif.title, { description: notif.summary, action });
+        } else if (notif.kind === 'pr_eval_completed' || notif.kind === 'task_unblocked') {
+          toast.success(notif.title, { description: notif.summary, action });
+        } else {
+          toast.info(notif.title, { description: notif.summary, action });
+        }
+
+        if (
+          typeof document !== 'undefined' &&
+          document.hidden &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          window.Notification.permission === 'granted'
+        ) {
+          new window.Notification(notif.title, { body: notif.summary });
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     return () => es.close();
-  }, [user, activeSlug, refreshSnapshot, refreshProjects, flashHighlight, showAmbientNotice]);
+  }, [authChecked, user, activeSlug, refreshSnapshot, refreshProjects, flashHighlight, showAmbientNotice]);
 
   // --- Browser-Native Spatial Back / Forward Navigation ---
   const currentEntry = history[historyIndex] || ROOT_ENTRY;

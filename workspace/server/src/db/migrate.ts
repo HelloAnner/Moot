@@ -484,6 +484,25 @@ CREATE TABLE IF NOT EXISTS pr_eval_steps (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_pr_eval_steps_run_case ON pr_eval_steps(run_id, case_id, id ASC);
+
+-- 17. Proactive Push Notifications (MCP Streamable HTTP SSE + Web SSE + Pull Cursor)
+CREATE TABLE IF NOT EXISTS moot_notifications (
+  id BIGSERIAL PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info',
+  actor TEXT NOT NULL DEFAULT 'system',
+  recipient TEXT NOT NULL DEFAULT 'broadcast',
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  resource_uris TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+  entity_ids TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  acked_by TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_moot_notifications_proj ON moot_notifications(project_slug, id DESC);
+CREATE INDEX IF NOT EXISTS idx_moot_notifications_created ON moot_notifications(id DESC);
 `;
 
 let schemaReadyPromise: Promise<void> | null = null;

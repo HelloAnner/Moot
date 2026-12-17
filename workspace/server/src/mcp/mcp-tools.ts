@@ -25,6 +25,7 @@ import {
   listProjects,
   listTasks,
   loadProjectSnapshot,
+  markMailboxLetterRead,
   nextTaskId,
   pickNonOverlappingDropPosition,
   readArchitecture,
@@ -60,6 +61,18 @@ import { namesMatchMember, toPublicUser } from "../store/user-store.js";
 import { sanitizeSlug } from "../store/fs-utils.js";
 import { L0_DOC_CARD_H, L0_DOC_CARD_W } from "../layout/spatial-layout.js";
 import { sseHub } from "../sse/hub.js";
+import {
+  ackNotificationsForUser,
+  listNotificationsForUser,
+  mcpPushHub,
+  publishMootNotification,
+} from "./mcp-push-hub.js";
+import {
+  enqueuePrEvalRun,
+  getEvalRunDetail,
+  listNodeEvalOverview,
+} from "../store/eval-store.js";
+import { fetchBitbucketPrEvalContext } from "../connectors/bitbucket.js";
 import {
   runMootChatSync,
   sendMessageToMoot,
@@ -815,6 +828,21 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             ts: Date.now(),
           });
 
+          void publishMootNotification({
+            projectSlug: slug,
+            kind: conflicts.length > 0 ? "scope_conflict" : "task_updated",
+            severity: conflicts.length > 0 ? "warning" : "info",
+            actor: user.name,
+            recipient: saved.assignee || "broadcast",
+            title: `${existing ? "任务已更新" : "新任务"} · ${saved.id}`,
+            summary: `${user.name} ${existing ? "更新" : "创建"}了「${saved.handwritten_summary}」(${saved.status})${
+              conflicts.length > 0 ? ` · 发现 ${conflicts.length} 处路径冲突` : ""
+            }`,
+            resourceUris: [`moot://projects/${slug}/tasks`, `moot://projects/${slug}/overview`],
+            entityIds: [saved.id, saved.domain_id],
+            payload: { taskId: saved.id, status: saved.status, assignee: saved.assignee, conflictCount: conflicts.length },
+          }).catch(() => {});
+
           return okJson({
             action: existing ? "updated" : "created",
             actor: user.name,
@@ -907,6 +935,49 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             summary: `${user.name} 将 ${updated.id} 更新为 ${updated.status}`,
             ts: Date.now(),
           });
+
+          void publishMootNotification({
+            projectSlug: slug,
+            kind: "task_status_changed",
+            severity: "info",
+            actor: user.name,
+            recipient: updated.assignee || "broadcast",
+            title: `${updated.id} 状态变更为 ${updated.status}`,
+            summary: `${user.name} 将「${updated.handwritten_summary}」从 ${existing.status} 流转至 ${updated.status}`,
+            resourceUris: [`moot://projects/${slug}/tasks`, `moot://projects/${slug}/overview`],
+            entityIds: [updated.id, updated.domain_id],
+            payload: { taskId: updated.id, previousStatus: existing.status, status: updated.status, assignee: updated.assignee },
+          }).catch(() => {});
+
+          // Proactively notify every newly unblocked downstream assignee via mailbox + push!
+          for (const unlocked of newlyUnblocked) {
+            void appendMailboxLetter(slug, {
+              recipient: unlocked.assignee || "broadcast",
+              kind: "task_ready",
+              title: `前置 ${updated.id} 已完工，${unlocked.id} 可以开工`,
+              summary: `${user.name} 已完成前置任务 ${updated.id}，下游任务 ${unlocked.id}「${unlocked.summary}」已解锁。`,
+              body: `前置任务 **${updated.id}**（${updated.handwritten_summary}）已由 ${user.name} 标记为 \`done\`，你的任务 **${unlocked.id}**（${unlocked.summary}）全部依赖均已满足，可以开始实现。`,
+              relatedTaskIds: [updated.id, unlocked.id],
+              relatedDomainIds: [updated.domain_id],
+              from: user.name,
+            })
+              .then((letter) => {
+                sseHub.broadcast(slug, "mailbox_delivered", { slug, letter, ts: Date.now() });
+                return publishMootNotification({
+                  projectSlug: slug,
+                  kind: "task_unblocked",
+                  severity: "notice",
+                  actor: user.name,
+                  recipient: unlocked.assignee || "broadcast",
+                  title: `任务解锁 · ${unlocked.id} 可开工`,
+                  summary: `前置 ${updated.id} 已完成，${unlocked.id}「${unlocked.summary}」已解除阻塞`,
+                  resourceUris: [`moot://projects/${slug}/tasks`, `moot://projects/${slug}/mailbox`],
+                  entityIds: [unlocked.id, updated.id],
+                  payload: { taskId: unlocked.id, unblockedBy: updated.id, letterId: letter.id },
+                });
+              })
+              .catch(() => {});
+          }
 
           return okJson({
             actor: user.name,
@@ -1681,6 +1752,19 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             ts: Date.now(),
           });
 
+          void publishMootNotification({
+            projectSlug: slug,
+            kind: "mailbox_letter",
+            severity: letter.kind === "scope_conflict" ? "warning" : "info",
+            actor: user.name,
+            recipient,
+            title: `新协作信件 · ${title}`,
+            summary: `${user.name} 发给 ${recipient}：${letter.summary}`,
+            resourceUris: [`moot://projects/${slug}/mailbox`, `moot://projects/${slug}/overview`],
+            entityIds: [letter.id, ...letter.relatedTaskIds],
+            payload: { letterId: letter.id, kind: letter.kind, recipient, from: user.name },
+          }).catch(() => {});
+
           return okJson({ actor: user.name, letter });
         }
       );
@@ -1896,6 +1980,286 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       if (!meta) return errJson({ error: `项目不存在: ${slug}` });
       const locks = await listActiveProjectLocks(slug);
       return okJson({ projectSlug: slug, count: locks.length, locks });
+    },
+  },
+
+  // ======================== 5. Proactive Notifications, Mailbox Ack & PR Eval Gate Tools ========================
+  {
+    name: "moot_mark_mailbox_read",
+    description: "将指定协作信件或当前成员全部未读信件标记为已读，并实时同步在线看板。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectSlug: { type: "string", description: "项目 slug" },
+        letterId: { type: "string", description: "可选：单封信件 ID（若传 all: true 可省略）" },
+        all: { type: "boolean", description: "是否将本人在该项目的全部未读信件一键标为已读" },
+      },
+      required: ["projectSlug"],
+    },
+    handler: async (user, args) => {
+      const slug = requireSlug(args);
+      const meta = await getProjectMeta(slug);
+      if (!meta) return errJson({ error: `项目不存在: ${slug}` });
+
+      let markedIds: string[] = [];
+      if (args?.all === true) {
+        const letters = await listMailboxLetters(slug);
+        for (const l of letters) {
+          const targeted =
+            l.recipient.toLowerCase() === "broadcast" || namesMatchMember(l.recipient, user.name);
+          const alreadyRead = l.readBy.some((r) => namesMatchMember(r, user.name));
+          if (targeted && !alreadyRead) {
+            await markMailboxLetterRead(slug, l.id, user.name);
+            markedIds.push(l.id);
+          }
+        }
+      } else {
+        const letterId = String(args?.letterId || "").trim();
+        if (!letterId) return errJson({ error: "请提供 letterId 或传 all: true" });
+        const ok = await markMailboxLetterRead(slug, letterId, user.name);
+        if (!ok) return errJson({ error: `未找到信件 ${letterId}` });
+        markedIds = [letterId];
+      }
+
+      if (markedIds.length > 0) {
+        sseHub.broadcast(slug, "board_mutated", {
+          slug,
+          boards: ["mailbox"],
+          entityIds: ["node-mailbox"],
+          tool: "mcp:moot_mark_mailbox_read",
+          summary: `${user.name} 标记了 ${markedIds.length} 封信件已读`,
+          ts: Date.now(),
+        });
+      }
+      return okJson({ actor: user.name, markedCount: markedIds.length, markedIds });
+    },
+  },
+
+  {
+    name: "moot_poll_notifications",
+    description:
+      "拉取推送给当前成员的实时协作通知（含新协作信件、任务状态变更、下游任务解锁、路径冲突与 PR 自动化 E2E 评测结果）。可传入 sinceId 增量拉取并可选 markAck 确认已读；同时返回当前 GET /mcp 主动推送 SSE 连接状态。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectSlug: { type: "string", description: "可选：按项目 slug 过滤" },
+        sinceId: { type: "number", description: "可选：仅拉取 id 大于此游标的新通知" },
+        unreadOnly: { type: "boolean", description: "是否仅返回未确认通知（默认 true）" },
+        markAck: { type: "boolean", description: "拉取后是否自动标记这些通知为已确认（默认 false）" },
+        limit: { type: "number", description: "返回条数上限（默认 25，最大 100）" },
+      },
+    },
+    handler: async (user, args) => {
+      const notifications = await listNotificationsForUser(user, {
+        projectSlug: args?.projectSlug ? String(args.projectSlug).trim() : undefined,
+        sinceId: typeof args?.sinceId === "number" ? args.sinceId : undefined,
+        unreadOnly: args?.unreadOnly !== false,
+        limit: typeof args?.limit === "number" ? args.limit : 25,
+      });
+
+      let ackedCount = 0;
+      if (args?.markAck === true && notifications.length > 0) {
+        ackedCount = await ackNotificationsForUser(
+          user,
+          notifications.map((n) => n.id)
+        );
+      }
+
+      const latestId = notifications.reduce((max, n) => Math.max(max, n.id), Number(args?.sinceId || 0));
+      return okJson({
+        viewer: user.name,
+        count: notifications.length,
+        latestId,
+        ackedCount,
+        mcpPushStreams: mcpPushHub.getConnectedStreamStats(user.id),
+        notifications,
+      });
+    },
+  },
+
+  {
+    name: "moot_list_prs",
+    description: "查看项目绑定的 Bitbucket 代码交付节点中的 PR 列表以及每个 PR 最新的合并态 E2E 自动化评测门禁状态。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectSlug: { type: "string", description: "项目 slug" },
+        nodeId: { type: "string", description: "可选：Bitbucket 节点 ID（默认自动匹配第一个代码交付节点）" },
+        state: { type: "string", enum: ["ALL", "OPEN", "MERGED", "DECLINED"], description: "可选 PR 状态过滤" },
+      },
+      required: ["projectSlug"],
+    },
+    handler: async (user, args) => {
+      const slug = requireSlug(args);
+      const snap = await loadProjectSnapshot(slug, user.name);
+      if (!snap || !snap.meta.id) return errJson({ error: `项目不存在: ${slug}` });
+
+      const bbNode = args?.nodeId
+        ? snap.topology.nodes.find((n) => n.id === String(args.nodeId))
+        : snap.topology.nodes.find((n) => n.type === "bitbucket");
+      if (!bbNode) return errJson({ error: "该项目尚未配置 Bitbucket 代码交付节点" });
+
+      const syncData: any = snap.connectorData?.[bbNode.id] || {};
+      const evalOverview = await listNodeEvalOverview(snap.meta.id, bbNode.id);
+      const filterState = String(args?.state || "ALL").toUpperCase();
+      const rawPrs: any[] = Array.isArray(syncData.pullRequests) ? syncData.pullRequests : [];
+      const filtered =
+        filterState === "ALL"
+          ? rawPrs
+          : rawPrs.filter((p) => String(p.state || "").toUpperCase() === filterState);
+
+      return okJson({
+        projectSlug: slug,
+        nodeId: bbNode.id,
+        repoDisplay: syncData.repoDisplay || bbNode.subtitle || "",
+        runnerStatus: evalOverview.runnerStatus,
+        pullRequests: filtered.map((p) => {
+          const ev = evalOverview.latestByPr?.[String(p.id)] || null;
+          return {
+            id: p.id,
+            title: p.title,
+            state: p.state,
+            author: p.author,
+            sourceBranch: p.sourceBranch,
+            targetBranch: p.targetBranch,
+            sourceCommit: p.sourceCommit,
+            linkedTaskIds: p.linkedTaskIds || [],
+            evalGate: ev
+              ? {
+                  runId: ev.id,
+                  status: ev.status,
+                  mergeCommit: ev.mergeCommit,
+                  summary: ev.summary,
+                  phaseMessage: ev.phaseMessage,
+                  finishedAt: ev.finishedAt,
+                }
+              : null,
+          };
+        }),
+      });
+    },
+  },
+
+  {
+    name: "moot_trigger_pr_eval",
+    description:
+      "为指定 PR 触发一次基于合并态代码的 4 阶段轻量 E2E DAG 自动化评测（由服务端 Eval Runner 在隔离工作树中合成合并态并逐阶段执行，完成后自动推送通知）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectSlug: { type: "string", description: "项目 slug" },
+        prId: { type: "string", description: "PR 编号（如 '32'）" },
+        nodeId: { type: "string", description: "可选：Bitbucket 节点 ID" },
+        tierMode: { type: "string", enum: ["diff", "full"], description: "路由模式（默认 diff）" },
+      },
+      required: ["projectSlug", "prId"],
+    },
+    handler: async (user, args) => {
+      const slug = requireSlug(args);
+      const prId = String(args?.prId || "").trim();
+      if (!prId) return errJson({ error: "缺少参数 prId" });
+
+      const projectId = await getProjectIdBySlug(slug);
+      if (!projectId) return errJson({ error: `项目不存在: ${slug}` });
+      const topo = await readTopology(slug);
+      const bbNode = args?.nodeId
+        ? topo.nodes.find((n) => n.id === String(args.nodeId))
+        : topo.nodes.find((n) => n.type === "bitbucket");
+      if (!bbNode || bbNode.type !== "bitbucket") {
+        return errJson({ error: "该项目未找到 Bitbucket 代码交付节点" });
+      }
+
+      const prCtx = await fetchBitbucketPrEvalContext(bbNode.config || {}, prId);
+      const run = await enqueuePrEvalRun({
+        projectId,
+        projectSlug: slug,
+        nodeId: bbNode.id,
+        prId: prCtx.prId,
+        prTitle: prCtx.title,
+        sourceBranch: prCtx.sourceBranch,
+        targetBranch: prCtx.targetBranch,
+        sourceCommit: prCtx.sourceCommit,
+        targetCommit: prCtx.targetCommit,
+        changedFiles: prCtx.changedFiles,
+        conflicted: prCtx.conflicted,
+        triggerSource: "manual",
+        triggeredBy: `${user.name} via MCP`,
+        tierMode: args?.tierMode === "full" ? "full" : "diff",
+      });
+
+      return okJson({
+        actor: user.name,
+        runId: run.id,
+        prId: run.prId,
+        status: run.status,
+        changedFilesCount: run.changedFiles.length,
+        message: `已触发 PR #${run.prId} 合并态 E2E DAG 评测，完成后将通过 MCP 推送结果`,
+      });
+    },
+  },
+
+  {
+    name: "moot_get_pr_eval_status",
+    description:
+      "查询指定 PR（或 runId）的 4 阶段 E2E DAG 评测详细状态、各阶段通过/失败/阻断节点清单以及失败用例的断言报错细节，便于本地 Agent 自动定位并修复问题。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectSlug: { type: "string", description: "项目 slug" },
+        prId: { type: "string", description: "PR 编号（与 runId 二选一）" },
+        runId: { type: "string", description: "评测运行 ID（可选，优先于 prId）" },
+        nodeId: { type: "string", description: "可选：Bitbucket 节点 ID" },
+      },
+      required: ["projectSlug"],
+    },
+    handler: async (_user, args) => {
+      const slug = requireSlug(args);
+      const projectId = await getProjectIdBySlug(slug);
+      if (!projectId) return errJson({ error: `项目不存在: ${slug}` });
+
+      let targetRunId = args?.runId ? String(args.runId).trim() : "";
+      if (!targetRunId) {
+        const topo = await readTopology(slug);
+        const bbNode = args?.nodeId
+          ? topo.nodes.find((n) => n.id === String(args.nodeId))
+          : topo.nodes.find((n) => n.type === "bitbucket");
+        if (!bbNode) return errJson({ error: "该项目未找到 Bitbucket 代码交付节点" });
+
+        const overview = await listNodeEvalOverview(projectId, bbNode.id);
+        const prId = args?.prId ? String(args.prId).trim() : "";
+        const pick = prId ? overview.latestByPr?.[prId] : overview.recentRuns?.[0];
+        if (!pick) return errJson({ error: prId ? `PR #${prId} 尚无评测记录` : "暂无 PR 评测记录" });
+        targetRunId = pick.id;
+      }
+
+      const detail = await getEvalRunDetail(projectId, targetRunId);
+      if (!detail) return errJson({ error: `未找到评测记录 ${targetRunId}` });
+
+      return okJson({
+        run: {
+          id: detail.run.id,
+          prId: detail.run.prId,
+          prTitle: detail.run.prTitle,
+          status: detail.run.status,
+          mergeCommit: detail.run.mergeCommit,
+          phaseMessage: detail.run.phaseMessage,
+          summary: detail.run.summary,
+          errorMessage: detail.run.errorMessage,
+          changedFiles: detail.run.changedFiles,
+        },
+        cases: detail.run.cases.map((c) => ({
+          caseId: c.caseId,
+          title: c.title,
+          stage: c.stage,
+          stageLabel: c.stageLabel,
+          dependsOn: c.dependsOn,
+          status: c.status,
+          durationMs: c.durationMs,
+          errorSummary: c.errorSummary,
+          failedAssertions: c.assertions.filter((a) => a.status === "fail"),
+          passedAssertionsCount: c.assertions.filter((a) => a.status === "pass").length,
+        })),
+      });
     },
   },
 ];
