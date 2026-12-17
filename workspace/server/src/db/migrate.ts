@@ -413,6 +413,77 @@ CREATE TABLE IF NOT EXISTS moot_locks (
   expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_moot_locks_proj_exp ON moot_locks(project_id, expires_at);
+
+-- 16. PR Automated E2E Eval Gate Runs, Cases & Streaming Steps
+CREATE TABLE IF NOT EXISTS pr_eval_runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  project_slug TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  pr_id TEXT NOT NULL,
+  pr_title TEXT NOT NULL DEFAULT '',
+  source_branch TEXT NOT NULL DEFAULT '',
+  target_branch TEXT NOT NULL DEFAULT '',
+  source_commit TEXT NOT NULL DEFAULT '',
+  target_commit TEXT NOT NULL DEFAULT '',
+  merge_commit TEXT,
+  trigger_source TEXT NOT NULL DEFAULT 'manual',
+  triggered_by TEXT NOT NULL DEFAULT 'system',
+  tier_mode TEXT NOT NULL DEFAULT 'diff',
+  status TEXT NOT NULL DEFAULT 'queued',
+  phase_message TEXT NOT NULL DEFAULT '',
+  changed_files JSONB NOT NULL DEFAULT '[]'::jsonb,
+  summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+  runner_id TEXT,
+  bitbucket_status_synced BOOLEAN NOT NULL DEFAULT FALSE,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pr_eval_runs_lookup
+  ON pr_eval_runs(project_id, node_id, pr_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pr_eval_runs_status
+  ON pr_eval_runs(status, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS pr_eval_cases (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES pr_eval_runs(id) ON DELETE CASCADE,
+  case_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'e2e',
+  tier TEXT NOT NULL DEFAULT 'tier1',
+  match_reason TEXT NOT NULL DEFAULT '',
+  command TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'queued',
+  ord INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER,
+  metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+  assertions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  error_summary TEXT,
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ,
+  UNIQUE(run_id, case_id)
+);
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS stage INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS stage_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS depends_on JSONB NOT NULL DEFAULT '[]'::jsonb;
+CREATE INDEX IF NOT EXISTS idx_pr_eval_cases_run ON pr_eval_cases(run_id, ord ASC);
+
+CREATE TABLE IF NOT EXISTS pr_eval_steps (
+  id BIGSERIAL PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES pr_eval_runs(id) ON DELETE CASCADE,
+  case_id TEXT NOT NULL,
+  step_no INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'log',
+  label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ok',
+  duration_ms INTEGER,
+  detail JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pr_eval_steps_run_case ON pr_eval_steps(run_id, case_id, id ASC);
 `;
 
 let schemaReadyPromise: Promise<void> | null = null;

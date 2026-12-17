@@ -10,8 +10,11 @@ import type {
   DocumentSection,
   DocumentSummary,
   DropCanvasFileResponse,
+  EvalRunnerStatus,
   McpConfigResponse,
   NodeRecord,
+  PrEvalRunSummary,
+  PrEvalStepRecord,
   PrdUploadResult,
   ProjectLockInfo,
   ProjectMember,
@@ -386,6 +389,39 @@ export const studioApi = {
     apiFetch<{ node: any; data: Record<string, any> }>(
       `/v1/projects/${encodeURIComponent(slug)}/connectors/${encodeURIComponent(nodeId)}/sync`,
       { method: 'POST' }
+    ),
+
+  // PR Automated E2E Eval Gate
+  listNodeEvalRuns: (slug: string, nodeId: string) =>
+    apiFetch<{
+      runnerStatus: EvalRunnerStatus;
+      latestByPr: Record<string, PrEvalRunSummary>;
+      recentRuns: PrEvalRunSummary[];
+    }>(`/v1/projects/${encodeURIComponent(slug)}/evals/nodes/${encodeURIComponent(nodeId)}/runs`),
+  getEvalRunDetail: (slug: string, runId: string) =>
+    apiFetch<{
+      run: PrEvalRunSummary;
+      stepsByCase: Record<string, PrEvalStepRecord[]>;
+      history: PrEvalRunSummary[];
+      runnerStatus: EvalRunnerStatus;
+    }>(`/v1/projects/${encodeURIComponent(slug)}/evals/runs/${encodeURIComponent(runId)}`),
+  triggerPrEvalRun: (
+    slug: string,
+    nodeId: string,
+    prId: string,
+    payload: { tierMode?: 'diff' | 'full' } = {}
+  ) =>
+    apiFetch<{ run: PrEvalRunSummary; runnerStatus: EvalRunnerStatus }>(
+      `/v1/projects/${encodeURIComponent(slug)}/evals/nodes/${encodeURIComponent(nodeId)}/prs/${encodeURIComponent(prId)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  cancelEvalRun: (slug: string, runId: string) =>
+    apiFetch<{ run: PrEvalRunSummary }>(
+      `/v1/projects/${encodeURIComponent(slug)}/evals/runs/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) }
     ),
 
   // Moot Pi-Agent

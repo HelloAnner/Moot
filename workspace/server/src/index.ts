@@ -9,6 +9,12 @@ import { mootRouter } from "./routes/moot.js";
 import { adminRouter } from "./routes/admin.js";
 import { eventsRouter } from "./routes/events.js";
 import { mcpRouter } from "./routes/mcp.js";
+import {
+  bitbucketWebhookRouter,
+  evalRunnerRouter,
+  projectEvalsRouter,
+} from "./routes/evals.js";
+import { getEvalRunnerStatus } from "./store/eval-store.js";
 import { ensureDemoSeed } from "./store/seed.js";
 import { listAllSkills } from "./store/skill-store.js";
 import { resolveMootModel } from "./agent/model-resolver.js";
@@ -53,11 +59,15 @@ export function createApp() {
       blobsDir: config.blobsDir,
       skillsLoaded: skills.length,
       model,
+      evalRunner: getEvalRunnerStatus(),
     });
   });
 
   app.use("/v1/auth", authRouter);
+  app.use("/v1/projects/:slug/evals", projectEvalsRouter);
   app.use("/v1/projects", projectsRouter);
+  app.use("/v1/webhooks/bitbucket", bitbucketWebhookRouter);
+  app.use("/v1/eval-runner", evalRunnerRouter);
   app.use("/v1/moot", mootRouter);
   app.use("/v1/admin", adminRouter);
   app.use("/v1/events", eventsRouter);

@@ -385,12 +385,118 @@ export interface BitbucketPullRequest {
   author: string;
   sourceBranch: string;
   targetBranch: string;
+  sourceCommit?: string;
+  targetCommit?: string;
+  mergeOutcome?: string;
   url?: string;
   createdAt?: string;
   updatedAt?: string;
   commentCount?: number;
   reviewers?: BitbucketReviewer[];
   linkedTaskIds: string[];
+}
+
+export type PrEvalRunStatus =
+  | 'queued'
+  | 'merging'
+  | 'preparing'
+  | 'running'
+  | 'passed'
+  | 'failed'
+  | 'conflict'
+  | 'canceled'
+  | 'superseded'
+  | 'error';
+
+export type PrEvalCaseStatus = 'queued' | 'running' | 'passed' | 'failed' | 'skipped';
+
+export interface PrEvalAssertion {
+  name: string;
+  status: 'pass' | 'fail' | 'skip';
+  durationMs?: number;
+  message?: string;
+}
+
+export interface PrEvalCaseSummary {
+  caseId: string;
+  title: string;
+  category: string;
+  tier: string;
+  stage: number;
+  stageLabel: string;
+  dependsOn: string[];
+  matchReason: string;
+  command: string;
+  status: PrEvalCaseStatus;
+  ord: number;
+  durationMs: number | null;
+  metrics: Record<string, any>;
+  assertions: PrEvalAssertion[];
+  errorSummary: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface PrEvalStepRecord {
+  id: number;
+  runId: string;
+  caseId: string;
+  stepNo: number;
+  kind: string;
+  label: string;
+  status: string;
+  durationMs: number | null;
+  detail: Record<string, any>;
+  createdAt: string;
+}
+
+export interface PrEvalRunSummary {
+  id: string;
+  projectId: string;
+  projectSlug: string;
+  nodeId: string;
+  prId: string;
+  prTitle: string;
+  sourceBranch: string;
+  targetBranch: string;
+  sourceCommit: string;
+  targetCommit: string;
+  mergeCommit: string | null;
+  triggerSource: string;
+  triggeredBy: string;
+  tierMode: string;
+  status: PrEvalRunStatus;
+  phaseMessage: string;
+  changedFiles: string[];
+  summary: {
+    total?: number;
+    passed?: number;
+    failed?: number;
+    skipped?: number;
+    running?: number;
+    durationMs?: number;
+    assertionsPassed?: number;
+    assertionsFailed?: number;
+  };
+  runnerId: string | null;
+  bitbucketStatusSynced: boolean;
+  errorMessage: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  updatedAt: string;
+  cases: PrEvalCaseSummary[];
+}
+
+export interface EvalRunnerStatus {
+  online: boolean;
+  runners: Array<{
+    runnerId: string;
+    host: string;
+    concurrency: number;
+    activeRunIds: string[];
+    lastSeenAt: string;
+  }>;
 }
 
 export interface BitbucketBranch {
@@ -559,6 +665,7 @@ export type SpatialView =
   | { kind: 'task'; taskId: string }
   | { kind: 'mailbox'; initialTab?: 'mailbox' | 'contracts' }
   | { kind: 'bitbucket'; nodeId: string }
+  | { kind: 'bitbucket_eval'; nodeId: string; prId: string; runId?: string }
   | { kind: 'molecule'; nodeId: string }
   | { kind: 'molecule_item'; nodeId: string; itemId: string };
 

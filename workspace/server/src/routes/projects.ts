@@ -69,6 +69,7 @@ import {
 import { sseHub } from "../sse/hub.js";
 import { sendMessageToMoot } from "../agent/moot-runtime.js";
 import { dispatchDropFileAnalysisJob } from "../agent/drop-file-orchestrator.js";
+import { autoInterceptChangedPrsOnSync } from "./evals.js";
 
 function webActor(req: import("express").Request): LockActor {
   const u = req.currentUser!;
@@ -869,6 +870,7 @@ projectsRouter.post("/:slug/connectors/:nodeId/sync", async (req, res) => {
         return {
           notFound: false as const,
           unsupported: false as const,
+          rawNode: finalNode,
           node: redactNodeForClient(finalNode),
           data: syncData,
         };
@@ -892,6 +894,21 @@ projectsRouter.post("/:slug/connectors/:nodeId/sync", async (req, res) => {
       summary: `已同步「${synced.node.title}」实时数据`,
       ts: Date.now(),
     });
+
+    // Fire-and-forget PR Eval Gate auto-interception if enabled on this Bitbucket node
+    if (synced.rawNode?.type === "bitbucket" && synced.data?.status === "connected") {
+      void getProjectIdBySlug(slug).then((pid) => {
+        if (!pid) return;
+        return autoInterceptChangedPrsOnSync({
+          projectId: pid,
+          projectSlug: slug,
+          node: synced.rawNode,
+          syncResult: synced.data as any,
+          triggeredBy: `${req.currentUser?.name || "system"} · 同步拦截`,
+        });
+      }).catch(() => {});
+    }
+
     res.json({ node: synced.node, data: synced.data });
   } catch (err: any) {
     handleRouteError(res, err, "同步连接器失败");
