@@ -111,7 +111,7 @@ export function useStageViewport(
       const prevPan = panRef.current;
       const delta = Math.max(-40, Math.min(40, -e.deltaY));
       const factor = Math.exp(delta * 0.01);
-      const nextZoom = Math.max(0.42, Math.min(1.85, Number((prevZoom * factor).toFixed(4))));
+      const nextZoom = Math.max(0.34, Math.min(2.0, Number((prevZoom * factor).toFixed(4))));
 
       const worldX = (cursorX - prevPan.x) / prevZoom;
       const worldY = (cursorY - prevPan.y) / prevZoom;
@@ -138,7 +138,7 @@ export function useStageViewport(
       const cursorY = typeof e.clientY === 'number' ? Math.max(0, Math.min(rect.height, e.clientY - rect.top)) : rect.height / 2;
       const prevZoom = zoomRef.current;
       const prevPan = panRef.current;
-      const nextZoom = Math.max(0.42, Math.min(1.85, Number((safariBaseZoom * e.scale).toFixed(4))));
+      const nextZoom = Math.max(0.34, Math.min(2.0, Number((safariBaseZoom * e.scale).toFixed(4))));
       const worldX = (cursorX - prevPan.x) / prevZoom;
       const worldY = (cursorY - prevPan.y) / prevZoom;
       setViewport(
@@ -207,12 +207,39 @@ export function useStageViewport(
     setDragging(false);
   }, []);
 
+  const zoomTo = useCallback(
+    (targetZoom: number, focusWorldPoint?: { x: number; y: number }) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const vw = el.clientWidth;
+      const vh = el.clientHeight;
+      if (vw <= 0 || vh <= 0) return;
+
+      const clamped = Math.max(0.34, Math.min(2.0, Number(targetZoom.toFixed(4))));
+      const prevZoom = zoomRef.current;
+      const prevPan = panRef.current;
+      const worldX = focusWorldPoint ? focusWorldPoint.x : (vw / 2 - prevPan.x) / prevZoom;
+      const worldY = focusWorldPoint ? focusWorldPoint.y : (vh / 2 - prevPan.y) / prevZoom;
+
+      setViewport(
+        clamped,
+        {
+          x: Math.round(vw / 2 - worldX * clamped),
+          y: Math.round(vh / 2 - worldY * clamped),
+        },
+        true
+      );
+    },
+    [containerRef, setViewport]
+  );
+
   return {
     zoom,
     pan,
     dragging,
     isModified,
     fitToOptimal,
+    zoomTo,
     handleStageMouseDown,
     handleStageMouseMove,
     handleStageMouseUp,

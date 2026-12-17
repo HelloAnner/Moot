@@ -37,8 +37,7 @@ import { getStoredAuthToken, studioApi } from '@/lib/moot-studio-api';
 import { buildMcpInstallPrompt, copyTextSafely } from '@/lib/copy-text';
 import { StudioLoginScreen } from '../studio/StudioLoginScreen';
 import { NewProjectStudio } from '../studio/NewProjectStudio';
-import { SpatialFocusHome } from './SpatialFocusHome';
-import { SpatialEntityGraph } from './SpatialEntityGraph';
+import { SpatialTodayPanorama } from './SpatialTodayPanorama';
 import { SpatialTaskUniverse } from './SpatialTaskUniverse';
 import { SpatialTaskFocus } from './SpatialTaskFocus';
 import { SpatialArchitectureCanvas } from './SpatialArchitectureCanvas';
@@ -113,8 +112,7 @@ function parseHashToHistoryEntry(rawHash: string): HistoryEntry | null {
     return { view, trail: [{ kind: 'root' }, view] };
   }
   if (kind === 'graph') {
-    const view: SpatialView = { kind: 'graph' };
-    return { view, trail: [{ kind: 'root' }, view] };
+    return ROOT_ENTRY;
   }
   return null;
 }
@@ -738,7 +736,7 @@ export function SpatialWorkbench() {
     (v: SpatialView): string => {
       switch (v.kind) {
         case 'root':
-          return snapshot?.meta.name || '今日';
+          return snapshot?.meta.name || '首页';
         case 'graph':
           return '底层关系网';
         case 'prd':
@@ -821,10 +819,10 @@ export function SpatialWorkbench() {
       }
       return {
         canvasKind: 'root',
-        canvasTitle: `今日工作台 · ${snapshot?.meta.name || ''}`.trim(),
+        canvasTitle: `首页全景 · ${snapshot?.meta.name || ''}`.trim(),
         canvasDepth: 0,
         scopeType: 'root',
-        scopeLabel: `今日工作台 · ${snapshot?.meta.name || ''}`.trim(),
+        scopeLabel: `首页全景 · ${snapshot?.meta.name || ''}`.trim(),
         breadcrumb,
         visibleItemIds: (snapshot?.topology?.nodes || []).map((n) => n.id),
       };
@@ -1375,7 +1373,7 @@ export function SpatialWorkbench() {
   const showHistoryControls = canGoBack || canGoForward;
   const viewKey = `${historyIndex}-${JSON.stringify(currentView)}`;
   const canFit =
-    currentView.kind === 'graph' ||
+    currentView.kind === 'root' ||
     currentView.kind === 'tasks' ||
     currentView.kind === 'architecture' ||
     currentView.kind === 'domain' ||
@@ -1399,7 +1397,7 @@ export function SpatialWorkbench() {
   }> = [
     {
       key: 'root',
-      label: '今日',
+      label: '首页',
       active: currentView.kind === 'root',
       target: { kind: 'root' },
     },
@@ -1434,12 +1432,6 @@ export function SpatialWorkbench() {
       active: currentView.kind === 'mailbox',
       target: { kind: 'mailbox' },
       dot: unreadMailboxCount > 0 ? 'blue' : undefined,
-    },
-    {
-      key: 'graph',
-      label: '关系网',
-      active: currentView.kind === 'graph',
-      target: { kind: 'graph' },
     },
   ];
 
@@ -1873,25 +1865,17 @@ export function SpatialWorkbench() {
       >
         {snapshot ? (
           <>
-            {currentView.kind === 'root' && (
-              <SpatialFocusHome
-                slug={activeSlug}
-                snapshot={snapshot}
-                currentUserName={user?.name || null}
-                onEnterView={pushView}
-                onQuickUpdateTaskStatus={user ? handleQuickUpdateTaskStatus : undefined}
-                onOpenMcp={user ? () => void handleToggleMcpMenu() : undefined}
-              />
-            )}
-
-            {currentView.kind === 'graph' && (
-              <SpatialEntityGraph
+            {(currentView.kind === 'root' || currentView.kind === 'graph') && (
+              <SpatialTodayPanorama
                 slug={activeSlug}
                 snapshot={snapshot}
                 currentUserName={user?.name || null}
                 fitSignal={fitSignal}
+                workingEntityIds={workingEntityIds}
+                updatedEntityIds={updatedEntityIds}
                 onViewportModifiedChange={setViewportModified}
                 onEnterView={pushView}
+                onQuickUpdateTaskStatus={user ? handleQuickUpdateTaskStatus : undefined}
               />
             )}
 

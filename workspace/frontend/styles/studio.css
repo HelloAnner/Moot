@@ -482,3 +482,75 @@ body {
 .moot-scroll::-webkit-scrollbar-thumb:hover {
   background: #a1a1aa;
 }
+
+/* =====================================================================
+   Today Living Panorama — Swan Song Luminous Breathing Halos & PR Beacons
+   ===================================================================== */
+
+@keyframes panoramaMineActivePulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(63, 118, 255, 0.92),
+      0 0 0 7px rgba(63, 118, 255, 0.16),
+      0 0 26px 4px rgba(56, 189, 248, 0.28),
+      0 10px 28px -8px rgba(37, 87, 214, 0.32);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2.5px rgba(63, 118, 255, 1),
+      0 0 0 13px rgba(63, 118, 255, 0.08),
+      0 0 38px 8px rgba(56, 189, 248, 0.38),
+      0 14px 36px -8px rgba(37, 87, 214, 0.42);
+  }
+}
+
+@keyframes panoramaActivePulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px rgba(16, 185, 129, 0.72),
+      0 0 0 5px rgba(16, 185, 129, 0.12),
+      0 0 18px 2px rgba(16, 185, 129, 0.18),
+      0 8px 20px -10px rgba(15, 23, 42, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(16, 185, 129, 0.92),
+      0 0 0 10px rgba(16, 185, 129, 0.06),
+      0 0 28px 6px rgba(16, 185, 129, 0.26),
+      0 10px 26px -10px rgba(16, 185, 129, 0.22);
+  }
+}
+
+@keyframes panoramaPrOpenPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px rgba(16, 185, 129, 0.8),
+      0 0 18px 2px rgba(16, 185, 129, 0.24),
+      0 10px 24px -10px rgba(15, 23, 42, 0.22);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(52, 211, 153, 0.98),
+      0 0 28px 6px rgba(16, 185, 129, 0.36),
+      0 12px 28px -10px rgba(15, 23, 42, 0.28);
+  }
+}
+
+.panorama-halo-mine-active {
+  animation: panoramaMineActivePulse 2.8s ease-in-out infinite;
+}
+
+.panorama-halo-mine {
+  box-shadow:
+    0 0 0 2px rgba(63, 118, 255, 0.76),
+    0 0 0 6px rgba(63, 118, 255, 0.1),
+    0 10px 24px -10px rgba(37, 87, 214, 0.26);
+}
+
+.panorama-halo-active {
+  animation: panoramaActivePulse 3.2s ease-in-out infinite;
+}
+
+.panorama-halo-pr-open {
+  animation: panoramaPrOpenPulse 3s ease-in-out infinite;
+}
