@@ -422,6 +422,9 @@ export interface PrEvalCaseSummary {
   title: string;
   category: string;
   tier: string;
+  stage: number;
+  stageLabel: string;
+  dependsOn: string[];
   matchReason: string;
   command: string;
   status: PrEvalCaseStatus;

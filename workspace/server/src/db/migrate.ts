@@ -466,6 +466,9 @@ CREATE TABLE IF NOT EXISTS pr_eval_cases (
   finished_at TIMESTAMPTZ,
   UNIQUE(run_id, case_id)
 );
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS stage INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS stage_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE pr_eval_cases ADD COLUMN IF NOT EXISTS depends_on JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_pr_eval_cases_run ON pr_eval_cases(run_id, ord ASC);
 
 CREATE TABLE IF NOT EXISTS pr_eval_steps (

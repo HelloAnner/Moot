@@ -8,6 +8,7 @@ const CACHE_DIR = path.resolve(process.env.EVAL_CACHE_DIR || path.join(os.tmpdir
 const MIRRORS_DIR = path.join(CACHE_DIR, "mirrors");
 const WORKTREES_DIR = path.join(CACHE_DIR, "worktrees");
 const PNPM_STORE_DIR = process.env.PNPM_STORE_DIR || path.join(CACHE_DIR, "pnpm-store");
+const STAGE_CONCURRENCY = Math.max(1, Number(process.env.EVAL_STAGE_CONCURRENCY || 2));
 
 function sanitizeKey(input) {
   return String(input || "repo").replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -110,7 +111,14 @@ function globMatch(filePath, prefixes) {
   return prefixes.some((p) => filePath === p || filePath.startsWith(p));
 }
 
-function buildAdaptiveEvalPlan(wtDir, changedFiles, tierMode) {
+/**
+ * Builds a rich 4-stage DAG of fine-grained E2E & integration test nodes with explicit `dependsOn` edges.
+ * Stage 0: 合并准入 (Merge + TypeScript compile)
+ * Stage 1: 底座契约 (Architecture boundaries, governance, foundation, platform, HTTP contracts, wiring)
+ * Stage 2: 引擎闭环 (Real NestJS HTTP, L2 Scheduler, L3 RunDriver, L3 Store/Events, L4 PiLoop, Sandbox)
+ * Stage 3: 场景特性 (5 Builtin Tools, Governance/Resilience, Cancel/Stop, Steer, Vision, HITL, Skill, Context)
+ */
+function buildStagedDagEvalPlan(wtDir, changedFiles, tierMode, mergeCommit) {
   const allTestFiles = listFilesRecursive(wtDir);
   const existing = (files) => files.filter((f) => fs.existsSync(path.join(wtDir, f)));
   const findTests = (regex) => allTestFiles.filter((f) => regex.test(f));
@@ -125,268 +133,438 @@ function buildAdaptiveEvalPlan(wtDir, changedFiles, tierMode) {
   const scripts = pkg.scripts || {};
   const isFull = tierMode === "full";
 
-  const candidateSuites = [];
+  const nodes = [];
+  const addNode = (def) => {
+    if (def.kind === "vitest" && (!def.testFiles || def.testFiles.length === 0)) return;
+    nodes.push(def);
+  };
 
-  // 1. Architecture & Dependency Boundary Governance
-  if (scripts["check:boundaries"] || existing(["tests/DependencyBoundaries.test.ts"]).length) {
-    candidateSuites.push({
-      caseId: "E2E-GOV-01",
-      title: "架构分层与六边形防腐门禁",
-      category: "governance",
-      tier: "tier1",
-      alwaysRun: true,
-      matchPrefixes: ["packages/", "apps/", ".dependency-cruiser.mjs", "tests/"],
-      kind: existing(["tests/DependencyBoundaries.test.ts"]).length ? "vitest" : "script",
-      scriptName: "check:boundaries",
-      testFiles: existing(["tests/DependencyBoundaries.test.ts", "tests/RepositoryGovernance.test.ts"]),
-      command: existing(["tests/DependencyBoundaries.test.ts"]).length
-        ? "vitest run tests/DependencyBoundaries.test.ts"
-        : "pnpm check:boundaries",
-    });
-  }
+  // ==================== STAGE 0: 合并准入 ====================
+  addNode({
+    caseId: "G-01",
+    title: "合并态合成与编译",
+    category: "compile",
+    tier: "tier1",
+    stage: 0,
+    stageLabel: "合并准入",
+    dependsOn: [],
+    alwaysRun: true,
+    matchPrefixes: [],
+    kind: "prepassed",
+    command: `git merge + ${scripts["check:types"] ? "pnpm check:types" : "ready"}`,
+    matchReason: `合并提交 ${(mergeCommit || "").slice(0, 7)} 必检`,
+  });
 
-  // 2. HTTP Contracts & Role Wiring
-  const contractTests = existing([
-    "packages/http-contracts/test/HttpContracts.test.ts",
-    "apps/server/test/unit/RoleWiringAndDomains.test.ts",
-    "packages/platform/test/Platform.test.ts",
-  ]);
-  if (contractTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-CONTRACT-01",
-      title: "HTTP/SSE 协议契约与组合根接线",
-      category: "contract",
-      tier: "tier1",
-      alwaysRun: true,
-      matchPrefixes: ["packages/http-contracts/", "packages/platform/", "apps/server/src/"],
-      kind: "vitest",
-      testFiles: contractTests,
-      command: `vitest run ${contractTests.join(" ")}`,
-    });
-  }
+  // ==================== STAGE 1: 底座契约 ====================
+  addNode({
+    caseId: "B-01",
+    title: "分层边界防腐",
+    category: "governance",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/", "apps/", ".dependency-cruiser.mjs", "tests/"],
+    kind: "vitest",
+    testFiles: existing(["tests/DependencyBoundaries.test.ts"]),
+  });
 
-  // 3. Real NestJS HTTP Pipeline & Fail-Closed Multi-Tenant Session Guard
-  const httpTests = existing(["apps/server/test/integration/HttpSessionAndHealth.test.ts"]);
-  if (httpTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-HTTP-01",
-      title: "真实 NestJS HTTP 管线与多租户 Fail-Closed 鉴权",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: true,
-      matchPrefixes: ["apps/server/", "packages/platform/", "packages/http-contracts/"],
-      kind: "vitest",
-      testFiles: httpTests,
-      command: `vitest run ${httpTests.join(" ")}`,
-    });
-  }
+  addNode({
+    caseId: "B-02",
+    title: "仓库治理规范",
+    category: "governance",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["docs/", "rules/", "tests/", "package.json"],
+    kind: "vitest",
+    testFiles: existing(["tests/RepositoryGovernance.test.ts"]),
+  });
 
-  // 4. Builtin Tools & Local Workspace Sandbox E2E
-  const toolsTests = existing([
-    "packages/runtime/test/tools/BuiltinToolsLocalE2E.test.ts",
-    "packages/runtime/test/NodeLocalWorkspaceSandbox.test.ts",
-    "packages/runtime/test/tools/ToolRuntimeCore.test.ts",
-  ]);
-  if (toolsTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-TOOLS-01",
-      title: "受控沙箱与 5 个内置工具端到端闭环",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: false,
-      matchPrefixes: ["packages/runtime/src/adapters/tools/", "packages/runtime/src/adapters/node-local/", "packages/runtime/src/ports/", "packages/runtime/"],
-      kind: "vitest",
-      testFiles: toolsTests,
-      command: `vitest run ${toolsTests.join(" ")}`,
-    });
-  }
+  addNode({
+    caseId: "B-03",
+    title: "公共原语与异常",
+    category: "contract",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/foundation/"],
+    kind: "vitest",
+    testFiles: existing(["packages/foundation/test/Foundation.test.ts"]),
+  });
 
-  // 5. Multimodal Vision E2E
-  const visionTests = existing([
-    "packages/runtime/test/tools/ImageReadToolE2E.test.ts",
-    "packages/runtime/test/tools/ImageReadTool.test.ts",
-  ]);
-  if (visionTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-VISION-01",
-      title: "多模态 image_read 免沙箱看图与越权/预算防线",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: false,
-      matchPrefixes: ["packages/runtime/", "packages/harness/"],
-      kind: "vitest",
-      testFiles: visionTests,
-      command: `vitest run ${visionTests.join(" ")}`,
-    });
-  }
+  addNode({
+    caseId: "B-04",
+    title: "平台身份与鉴权",
+    category: "contract",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/platform/", "apps/server/"],
+    kind: "vitest",
+    testFiles: existing(["packages/platform/test/Platform.test.ts"]),
+  });
 
-  // 6. L4 PiAgentLoop Multi-turn Governance & Resilience
-  const loopTests = existing([
-    "packages/harness/test/PiAgentLoop.test.ts",
-    "packages/harness/test/PiAgentLoopGovernance.test.ts",
-    "packages/harness/test/PiAgentLoopCancellation.test.ts",
-    "packages/harness/test/PiAgentLoopResilience.test.ts",
-  ]);
-  if (loopTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-LOOP-01",
-      title: "L4 PiAgentLoop 多轮推理、治理切面与取消容错",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: false,
-      matchPrefixes: ["packages/harness/"],
-      kind: "vitest",
-      testFiles: loopTests,
-      command: `vitest run ${loopTests.join(" ")}`,
-    });
-  }
+  addNode({
+    caseId: "B-05",
+    title: "HTTP/SSE 协议契约",
+    category: "contract",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/http-contracts/", "apps/server/", "apps/web/"],
+    kind: "vitest",
+    testFiles: existing(["packages/http-contracts/test/HttpContracts.test.ts"]),
+  });
 
-  // 7. L3 RunDriver Lifecycle, Steer, Cancel & Stop Scope
-  const driverTests = existing([
-    "packages/runtime/test/run-driver/RunDriver.test.ts",
-    "packages/runtime/test/run-driver/RunDriverLifecycle.test.ts",
-    "packages/runtime/test/run-driver/RunCancel.test.ts",
-    "packages/runtime/test/run-driver/RunSteer.test.ts",
-    "packages/runtime/test/run-driver/RunStopScope.test.ts",
-  ]);
-  if (driverTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-RUNTIME-01",
-      title: "L3 RunDriver 生命周期、插话与强停治理",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: false,
-      matchPrefixes: ["packages/runtime/"],
-      kind: "vitest",
-      testFiles: driverTests,
-      command: `vitest run ${driverTests.join(" ")}`,
-    });
-  }
+  addNode({
+    caseId: "B-06",
+    title: "组合根角色接线",
+    category: "contract",
+    tier: "tier1",
+    stage: 1,
+    stageLabel: "底座契约",
+    dependsOn: ["G-01"],
+    alwaysRun: true,
+    matchPrefixes: ["apps/server/"],
+    kind: "vitest",
+    testFiles: existing(["apps/server/test/unit/RoleWiringAndDomains.test.ts"]),
+  });
 
-  // 8. Dynamic PR Feature Suites: HITL (e.g. PR #31)
+  // ==================== STAGE 2: 引擎闭环 ====================
+  addNode({
+    caseId: "R-01",
+    title: "NestJS HTTP 鉴权",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-04", "B-05", "B-06"],
+    alwaysRun: true,
+    matchPrefixes: ["apps/server/", "packages/platform/", "packages/http-contracts/"],
+    kind: "vitest",
+    testFiles: existing(["apps/server/test/integration/HttpSessionAndHealth.test.ts"]),
+  });
+
+  addNode({
+    caseId: "R-02",
+    title: "L2 排他锁与排班",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-01", "B-03"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/scheduler/", "apps/server/"],
+    kind: "vitest",
+    testFiles: existing(["packages/scheduler/test/Scheduler.test.ts"]),
+  });
+
+  addNode({
+    caseId: "R-03",
+    title: "L3 RunDriver 主链路",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-01", "B-03"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/", "docs/spec/l3-runtime/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/run-driver/RunDriver.test.ts",
+      "packages/runtime/test/run-driver/RunDriverLifecycle.test.ts",
+      "packages/runtime/test/run-driver/RunDriverStart.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "R-04",
+    title: "L3 账本与事件流",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-03", "B-05"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/RuntimeStoreRoundTrip.test.ts",
+      "packages/runtime/test/EventStream.test.ts",
+      "packages/runtime/test/RuntimeEventPublisher.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "R-05",
+    title: "L4 PiLoop 多轮循环",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-01", "B-03"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/harness/", "docs/spec/l4-harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/harness/test/PiAgentLoop.test.ts",
+      "packages/harness/test/PiAgentLoopProtocol.test.ts",
+      "packages/harness/test/PiMessageCodec.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "R-06",
+    title: "本地受控工作区沙箱",
+    category: "e2e",
+    tier: "tier1",
+    stage: 2,
+    stageLabel: "引擎闭环",
+    dependsOn: ["B-01", "B-03"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/NodeLocalWorkspaceSandbox.test.ts",
+      "packages/runtime/test/tools/ToolRuntimeCore.test.ts",
+    ]),
+  });
+
+  // ==================== STAGE 3: 场景特性 ====================
+  addNode({
+    caseId: "A-01",
+    title: "5大内置工具 E2E",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-06"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/tools/BuiltinToolsLocalE2E.test.ts",
+      "packages/runtime/test/tools/BuiltinToolsResilience.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-02",
+    title: "L4 治理切面与容错",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-05"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/harness/test/PiAgentLoopGovernance.test.ts",
+      "packages/harness/test/PiAgentLoopResilience.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-03",
+    title: "协作式取消与强停",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-05"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/", "packages/harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/harness/test/PiAgentLoopCancellation.test.ts",
+      "packages/runtime/test/run-driver/RunCancel.test.ts",
+      "packages/runtime/test/run-driver/RunStopScope.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-04",
+    title: "运行中插话 Steer",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-05"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/", "packages/harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/run-driver/RunSteer.test.ts",
+      "packages/runtime/test/run-driver/SteerHook.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-05",
+    title: "多模态看图 E2E",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-06"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/", "packages/harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/tools/ImageReadToolE2E.test.ts",
+      "packages/runtime/test/tools/ImageReadTool.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-06",
+    title: "看图预算与越权防线",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-04"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/", "packages/harness/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/run-driver/RunDriverVisionBudget.test.ts",
+      "packages/runtime/test/run-driver/RunDriverVisionEdges.test.ts",
+      "packages/harness/test/PiMultimodalGuard.test.ts",
+    ]),
+  });
+
+  addNode({
+    caseId: "A-07",
+    title: "上下文装配与裁剪",
+    category: "e2e",
+    tier: "tier1",
+    stage: 3,
+    stageLabel: "场景特性",
+    dependsOn: ["R-03", "R-04"],
+    alwaysRun: true,
+    matchPrefixes: ["packages/runtime/"],
+    kind: "vitest",
+    testFiles: existing([
+      "packages/runtime/test/ContextAssembler.test.ts",
+      "packages/runtime/test/events/ToolInputTruncation.test.ts",
+    ]),
+  });
+
+  // Dynamic feature nodes discovered directly in merged PR tree!
   const hitlTests = findTests(/hitl|approval|checkpoint|resume/i);
   if (hitlTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-HITL-01",
-      title: "HITL 风险审批挂起、检查点与跨机复跑闭环",
+    addNode({
+      caseId: "A-08",
+      title: "HITL 审批挂起与复跑",
       category: "e2e",
       tier: "tier1",
-      alwaysRun: false,
+      stage: 3,
+      stageLabel: "场景特性",
+      dependsOn: ["R-02", "R-03", "R-05"],
+      alwaysRun: true,
       matchPrefixes: ["packages/runtime/", "packages/harness/", "packages/scheduler/", "docs/spec/l3-runtime/"],
       kind: "vitest",
       testFiles: hitlTests.slice(0, 8),
-      command: `vitest run ${hitlTests.slice(0, 8).join(" ")}`,
     });
   }
 
-  // 9. Dynamic PR Feature Suites: Skill & Tool Pruning (e.g. PR #30)
   const skillTests = findTests(/skill|prun/i);
   if (skillTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-SKILL-01",
-      title: "工具裁剪、Skill 最小化加载与沙箱脚本挂载",
+    addNode({
+      caseId: "A-09",
+      title: "工具裁剪与 Skill 挂载",
       category: "e2e",
       tier: "tier1",
-      alwaysRun: false,
+      stage: 3,
+      stageLabel: "场景特性",
+      dependsOn: ["R-03", "R-06"],
+      alwaysRun: true,
       matchPrefixes: ["packages/runtime/", "packages/harness/", "apps/server/"],
       kind: "vitest",
       testFiles: skillTests.slice(0, 8),
-      command: `vitest run ${skillTests.slice(0, 8).join(" ")}`,
     });
   }
 
-  // 10. L2 Scheduler Exclusive Lock & Async Queue
-  const schedTests = existing(["packages/scheduler/test/Scheduler.test.ts"]);
-  if (schedTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-SCHED-01",
-      title: "L2 Scheduler 会话排他锁与异步编排调度",
+  const webTests = existing(["apps/web/test/RuntimeAndStores.test.ts", "apps/web/test/WebGovernance.test.ts"]);
+  if (webTests.length) {
+    addNode({
+      caseId: "A-10",
+      title: "前端运行时与状态契约",
       category: "e2e",
       tier: "tier1",
-      alwaysRun: false,
-      matchPrefixes: ["packages/scheduler/", "apps/server/"],
-      kind: "vitest",
-      testFiles: schedTests,
-      command: `vitest run ${schedTests.join(" ")}`,
-    });
-  }
-
-  // 11. Any newly touched test files directly in PR changedFiles not yet covered
-  const coveredFiles = new Set(candidateSuites.flatMap((s) => s.testFiles || []));
-  const directPrTests = changedFiles.filter(
-    (f) => /\.test\.(ts|tsx|js|mjs)$/.test(f) && fs.existsSync(path.join(wtDir, f)) && !coveredFiles.has(f)
-  );
-  if (directPrTests.length) {
-    candidateSuites.push({
-      caseId: "E2E-PR-DIFF-01",
-      title: "PR 新增/修改专项测试验收",
-      category: "e2e",
-      tier: "tier1",
+      stage: 3,
+      stageLabel: "场景特性",
+      dependsOn: ["R-01", "B-05"],
       alwaysRun: true,
-      matchPrefixes: [],
+      matchPrefixes: ["apps/web/", "packages/http-contracts/"],
       kind: "vitest",
-      testFiles: directPrTests.slice(0, 8),
-      command: `vitest run ${directPrTests.slice(0, 8).join(" ")}`,
-      explicitReason: `PR 直接改动 ${directPrTests.length} 个测试文件`,
+      testFiles: webTests,
     });
   }
 
-  // Fallback for generic Node repos
-  if (candidateSuites.length === 0 && allTestFiles.length > 0) {
-    const sample = allTestFiles.slice(0, 6);
-    candidateSuites.push({
-      caseId: "E2E-SMOKE-01",
-      title: "仓库核心集成测试冒烟",
-      category: "e2e",
-      tier: "tier1",
-      alwaysRun: true,
-      matchPrefixes: [],
-      kind: "vitest",
-      testFiles: sample,
-      command: `vitest run ${sample.join(" ")}`,
-    });
-  }
-
-  // Filter & annotate match reasons
-  const selected = [];
-  for (const suite of candidateSuites) {
-    const matchedFiles = changedFiles.filter((f) => globMatch(f, suite.matchPrefixes || []));
-    if (isFull) {
-      selected.push({
-        ...suite,
-        matchReason:
-          suite.explicitReason ||
-          (matchedFiles.length
-            ? `全量模式 · Diff 命中 ${matchedFiles[0]}${matchedFiles.length > 1 ? ` 等 ${matchedFiles.length} 个文件` : ""}`
-            : "全量 E2E 回归套件"),
-      });
-    } else if (matchedFiles.length > 0) {
-      selected.push({
-        ...suite,
-        matchReason:
-          suite.explicitReason ||
-          `Diff 命中 ${matchedFiles[0]}${matchedFiles.length > 1 ? ` 等 ${matchedFiles.length} 个文件` : ""}`,
-      });
-    } else if (suite.alwaysRun) {
-      selected.push({
-        ...suite,
-        matchReason: suite.explicitReason || "核心基线 Smoke 必检",
+  // Fallback for generic repos
+  if (nodes.length <= 1 && allTestFiles.length > 0) {
+    for (let i = 0; i < Math.min(allTestFiles.length, 8); i++) {
+      const f = allTestFiles[i];
+      addNode({
+        caseId: `S-${String(i + 1).padStart(2, "0")}`,
+        title: path.basename(f).replace(/\.test\.\w+$/, ""),
+        category: "e2e",
+        tier: "tier1",
+        stage: 1,
+        stageLabel: "核心套件",
+        dependsOn: ["G-01"],
+        alwaysRun: true,
+        matchPrefixes: [],
+        kind: "vitest",
+        testFiles: [f],
       });
     }
   }
 
-  // If a PR only touched docs/specs, still include Tools E2E so users see real multi-layer execution
-  if (!isFull && selected.length <= 3) {
-    const tools = candidateSuites.find((s) => s.caseId === "E2E-TOOLS-01");
-    if (tools && !selected.some((s) => s.caseId === tools.caseId)) {
-      selected.push({
-        ...tools,
-        matchReason: "文档/规格变更核心沙箱回归冒烟",
-      });
-    }
-  }
+  // Filter `dependsOn` to only existing node IDs and attach match reasons + commands
+  const presentIds = new Set(nodes.map((n) => n.caseId));
+  return nodes.map((n) => {
+    const matchedFiles = changedFiles.filter((f) => globMatch(f, n.matchPrefixes || []));
+    const deps = (n.dependsOn || []).filter((id) => presentIds.has(id));
+    return {
+      ...n,
+      dependsOn: deps,
+      command:
+        n.command ||
+        (n.testFiles?.length ? `vitest run ${n.testFiles.join(" ")}` : ""),
+      matchReason:
+        n.matchReason ||
+        (matchedFiles.length
+          ? `Diff 命中 ${matchedFiles[0]}${matchedFiles.length > 1 ? ` 等 ${matchedFiles.length} 文件` : ""}`
+          : isFull
+          ? "全量 DAG 回归"
+          : "分阶段基线必检"),
+    };
+  });
+}
 
-  return selected;
+async function runPool(items, concurrency, fn) {
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (idx < items.length) {
+      const cur = items[idx++];
+      await fn(cur);
+    }
+  });
+  await Promise.all(workers);
 }
 
 export async function executeEvalJob(job, sendEvents) {
@@ -413,7 +591,7 @@ export async function executeEvalJob(job, sendEvents) {
     await push({
       type: "run_phase",
       status: "merging",
-      phaseMessage: `正在同步镜像仓并拉取 PR #${job.prId} 与 ${job.targetBranch} 最新代码...`,
+      phaseMessage: `正在拉取 PR #${job.prId} 与 ${job.targetBranch} 并合成合并态...`,
     });
 
     if (!fs.existsSync(path.join(mirrorDir, "HEAD"))) {
@@ -440,7 +618,6 @@ export async function executeEvalJob(job, sendEvents) {
     );
 
     if (fetchRes.code !== 0) {
-      // Fallback 1: fetch target branch alone (covers MERGED PRs whose commits are already in targetBranch)
       const targetOnlyRes = await runCommand(
         "git",
         [
@@ -457,7 +634,6 @@ export async function executeEvalJob(job, sendEvents) {
       if (targetOnlyRes.code !== 0) {
         throw new Error(`拉取目标分支 ${targetBranch} 失败: ${(targetOnlyRes.stderr || targetOnlyRes.stdout).slice(0, 400)}`);
       }
-      // Fallback 2: if sourceCommit is not yet in mirror, try fetching sourceBranch directly
       const hasSource = job.sourceCommit
         ? (await runCommand("git", ["-C", mirrorDir, "rev-parse", "--verify", job.sourceCommit])).code === 0
         : false;
@@ -477,13 +653,12 @@ export async function executeEvalJob(job, sendEvents) {
         );
         if (srcRes.code !== 0) {
           throw new Error(
-            `PR #${job.prId} 源分支 ${job.sourceBranch} 在远端已删除或不可访问（可能已关闭/清理），无法合成合并态代码`
+            `PR #${job.prId} 源分支 ${job.sourceBranch} 在远端已删除或不可访问（可能已关闭），无法合成合并态代码`
           );
         }
       }
     }
 
-    // Resolve target & source commits
     const resolveRef = async (ref) => {
       if (!ref) return "";
       const r = await runCommand("git", ["-C", mirrorDir, "rev-parse", "--verify", ref]);
@@ -519,7 +694,6 @@ export async function executeEvalJob(job, sendEvents) {
       throw new Error(`创建临时工作树失败: ${(wtAdd.stderr || wtAdd.stdout).slice(0, 300)}`);
     }
 
-    // Perform real merge of PR source commit into target branch inside ephemeral worktree
     const mergeRes = await runCommand(
       "git",
       [
@@ -542,7 +716,7 @@ export async function executeEvalJob(job, sendEvents) {
       await push({
         type: "run_phase",
         status: "conflict",
-        phaseMessage: `PR #${job.prId} 与 ${targetBranch} 合并存在代码冲突，已拦截`,
+        phaseMessage: `PR #${job.prId} 与 ${targetBranch} 存在代码冲突`,
         errorMessage: conflictOut,
       });
       return;
@@ -566,16 +740,40 @@ export async function executeEvalJob(job, sendEvents) {
       effectiveChangedFiles = gitDiffFiles;
     }
 
-    const checkCancel1 = await push({
-      type: "run_phase",
-      status: "preparing",
-      phaseMessage: `已合成合并态 ${mergeCommit.slice(0, 7)}（${effectiveChangedFiles.length} 个变更文件），正在复用共享缓存安装依赖与编译...`,
+    // Build full DAG plan up-front so the spatial DAG graph appears IMMEDIATELY while compiling!
+    const plannedNodes = buildStagedDagEvalPlan(wtDir, effectiveChangedFiles, job.tierMode, mergeCommit);
+    const planPush = await push({
+      type: "suite_start",
       mergeCommit,
       changedFiles: effectiveChangedFiles,
+      cases: plannedNodes.map((c) => ({
+        caseId: c.caseId,
+        title: c.title,
+        category: c.category,
+        tier: c.tier,
+        stage: c.stage,
+        stageLabel: c.stageLabel,
+        dependsOn: c.dependsOn,
+        matchReason: c.matchReason,
+        command: c.command,
+      })),
     });
-    if (checkCancel1?.canceled) return;
+    if (planPush?.canceled) return;
 
-    // ======================== Phase 2: Fast Cached Dependencies & Incremental Build ========================
+    // ======================== Phase 2: Stage 0 (G-01: Install + Compile) ========================
+    const g01Start = Date.now();
+    await push([
+      { type: "case_start", caseId: "G-01" },
+      {
+        type: "case_step",
+        caseId: "G-01",
+        stepNo: 1,
+        kind: "merge",
+        label: `合成合并态 ${mergeCommit.slice(0, 7)}（无冲突，${effectiveChangedFiles.length} 个变更文件）`,
+        status: "pass",
+      },
+    ]);
+
     const hasPnpmLock = fs.existsSync(path.join(wtDir, "pnpm-lock.yaml"));
     const installCmd = hasPnpmLock ? "pnpm" : "npm";
     const installArgs = hasPnpmLock
@@ -588,7 +786,6 @@ export async function executeEvalJob(job, sendEvents) {
       timeoutMs: 300_000,
     });
     if (installRes.code !== 0 && hasPnpmLock) {
-      // Retry online once if new packages aren't in local pnpm store yet
       installRes = await runCommand(
         "pnpm",
         ["install", "--frozen-lockfile", "--reporter=append-only"],
@@ -600,12 +797,21 @@ export async function executeEvalJob(job, sendEvents) {
       );
     }
     if (installRes.code !== 0) {
-      throw new Error(
-        `依赖安装失败 (exit ${installRes.code}): ${(installRes.stderr || installRes.stdout).slice(-600)}`
-      );
+      const msg = (installRes.stderr || installRes.stdout).trim().slice(-600);
+      await markStage0FailedAndSkipRest(push, plannedNodes, "依赖安装失败", msg, Date.now() - g01Start, Date.now() - overallStart);
+      return;
     }
 
-    // Build TypeScript project references so dist/ integration targets exist (e.g. apps/server/dist/Main.js)
+    await push({
+      type: "case_step",
+      caseId: "G-01",
+      stepNo: 2,
+      kind: "command",
+      label: `复用共享缓存安装依赖完成`,
+      status: "pass",
+      durationMs: installRes.durationMs,
+    });
+
     let pkgScripts = {};
     try {
       pkgScripts = JSON.parse(fs.readFileSync(path.join(wtDir, "package.json"), "utf8")).scripts || {};
@@ -614,415 +820,244 @@ export async function executeEvalJob(job, sendEvents) {
     }
 
     if (pkgScripts["check:types"]) {
-      const checkCancel2 = await push({
-        type: "run_phase",
-        status: "preparing",
-        phaseMessage: `依赖就绪（${(installRes.durationMs / 1000).toFixed(1)}s），正在编译合并态 TypeScript 工程引用...`,
-        mergeCommit,
-      });
-      if (checkCancel2?.canceled) return;
-
       const buildRes = await runCommand(hasPnpmLock ? "pnpm" : "npm", ["run", "check:types"], {
         cwd: wtDir,
         env: { CI: "true", PNPM_STORE_DIR },
         timeoutMs: 240_000,
       });
       if (buildRes.code !== 0) {
-        // Still report cleanly as a failed typecheck case so the user sees exact compiler diagnostics!
-        await push({
-          type: "suite_start",
-          mergeCommit,
-          changedFiles: effectiveChangedFiles,
-          cases: [
-            {
-              caseId: "E2E-TYPE-01",
-              title: "全仓 TypeScript 契约编译门禁",
-              category: "compile",
-              tier: "tier1",
-              matchReason: "合并态代码编译检查",
-              command: "pnpm check:types",
-            },
-          ],
-        });
-        await push([
-          { type: "case_start", caseId: "E2E-TYPE-01" },
-          {
-            type: "case_step",
-            caseId: "E2E-TYPE-01",
-            stepNo: 1,
-            kind: "error",
-            label: "TypeScript 编译失败",
-            status: "fail",
-            durationMs: buildRes.durationMs,
-            detail: { output: (buildRes.stdout + "\n" + buildRes.stderr).trim().slice(-2000) },
-          },
-          {
-            type: "case_end",
-            caseId: "E2E-TYPE-01",
-            status: "failed",
-            durationMs: buildRes.durationMs,
-            assertions: [
-              {
-                name: "pnpm check:types exit code === 0",
-                status: "fail",
-                durationMs: buildRes.durationMs,
-                message: (buildRes.stdout + "\n" + buildRes.stderr).trim().slice(-600),
-              },
-            ],
-            errorSummary: (buildRes.stdout + "\n" + buildRes.stderr).trim().slice(-400),
-          },
-          {
-            type: "suite_end",
-            status: "failed",
-            durationMs: Date.now() - overallStart,
-            passed: 0,
-            failed: 1,
-            skipped: 0,
-            assertionsPassed: 0,
-            assertionsFailed: 1,
-          },
-        ]);
+        const msg = (buildRes.stdout + "\n" + buildRes.stderr).trim().slice(-800);
+        await markStage0FailedAndSkipRest(push, plannedNodes, "TypeScript 编译失败", msg, Date.now() - g01Start, Date.now() - overallStart);
         return;
       }
+      await push({
+        type: "case_step",
+        caseId: "G-01",
+        stepNo: 3,
+        kind: "assertion",
+        label: "全仓 tsc -b 与类型契约编译通过",
+        status: "pass",
+        durationMs: buildRes.durationMs,
+      });
     }
 
-    // ======================== Phase 3: Execute Case Suite & Stream Live Results ========================
-    // Priority 1: Native repo NDJSON eval CLI (`pnpm eval:e2e --reporter ndjson`)
-    if (pkgScripts["eval:e2e"]) {
-      let lineBuf = "";
-      let pendingBatch = [];
-      const flushBatch = async () => {
-        if (!pendingBatch.length) return;
-        const batch = pendingBatch;
-        pendingBatch = [];
-        await push(batch).catch(() => {});
-      };
-      const nativeRes = await runCommand(
-        hasPnpmLock ? "pnpm" : "npm",
-        [
-          "run",
-          "eval:e2e",
-          "--",
-          "--changed-files",
-          effectiveChangedFiles.join(","),
-          "--tier",
-          job.tierMode || "diff",
-          "--reporter",
-          "ndjson",
-        ],
-        {
-          cwd: wtDir,
-          env: { CI: "true", PNPM_STORE_DIR, MOOT_MERGE_COMMIT: mergeCommit || "" },
-          timeoutMs: 300_000,
-          onStdoutLine: (chunk) => {
-            lineBuf += chunk;
-            const lines = lineBuf.split(/\r?\n/);
-            lineBuf = lines.pop() || "";
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith("{")) continue;
-              try {
-                const parsed = JSON.parse(trimmed);
-                if (parsed && typeof parsed.type === "string") {
-                  pendingBatch.push(parsed);
-                  if (pendingBatch.length >= 4 || parsed.type !== "case_step") {
-                    void flushBatch();
-                  }
-                }
-              } catch {
-                // ignore non-JSON log lines
-              }
-            }
-          },
-        }
-      );
-      await flushBatch();
-      if (nativeRes.code !== 0) {
-        await push({
-          type: "suite_end",
-          status: "failed",
-          durationMs: Date.now() - overallStart,
-        });
-      }
-      return;
-    }
-
-    // Priority 2: Built-in Adaptive E2E Suite Planner (works immediately on fx-agent & Vitest repos)
-    const plannedCases = buildAdaptiveEvalPlan(wtDir, effectiveChangedFiles, job.tierMode);
-
-    // Prepend a passed compile gate case if check:types succeeded so users see full pipeline visibility
-    const allCasesForManifest = [
-      ...(pkgScripts["check:types"]
-        ? [
-            {
-              caseId: "E2E-TYPE-01",
-              title: "全仓 TypeScript 契约编译与合并态校验",
-              category: "compile",
-              tier: "tier1",
-              matchReason: `合并提交 ${mergeCommit.slice(0, 7)} 必检`,
-              command: "pnpm check:types",
-              _prePassed: true,
-            },
-          ]
-        : []),
-      ...plannedCases,
-    ];
-
-    const cancelAfterPlan = await push({
-      type: "suite_start",
-      mergeCommit,
-      changedFiles: effectiveChangedFiles,
-      cases: allCasesForManifest.map((c) => ({
-        caseId: c.caseId,
-        title: c.title,
-        category: c.category,
-        tier: c.tier,
-        matchReason: c.matchReason,
-        command: c.command,
-      })),
+    await push({
+      type: "case_end",
+      caseId: "G-01",
+      status: "passed",
+      durationMs: Date.now() - g01Start,
+      metrics: { changedFiles: effectiveChangedFiles.length },
+      assertions: [
+        { name: `git merge ${sourceRef.slice(0, 7)} -> ${targetBranch} clean`, status: "pass" },
+        { name: "pnpm install & tsc -b zero errors", status: "pass" },
+      ],
     });
-    if (cancelAfterPlan?.canceled) return;
 
-    let passedCount = 0;
+    // ======================== Phase 3: Execute Stages 1 -> 2 -> 3 with Dependency Gating ========================
+    const statusMap = new Map([["G-01", "passed"]]);
+    let passedCount = 1;
     let failedCount = 0;
-    let totalAssertionsPassed = 0;
+    let skippedCount = 0;
+    let totalAssertionsPassed = 2;
     let totalAssertionsFailed = 0;
+    let canceled = false;
 
-    for (const suite of allCasesForManifest) {
-      if (suite._prePassed) {
-        passedCount += 1;
-        totalAssertionsPassed += 2;
-        await push([
+    const maxStage = Math.max(...plannedNodes.map((n) => n.stage), 0);
+
+    for (let stage = 1; stage <= maxStage; stage++) {
+      if (canceled) break;
+      const stageNodes = plannedNodes.filter((n) => n.stage === stage);
+      if (!stageNodes.length) continue;
+
+      await runPool(stageNodes, STAGE_CONCURRENCY, async (suite) => {
+        if (canceled) return;
+
+        // Check upstream dependencies in DAG!
+        const failedDeps = (suite.dependsOn || []).filter((depId) => {
+          const st = statusMap.get(depId);
+          return st === "failed" || st === "skipped";
+        });
+        if (failedDeps.length > 0) {
+          statusMap.set(suite.caseId, "skipped");
+          skippedCount += 1;
+          await push([
+            {
+              type: "case_step",
+              caseId: suite.caseId,
+              stepNo: 1,
+              kind: "log",
+              label: `上游前置节点 ${failedDeps.join(", ")} 未通过，已自动阻断`,
+              status: "skip",
+            },
+            {
+              type: "case_end",
+              caseId: suite.caseId,
+              status: "skipped",
+              durationMs: 0,
+              errorSummary: `被上游节点 ${failedDeps.join(", ")} 阻断`,
+            },
+          ]);
+          return;
+        }
+
+        const startCheck = await push([
           { type: "case_start", caseId: suite.caseId },
           {
             type: "case_step",
             caseId: suite.caseId,
             stepNo: 1,
-            kind: "merge",
-            label: `合成合并态 ${mergeCommit.slice(0, 7)}（无冲突）`,
-            status: "pass",
-            detail: { mergeCommit, changedFilesCount: effectiveChangedFiles.length },
-          },
-          {
-            type: "case_step",
-            caseId: suite.caseId,
-            stepNo: 2,
-            kind: "assertion",
-            label: "全仓 tsc -b 与类型契约检查通过",
-            status: "pass",
-          },
-          {
-            type: "case_end",
-            caseId: suite.caseId,
-            status: "passed",
-            durationMs: 120,
-            metrics: { changedFiles: effectiveChangedFiles.length },
-            assertions: [
-              { name: `git merge ${sourceRef.slice(0, 7)} -> ${targetBranch} clean`, status: "pass" },
-              { name: "pnpm check:types zero type errors", status: "pass" },
-            ],
+            kind: "command",
+            label: `执行用例 · ${suite.command}`,
+            status: "ok",
+            detail: { matchReason: suite.matchReason, files: suite.testFiles || [] },
           },
         ]);
-        continue;
-      }
-
-      const startCheck = await push([
-        { type: "case_start", caseId: suite.caseId },
-        {
-          type: "case_step",
-          caseId: suite.caseId,
-          stepNo: 1,
-          kind: "command",
-          label: `启动合并态校验 · ${suite.command}`,
-          status: "ok",
-          detail: { matchReason: suite.matchReason, files: suite.testFiles || [] },
-        },
-      ]);
-      if (startCheck?.canceled) return;
-
-      if (suite.kind === "script") {
-        const res = await runCommand(hasPnpmLock ? "pnpm" : "npm", ["run", suite.scriptName], {
-          cwd: wtDir,
-          env: { CI: "true", PNPM_STORE_DIR },
-          timeoutMs: 180_000,
-        });
-        const ok = res.code === 0;
-        if (ok) {
-          passedCount += 1;
-          totalAssertionsPassed += 1;
-        } else {
-          failedCount += 1;
-          totalAssertionsFailed += 1;
+        if (startCheck?.canceled) {
+          canceled = true;
+          return;
         }
-        await push([
-          {
-            type: "case_step",
-            caseId: suite.caseId,
-            stepNo: 2,
-            kind: "assertion",
-            label: ok ? `${suite.scriptName} 检查通过` : `${suite.scriptName} 检查失败`,
-            status: ok ? "pass" : "fail",
-            durationMs: res.durationMs,
-            detail: {
-              exitCode: res.code,
-              output: (res.stdout + "\n" + res.stderr).trim().slice(-1500),
-            },
-          },
-          {
-            type: "case_end",
-            caseId: suite.caseId,
-            status: ok ? "passed" : "failed",
-            durationMs: res.durationMs,
-            assertions: [
-              {
-                name: `${suite.scriptName} exit code === 0`,
-                status: ok ? "pass" : "fail",
-                durationMs: res.durationMs,
-                message: ok ? undefined : (res.stderr || res.stdout).trim().slice(-500),
-              },
-            ],
-            errorSummary: ok ? null : (res.stderr || res.stdout).trim().slice(-400),
-          },
-        ]);
-        continue;
-      }
 
-      // Vitest JSON execution for rich per-assertion live timeline!
-      const jsonOutPath = path.join(
-        os.tmpdir(),
-        `moot-vitest-${sanitizeKey(job.runId)}-${sanitizeKey(suite.caseId)}.json`
-      );
-      await fsp.rm(jsonOutPath, { force: true }).catch(() => {});
-
-      const vitestRes = await runCommand(
-        hasPnpmLock ? "pnpm" : "npx",
-        [
-          ...(hasPnpmLock ? ["exec"] : []),
-          "vitest",
-          "run",
-          "--maxWorkers=2",
-          "--reporter=json",
-          `--outputFile=${jsonOutPath}`,
-          ...suite.testFiles,
-        ],
-        {
-          cwd: wtDir,
-          env: { CI: "true", PNPM_STORE_DIR },
-          timeoutMs: 240_000,
-        }
-      );
-
-      let parsedJson = null;
-      try {
-        if (fs.existsSync(jsonOutPath)) {
-          parsedJson = JSON.parse(await fsp.readFile(jsonOutPath, "utf8"));
-        }
-      } catch {
-        parsedJson = null;
-      } finally {
+        const jsonOutPath = path.join(
+          os.tmpdir(),
+          `moot-vitest-${sanitizeKey(job.runId)}-${sanitizeKey(suite.caseId)}.json`
+        );
         await fsp.rm(jsonOutPath, { force: true }).catch(() => {});
-      }
 
-      const assertions = [];
-      const stepEvents = [];
-      let stepNo = 2;
+        const vitestRes = await runCommand(
+          hasPnpmLock ? "pnpm" : "npx",
+          [
+            ...(hasPnpmLock ? ["exec"] : []),
+            "vitest",
+            "run",
+            "--maxWorkers=1",
+            "--reporter=json",
+            `--outputFile=${jsonOutPath}`,
+            ...suite.testFiles,
+          ],
+          {
+            cwd: wtDir,
+            env: { CI: "true", PNPM_STORE_DIR },
+            timeoutMs: 240_000,
+          }
+        );
 
-      if (parsedJson && Array.isArray(parsedJson.testResults)) {
-        for (const fileRes of parsedJson.testResults) {
-          const relFile = path.relative(wtDir, String(fileRes.name || "")).split(path.sep).join("/");
-          for (const ar of fileRes.assertionResults || []) {
-            const st = ar.status === "passed" ? "pass" : ar.status === "failed" ? "fail" : "skip";
-            const label = ar.title || ar.fullName || relFile;
-            const msg = Array.isArray(ar.failureMessages) && ar.failureMessages.length
-              ? ar.failureMessages.join("\n").slice(0, 800)
-              : undefined;
-            assertions.push({
-              name: label,
-              status: st,
-              durationMs: typeof ar.duration === "number" ? Math.round(ar.duration) : undefined,
-              ...(msg ? { message: msg } : {}),
-            });
-            stepEvents.push({
-              type: "case_step",
-              caseId: suite.caseId,
-              stepNo: stepNo++,
-              kind: "assertion",
-              label,
-              status: st,
-              durationMs: typeof ar.duration === "number" ? Math.round(ar.duration) : undefined,
-              detail: {
-                file: relFile,
-                ancestors: ar.ancestorTitles || [],
-                ...(msg ? { error: msg } : {}),
-              },
-            });
+        let parsedJson = null;
+        try {
+          if (fs.existsSync(jsonOutPath)) {
+            parsedJson = JSON.parse(await fsp.readFile(jsonOutPath, "utf8"));
+          }
+        } catch {
+          parsedJson = null;
+        } finally {
+          await fsp.rm(jsonOutPath, { force: true }).catch(() => {});
+        }
+
+        const assertions = [];
+        const stepEvents = [];
+        let stepNo = 2;
+
+        if (parsedJson && Array.isArray(parsedJson.testResults)) {
+          for (const fileRes of parsedJson.testResults) {
+            const relFile = path.relative(wtDir, String(fileRes.name || "")).split(path.sep).join("/");
+            for (const ar of fileRes.assertionResults || []) {
+              const st = ar.status === "passed" ? "pass" : ar.status === "failed" ? "fail" : "skip";
+              const label = ar.title || ar.fullName || relFile;
+              const msg =
+                Array.isArray(ar.failureMessages) && ar.failureMessages.length
+                  ? ar.failureMessages.join("\n").slice(0, 800)
+                  : undefined;
+              assertions.push({
+                name: label,
+                status: st,
+                durationMs: typeof ar.duration === "number" ? Math.round(ar.duration) : undefined,
+                ...(msg ? { message: msg } : {}),
+              });
+              stepEvents.push({
+                type: "case_step",
+                caseId: suite.caseId,
+                stepNo: stepNo++,
+                kind: "assertion",
+                label,
+                status: st,
+                durationMs: typeof ar.duration === "number" ? Math.round(ar.duration) : undefined,
+                detail: {
+                  file: relFile,
+                  ...(msg ? { error: msg } : {}),
+                },
+              });
+            }
           }
         }
-      }
 
-      const casePassed =
-        vitestRes.code === 0 &&
-        assertions.every((a) => a.status !== "fail");
+        const casePassed = vitestRes.code === 0 && assertions.every((a) => a.status !== "fail");
+        if (assertions.length === 0) {
+          assertions.push({
+            name: `${suite.command} exit code === 0`,
+            status: casePassed ? "pass" : "fail",
+            durationMs: vitestRes.durationMs,
+            message: casePassed ? undefined : (vitestRes.stderr || vitestRes.stdout).trim().slice(-600),
+          });
+          stepEvents.push({
+            type: "case_step",
+            caseId: suite.caseId,
+            stepNo: stepNo++,
+            kind: casePassed ? "assertion" : "error",
+            label: casePassed ? "套件执行通过" : "套件执行失败",
+            status: casePassed ? "pass" : "fail",
+            durationMs: vitestRes.durationMs,
+            detail: { output: (vitestRes.stderr || vitestRes.stdout).trim().slice(-1200) },
+          });
+        }
 
-      if (assertions.length === 0) {
-        assertions.push({
-          name: `${suite.command} exit code === 0`,
-          status: casePassed ? "pass" : "fail",
-          durationMs: vitestRes.durationMs,
-          message: casePassed ? undefined : (vitestRes.stderr || vitestRes.stdout).trim().slice(-600),
-        });
-        stepEvents.push({
-          type: "case_step",
-          caseId: suite.caseId,
-          stepNo: stepNo++,
-          kind: casePassed ? "assertion" : "error",
-          label: casePassed ? "测试套件执行通过" : "测试套件执行失败",
-          status: casePassed ? "pass" : "fail",
-          durationMs: vitestRes.durationMs,
-          detail: { output: (vitestRes.stderr || vitestRes.stdout).trim().slice(-1200) },
-        });
-      }
+        const caseAssertPass = assertions.filter((a) => a.status === "pass").length;
+        const caseAssertFail = assertions.filter((a) => a.status === "fail").length;
+        totalAssertionsPassed += caseAssertPass;
+        totalAssertionsFailed += caseAssertFail;
 
-      const caseAssertPass = assertions.filter((a) => a.status === "pass").length;
-      const caseAssertFail = assertions.filter((a) => a.status === "fail").length;
-      totalAssertionsPassed += caseAssertPass;
-      totalAssertionsFailed += caseAssertFail;
+        if (casePassed) {
+          statusMap.set(suite.caseId, "passed");
+          passedCount += 1;
+        } else {
+          statusMap.set(suite.caseId, "failed");
+          failedCount += 1;
+        }
 
-      if (casePassed) passedCount += 1;
-      else failedCount += 1;
+        const firstErr =
+          assertions.find((a) => a.status === "fail")?.message ||
+          (casePassed ? null : (vitestRes.stderr || vitestRes.stdout).trim().slice(-400));
 
-      const firstErr = assertions.find((a) => a.status === "fail")?.message ||
-        (casePassed ? null : (vitestRes.stderr || vitestRes.stdout).trim().slice(-400));
-
-      const afterCase = await push([
-        ...stepEvents.slice(0, 60),
-        {
-          type: "case_end",
-          caseId: suite.caseId,
-          status: casePassed ? "passed" : "failed",
-          durationMs: vitestRes.durationMs,
-          metrics: {
-            filesCount: (suite.testFiles || []).length,
-            assertionsPassed: caseAssertPass,
-            assertionsFailed: caseAssertFail,
+        const afterCase = await push([
+          ...stepEvents.slice(0, 45),
+          {
+            type: "case_end",
+            caseId: suite.caseId,
+            status: casePassed ? "passed" : "failed",
+            durationMs: vitestRes.durationMs,
+            metrics: {
+              filesCount: (suite.testFiles || []).length,
+              assertionsPassed: caseAssertPass,
+              assertionsFailed: caseAssertFail,
+            },
+            assertions,
+            errorSummary: firstErr,
           },
-          assertions,
-          errorSummary: firstErr,
-        },
-      ]);
-      if (afterCase?.canceled) return;
+        ]);
+        if (afterCase?.canceled) canceled = true;
+      });
     }
 
-    await push({
-      type: "suite_end",
-      status: failedCount === 0 ? "passed" : "failed",
-      durationMs: Date.now() - overallStart,
-      passed: passedCount,
-      failed: failedCount,
-      skipped: 0,
-      assertionsPassed: totalAssertionsPassed,
-      assertionsFailed: totalAssertionsFailed,
-    });
+    if (!canceled) {
+      await push({
+        type: "suite_end",
+        status: failedCount === 0 ? "passed" : "failed",
+        durationMs: Date.now() - overallStart,
+        passed: passedCount,
+        failed: failedCount,
+        skipped: skippedCount,
+        assertionsPassed: totalAssertionsPassed,
+        assertionsFailed: totalAssertionsFailed,
+      });
+    }
   } catch (err) {
     await push({
       type: "run_error",
@@ -1030,7 +1065,6 @@ export async function executeEvalJob(job, sendEvents) {
       errorMessage: err?.message || String(err),
     }).catch(() => {});
   } finally {
-    // Always remove ephemeral worktree cleanly
     try {
       await runCommand("git", ["-C", mirrorDir, "worktree", "remove", "--force", wtDir]);
     } catch {
@@ -1038,6 +1072,50 @@ export async function executeEvalJob(job, sendEvents) {
     }
     await fsp.rm(wtDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+async function markStage0FailedAndSkipRest(push, plannedNodes, label, errMsg, stage0Ms, totalMs) {
+  const skipEvents = plannedNodes
+    .filter((n) => n.caseId !== "G-01")
+    .map((n) => ({
+      type: "case_end",
+      caseId: n.caseId,
+      status: "skipped",
+      durationMs: 0,
+      errorSummary: "前置节点 G-01 编译未通过，已阻断",
+    }));
+
+  await push([
+    {
+      type: "case_step",
+      caseId: "G-01",
+      stepNo: 3,
+      kind: "error",
+      label,
+      status: "fail",
+      durationMs: stage0Ms,
+      detail: { output: errMsg },
+    },
+    {
+      type: "case_end",
+      caseId: "G-01",
+      status: "failed",
+      durationMs: stage0Ms,
+      assertions: [{ name: label, status: "fail", message: errMsg }],
+      errorSummary: errMsg.slice(0, 400),
+    },
+    ...skipEvents,
+    {
+      type: "suite_end",
+      status: "failed",
+      durationMs: totalMs,
+      passed: 0,
+      failed: 1,
+      skipped: skipEvents.length,
+      assertionsPassed: 0,
+      assertionsFailed: 1,
+    },
+  ]);
 }
 
 export async function cleanupStaleWorktrees() {

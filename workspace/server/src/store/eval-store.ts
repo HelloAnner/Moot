@@ -31,6 +31,9 @@ export interface PrEvalCaseSummary {
   title: string;
   category: string;
   tier: string;
+  stage: number;
+  stageLabel: string;
+  dependsOn: string[];
   matchReason: string;
   command: string;
   status: PrEvalCaseStatus;
@@ -128,6 +131,9 @@ export type EvalRunnerIncomingEvent =
         title: string;
         category?: string;
         tier?: string;
+        stage?: number;
+        stageLabel?: string;
+        dependsOn?: string[];
         matchReason?: string;
         command?: string;
       }>;
@@ -239,6 +245,9 @@ function mapCaseRow(row: any): PrEvalCaseSummary {
     title: String(row.title || row.case_id),
     category: String(row.category || "e2e"),
     tier: String(row.tier || "tier1"),
+    stage: Number(row.stage || 0),
+    stageLabel: String(row.stage_label || ""),
+    dependsOn: Array.isArray(row.depends_on) ? row.depends_on.map(String) : [],
     matchReason: String(row.match_reason || ""),
     command: String(row.command || ""),
     status: String(row.status || "queued") as PrEvalCaseStatus,
@@ -761,12 +770,15 @@ export async function applyEvalRunnerEvents(
         const rowId = `${runId}::${c.caseId}`;
         await pool.query(
           `INSERT INTO pr_eval_cases (
-            id, run_id, case_id, title, category, tier, match_reason, command, status, ord
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9)
+            id, run_id, case_id, title, category, tier, stage, stage_label, depends_on, match_reason, command, status, ord
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,'queued',$12)
           ON CONFLICT (run_id, case_id) DO UPDATE SET
             title = EXCLUDED.title,
             category = EXCLUDED.category,
             tier = EXCLUDED.tier,
+            stage = EXCLUDED.stage,
+            stage_label = EXCLUDED.stage_label,
+            depends_on = EXCLUDED.depends_on,
             match_reason = EXCLUDED.match_reason,
             command = EXCLUDED.command,
             ord = EXCLUDED.ord`,
@@ -777,6 +789,9 @@ export async function applyEvalRunnerEvents(
             c.title,
             c.category || "e2e",
             c.tier || "tier1",
+            Number(c.stage ?? 0),
+            c.stageLabel || "",
+            JSON.stringify(Array.isArray(c.dependsOn) ? c.dependsOn : []),
             c.matchReason || "",
             c.command || "",
             i,

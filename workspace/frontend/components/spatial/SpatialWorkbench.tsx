@@ -1194,7 +1194,9 @@ export function SpatialWorkbench() {
     currentView.kind === 'root' ||
     currentView.kind === 'tasks' ||
     currentView.kind === 'architecture' ||
-    currentView.kind === 'domain';
+    currentView.kind === 'domain' ||
+    currentView.kind === 'bitbucket' ||
+    currentView.kind === 'bitbucket_eval';
   const canAutoLayout =
     currentView.kind === 'root' ||
     currentView.kind === 'architecture' ||
@@ -1867,6 +1869,8 @@ export function SpatialWorkbench() {
                 tasks={snapshot.tasks}
                 working={workingEntityIds.has(currentView.nodeId)}
                 recentlyUpdated={updatedEntityIds.has(currentView.nodeId)}
+                fitSignal={fitSignal}
+                onViewportModifiedChange={setViewportModified}
                 onEnterTask={(taskId) => pushView({ kind: 'task', taskId })}
                 onEnterEval={(prId, runId) =>
                   pushView({
@@ -1892,6 +1896,8 @@ export function SpatialWorkbench() {
                   prId={currentView.prId}
                   initialRunId={currentView.runId}
                   prInfo={prInfo}
+                  fitSignal={fitSignal}
+                  onViewportModifiedChange={setViewportModified}
                   onTriggerMootPrompt={(prompt) => dispatchToMoot({ text: prompt })}
                 />
               );
