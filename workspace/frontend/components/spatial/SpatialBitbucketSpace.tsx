@@ -228,7 +228,7 @@ export function SpatialBitbucketSpace({
       contentW: stageW,
       contentH: stageH,
       padX: 140,
-      padTop: 112,
+      padTop: 132,
       padBottom: 148,
       minScale: 0.48,
       maxScale: 1.05,
@@ -336,10 +336,10 @@ export function SpatialBitbucketSpace({
         dragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
-      {/* Top-Center Whisper-Minimal Floating Control Pill (Zero Text Clutter!) */}
+      {/* Sub-Header Whisper-Minimal Floating Control Pill (cleanly below global space switcher!) */}
       <div
         data-spatial-interactive="true"
-        className="pointer-events-auto fixed left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e2e8f0]/90 bg-white/90 px-3.5 py-1.5 shadow-sm backdrop-blur-xl"
+        className="pointer-events-auto fixed left-1/2 top-[62px] z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e2e8f0]/90 bg-white/90 px-3.5 py-1.5 shadow-sm backdrop-blur-xl"
       >
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0f172a]">
           <GitBranch className="h-3.5 w-3.5 text-[#64748b]" />

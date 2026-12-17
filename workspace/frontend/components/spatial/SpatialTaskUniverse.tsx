@@ -251,7 +251,7 @@ export function SpatialTaskUniverse({
       contentW: totalW,
       contentH: totalH,
       padX: 88,
-      padTop: 78,
+      padTop: 124,
       padBottom: 148,
       minScale: 0.42,
       maxScale: 1.0,
@@ -326,10 +326,10 @@ export function SpatialTaskUniverse({
         dragging ? 'cursor-grabbing' : 'cursor-default'
       }`}
     >
-      {/* Floating Top-Center Spatial Cluster Switcher + Conflict Counter */}
+      {/* Floating Sub-Header Spatial Cluster Switcher + Conflict Counter */}
       <div
         data-spatial-interactive="true"
-        className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2"
+        className="absolute left-1/2 top-[62px] z-20 flex -translate-x-1/2 items-center gap-2"
       >
         <div className="flex items-center gap-1 rounded-full border border-[#e2e8f0] bg-white/92 p-1 shadow-xs backdrop-blur-md">
           {ARRANGE_PILLS.map((opt) => (

@@ -161,8 +161,10 @@ export function SpatialMootDock({
         return `向 Moot 下达「${focusContext.scopeLabel}」的更新指令…`;
       case 'molecule_item':
         return `修改「${focusContext.scopeLabel}」的详述或状态…`;
+      case 'graph':
+        return '在关系网中询问影响面、依赖冲突，或让 Moot 调整关联…';
       default:
-        return '输入意图，或拖入本地文档由 Moot 静默理解归位…';
+        return '向 Moot 下达指令（拆任务、查冲突、改架构），或拖入文档…';
     }
   })();
 

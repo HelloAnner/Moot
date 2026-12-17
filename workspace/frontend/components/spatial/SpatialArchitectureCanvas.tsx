@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -10,8 +10,10 @@ import {
   FileText,
   Layers,
   Loader2,
+  Search,
   Sparkles,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   ArchitectureComponent,
@@ -153,6 +155,15 @@ export function SpatialArchitectureCanvas({
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [dossierOpen, setDossierOpen] = useState(false);
   const [dropGhost, setDropGhost] = useState<{ screenX: number; screenY: number } | null>(null);
+  const [domainViewMode, setDomainViewMode] = useState<'graph' | 'docs'>(() =>
+    drillDomainId && attachedDocNodes.length >= 6 ? 'docs' : 'graph'
+  );
+  const [docQuery, setDocQuery] = useState('');
+
+  useEffect(() => {
+    setDomainViewMode(drillDomainId && attachedDocNodes.length >= 6 ? 'docs' : 'graph');
+    setDocQuery('');
+  }, [drillDomainId, attachedDocNodes.length]);
 
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const domainMap = useMemo(
@@ -419,7 +430,7 @@ export function SpatialArchitectureCanvas({
         contentW: Math.max(maxX - minX + 48, 420),
         contentH: Math.max(framedMaxY - framedMinY, 280),
         padX: 88,
-        padTop: 76,
+        padTop: 124,
         padBottom: 146,
         minScale: 0.42,
         maxScale: 1.0,
@@ -561,10 +572,10 @@ export function SpatialArchitectureCanvas({
         </div>
       )}
 
-      {/* Top-Center Quiet Spatial Context Pill (+ Interactive L2 Boundary & Contracts Dossier) */}
+      {/* Sub-Header Quiet Spatial Context Pill (+ Interactive L2 Boundary & Doc Directory Toggle) */}
       <div
         data-spatial-interactive="true"
-        className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 flex-col items-center"
+        className="absolute left-1/2 top-[62px] z-20 flex -translate-x-1/2 flex-col items-center"
       >
         <div className="inline-flex items-center gap-2 rounded-full border border-[#e2e8f0] bg-white/90 px-3.5 py-1.5 text-[11px] text-[#64748b] shadow-2xs backdrop-blur-md">
           {drillDomain ? (
@@ -576,11 +587,37 @@ export function SpatialArchitectureCanvas({
               <span className="font-semibold text-[#0f172a]">{drillDomain.name}</span>
               <span className="text-[#cbd5e1]">·</span>
               <span>{shortOwner(drillDomain.owner)}</span>
-              <span className="text-[#cbd5e1]">·</span>
-              <span className="tabular-nums">
-                {positionedComponents.length} 子模块
-                {positionedDocs.length > 0 ? ` · ${positionedDocs.length} 设计文档` : ''}
-              </span>
+              {positionedDocs.length > 0 && (
+                <>
+                  <span className="text-[#cbd5e1]">·</span>
+                  <div className="flex items-center gap-0.5 rounded-full bg-[#f1f5f9] p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      data-testid="btn-domain-mode-graph"
+                      onClick={() => setDomainViewMode('graph')}
+                      className={`rounded-full px-2 py-0.5 font-medium transition ${
+                        domainViewMode === 'graph'
+                          ? 'bg-white text-[#0f172a] shadow-2xs'
+                          : 'text-[#64748b] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      空间拓扑
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-domain-mode-docs"
+                      onClick={() => setDomainViewMode('docs')}
+                      className={`rounded-full px-2 py-0.5 font-medium transition ${
+                        domainViewMode === 'docs'
+                          ? 'bg-white text-[#0f172a] shadow-2xs'
+                          : 'text-[#64748b] hover:text-[#0f172a]'
+                      }`}
+                    >
+                      文档目录 ({positionedDocs.length})
+                    </button>
+                  </div>
+                </>
+              )}
               <span className="text-[#cbd5e1]">·</span>
               <button
                 type="button"
@@ -588,7 +625,7 @@ export function SpatialArchitectureCanvas({
                 className="inline-flex items-center gap-1 rounded-full bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-medium text-[#334155] transition hover:bg-[#eff4ff] hover:text-[#2557d6]"
               >
                 <FileCode2 className="h-3 w-3 text-[#3f76ff]" />
-                <span>边界与契约 ({domainContracts.length})</span>
+                <span>边界 ({domainContracts.length})</span>
                 <ChevronDown
                   className={`h-3 w-3 transition-transform ${dossierOpen ? 'rotate-180' : ''}`}
                 />
@@ -682,7 +719,120 @@ export function SpatialArchitectureCanvas({
         )}
       </div>
 
-      {/* Infinite Pan & Zoom Layer */}
+      {/* Clean Swan Song Floating Document Directory for Multi-Doc Domains (e.g. 6-20+ specs) */}
+      {drillDomain && domainViewMode === 'docs' && positionedDocs.length > 0 ? (() => {
+        const q = docQuery.trim().toLowerCase();
+        const filteredDocs = q
+          ? positionedDocs.filter((d) => {
+              const sum = documentSummaries[d.id];
+              const hay = `${d.title} ${d.subtitle || ''} ${d.config?.fileName || ''} ${d.config?.summary || ''} ${sum?.summary || ''}`.toLowerCase();
+              return hay.includes(q);
+            })
+          : positionedDocs;
+
+        return (
+          <div
+            data-spatial-interactive="true"
+            data-testid="domain-doc-directory"
+            onMouseDown={(e) => e.stopPropagation()}
+            className="moot-scroll relative z-10 h-full w-full overflow-y-auto px-6 pb-36 pt-32 select-text"
+          >
+            <div className="mx-auto max-w-[920px] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                <div>
+                  <div className="text-xs font-semibold text-[#0f172a]">
+                    {drillDomain.name} · 设计与规格目录 ({filteredDocs.length}/{positionedDocs.length})
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#94a3b8]">
+                    点击任意文档进入画廊阅读，或直接拖入 .md 文件挂载到此领域
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-white/92 px-3 py-1.5 shadow-2xs backdrop-blur">
+                  <Search className="h-3.5 w-3.5 text-[#94a3b8]" />
+                  <input
+                    value={docQuery}
+                    onChange={(e) => setDocQuery(e.target.value)}
+                    placeholder="筛选文档标题或关键词…"
+                    className="w-[180px] bg-transparent text-xs text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none"
+                  />
+                  {docQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setDocQuery('')}
+                      className="text-[#94a3b8] hover:text-[#0f172a]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {filteredDocs.map((docNode) => {
+                  const analyzing =
+                    docNode.status === 'analyzing' || workingEntityIds.has(docNode.id);
+                  const docSummary = documentSummaries[docNode.id] || null;
+                  return (
+                    <button
+                      key={docNode.id}
+                      type="button"
+                      data-testid={`domain-doc-row-${docNode.id}`}
+                      onClick={() => onEnterDocument?.(docNode.id)}
+                      className={`spatial-card-swan group flex flex-col justify-between rounded-2xl p-4 text-left transition hover:-translate-y-0.5 hover:border-[#cbd5e1] ${
+                        analyzing ? 'spatial-node-working' : ''
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#64748b]">
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-[#3f76ff]" />
+                            <span className="truncate font-studio-mono">
+                              {String(docNode.config?.fileName || docNode.subtitle || docNode.id)}
+                            </span>
+                          </span>
+                          {analyzing ? (
+                            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#3f76ff]" />
+                          ) : docSummary ? (
+                            <span className="shrink-0 text-[10.5px] text-[#94a3b8] tabular-nums">
+                              {docSummary.sectionCount} 节 · {formatCharsShort(docSummary.totalChars)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-1.5 text-[13.5px] font-semibold text-[#0f172a] group-hover:text-[#2557d6]">
+                          {docNode.title}
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#64748b]">
+                          {analyzing
+                            ? 'Moot 正在理解内容并更新关联…'
+                            : String(
+                                docNode.config?.summary ||
+                                  docSummary?.summary ||
+                                  '点击阅读完整规格与关联实体'
+                              )}
+                        </p>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between border-t border-[#f1f5f9] pt-2 text-[11px] text-[#94a3b8]">
+                        <span>{docNode.subtitle || '设计文档'}</span>
+                        <span className="inline-flex items-center gap-0.5 font-medium text-[#3f76ff]">
+                          打开阅读
+                          <ArrowUpRight className="h-3 w-3" />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredDocs.length === 0 && (
+                <div className="spatial-card-swan rounded-2xl px-6 py-10 text-center text-xs text-[#64748b]">
+                  未找到包含「{docQuery}」的文档
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })() : (
+      /* Infinite Pan & Zoom Layer */
       <div
         className="absolute inset-0 origin-top-left"
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
@@ -1186,6 +1336,7 @@ export function SpatialArchitectureCanvas({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

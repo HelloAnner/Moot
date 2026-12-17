@@ -638,6 +638,7 @@ export interface SpatialFocusContext {
   canvasDepth: number;
   scopeType:
     | 'root'
+    | 'graph'
     | 'prd'
     | 'document'
     | 'architecture'
@@ -657,6 +658,7 @@ export interface SpatialFocusContext {
 
 export type SpatialView =
   | { kind: 'root' }
+  | { kind: 'graph' }
   | { kind: 'prd'; anchor?: string }
   | { kind: 'document'; nodeId: string; anchor?: string }
   | { kind: 'architecture' }

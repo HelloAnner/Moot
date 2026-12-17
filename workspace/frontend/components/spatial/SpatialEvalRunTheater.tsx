@@ -365,7 +365,7 @@ export function SpatialEvalRunTheater({
       contentW: dagLayout.width,
       contentH: dagLayout.height,
       padX: 120,
-      padTop: 112,
+      padTop: 132,
       padBottom: 132,
       minScale: 0.42,
       maxScale: 1.05,
@@ -402,10 +402,10 @@ export function SpatialEvalRunTheater({
         dragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
-      {/* Top-Center Whisper-Minimal Floating Pill (Zero Heavy Chrome!) */}
+      {/* Sub-Header Whisper-Minimal Floating Pill (cleanly below global space switcher!) */}
       <div
         data-spatial-interactive="true"
-        className="pointer-events-auto fixed left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[#e2e8f0]/90 bg-white/92 px-4 py-1.5 shadow-sm backdrop-blur-xl"
+        className="pointer-events-auto fixed left-1/2 top-[62px] z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-[#e2e8f0]/90 bg-white/92 px-4 py-1.5 shadow-sm backdrop-blur-xl"
       >
         <span className="font-studio-mono text-xs font-semibold text-[#0f172a]">
           PR #{effectivePrId || '—'}

@@ -37,7 +37,8 @@ import { getStoredAuthToken, studioApi } from '@/lib/moot-studio-api';
 import { buildMcpInstallPrompt, copyTextSafely } from '@/lib/copy-text';
 import { StudioLoginScreen } from '../studio/StudioLoginScreen';
 import { NewProjectStudio } from '../studio/NewProjectStudio';
-import { SpatialRootCanvas } from './SpatialRootCanvas';
+import { SpatialFocusHome } from './SpatialFocusHome';
+import { SpatialEntityGraph } from './SpatialEntityGraph';
 import { SpatialTaskUniverse } from './SpatialTaskUniverse';
 import { SpatialTaskFocus } from './SpatialTaskFocus';
 import { SpatialArchitectureCanvas } from './SpatialArchitectureCanvas';
@@ -109,6 +110,10 @@ function parseHashToHistoryEntry(rawHash: string): HistoryEntry | null {
   }
   if (kind === 'mailbox') {
     const view: SpatialView = { kind: 'mailbox' };
+    return { view, trail: [{ kind: 'root' }, view] };
+  }
+  if (kind === 'graph') {
+    const view: SpatialView = { kind: 'graph' };
     return { view, trail: [{ kind: 'root' }, view] };
   }
   return null;
@@ -280,13 +285,11 @@ export function SpatialWorkbench() {
       preferredProjectSlugRef.current = null;
       setActiveSlug(chosen);
     } else if (projRes.projects.length > 0) {
-      const deepKind = initialDeepLinkRef.current?.view.kind;
-      const bbPreferred =
-        deepKind === 'bitbucket' || deepKind === 'bitbucket_eval'
-          ? projRes.projects.find((p) => p.slug === 'fx-agent') ||
-            projRes.projects.find((p) => p.slug !== 'spark-order-hub')
-          : undefined;
-      setActiveSlug((prev) => prev || bbPreferred?.slug || projRes.projects[0].slug);
+      const preferredDefault =
+        projRes.projects.find((p) => p.slug === 'fx-agent') ||
+        projRes.projects.find((p) => p.slug !== 'spark-order-hub') ||
+        projRes.projects[0];
+      setActiveSlug((prev) => prev || preferredDefault.slug);
     }
   }, []);
 
@@ -588,7 +591,7 @@ export function SpatialWorkbench() {
   const canGoForward = historyIndex < history.length - 1;
 
   const pushView = useCallback(
-    (view: SpatialView) => {
+    (view: SpatialView, opts?: { resetTrail?: boolean }) => {
       const curIdx = historyIndexRef.current;
       const curList = historyRef.current;
       const cur = curList[curIdx] || ROOT_ENTRY;
@@ -604,6 +607,8 @@ export function SpatialWorkbench() {
       const nextTrail =
         view.kind === 'root'
           ? [{ kind: 'root' as const }]
+          : opts?.resetTrail
+          ? [{ kind: 'root' as const }, view]
           : existingTrailIdx >= 0
           ? cur.trail.slice(0, existingTrailIdx + 1)
           : [...cur.trail, view];
@@ -733,7 +738,9 @@ export function SpatialWorkbench() {
     (v: SpatialView): string => {
       switch (v.kind) {
         case 'root':
-          return snapshot?.meta.name || '全景数据流';
+          return snapshot?.meta.name || '今日';
+        case 'graph':
+          return '底层关系网';
         case 'prd':
           return 'PRD 需求文档';
         case 'document': {
@@ -814,12 +821,23 @@ export function SpatialWorkbench() {
       }
       return {
         canvasKind: 'root',
-        canvasTitle: `产研全景画布 · ${snapshot?.meta.name || ''}`.trim(),
+        canvasTitle: `今日工作台 · ${snapshot?.meta.name || ''}`.trim(),
         canvasDepth: 0,
         scopeType: 'root',
-        scopeLabel: `产研全景画布 · ${snapshot?.meta.name || ''}`.trim(),
+        scopeLabel: `今日工作台 · ${snapshot?.meta.name || ''}`.trim(),
         breadcrumb,
         visibleItemIds: (snapshot?.topology?.nodes || []).map((n) => n.id),
+      };
+    }
+
+    if (currentView.kind === 'graph') {
+      return {
+        canvasKind: 'graph',
+        canvasTitle: `底层关系网 · ${snapshot?.meta.name || ''}`.trim(),
+        canvasDepth: 1,
+        scopeType: 'graph',
+        scopeLabel: `底层关系网 · ${snapshot?.meta.name || ''}`.trim(),
+        breadcrumb,
       };
     }
 
@@ -1050,7 +1068,8 @@ export function SpatialWorkbench() {
             focusContext.scopeType === 'bitbucket' ||
             focusContext.scopeType === 'molecule' ||
             focusContext.scopeType === 'molecule_item' ||
-            focusContext.scopeType === 'root'
+            focusContext.scopeType === 'root' ||
+            focusContext.scopeType === 'graph'
           ? 'topology'
           : focusContext.scopeType === 'architecture' ||
             focusContext.scopeType === 'domain' ||
@@ -1320,6 +1339,19 @@ export function SpatialWorkbench() {
     });
   };
 
+  const unreadMailboxCount = useMemo(() => {
+    const letters = snapshot?.mailbox || [];
+    if (!user?.name) return 0;
+    const norm = (v: string) =>
+      v.replace(/[（(][^）)]*[）)]/g, '').trim().toLowerCase() || v.trim().toLowerCase();
+    const myNorm = norm(user.name);
+    return letters.filter(
+      (l) =>
+        (l.recipient === 'broadcast' || norm(l.recipient).includes(myNorm) || myNorm.includes(norm(l.recipient))) &&
+        !(l.readBy || []).some((r) => norm(r) === myNorm)
+    ).length;
+  }, [snapshot?.mailbox, user?.name]);
+
   if (!authChecked) {
     return (
       <div className="spatial-universe flex h-screen items-center justify-center text-sm text-[#64748b]">
@@ -1343,17 +1375,73 @@ export function SpatialWorkbench() {
   const showHistoryControls = canGoBack || canGoForward;
   const viewKey = `${historyIndex}-${JSON.stringify(currentView)}`;
   const canFit =
-    currentView.kind === 'root' ||
+    currentView.kind === 'graph' ||
     currentView.kind === 'tasks' ||
     currentView.kind === 'architecture' ||
     currentView.kind === 'domain' ||
     currentView.kind === 'bitbucket' ||
     currentView.kind === 'bitbucket_eval';
   const canAutoLayout =
-    currentView.kind === 'root' ||
     currentView.kind === 'architecture' ||
     currentView.kind === 'domain' ||
     currentView.kind === 'molecule';
+
+  const bitbucketNodeId =
+    (snapshot?.topology?.nodes || []).find((n) => n.type === 'bitbucket')?.id || 'node-bitbucket';
+  const conflictCount = (snapshot?.conflicts || []).length;
+
+  const spaceSwitcherItems: Array<{
+    key: string;
+    label: string;
+    active: boolean;
+    target: SpatialView;
+    dot?: 'amber' | 'blue';
+  }> = [
+    {
+      key: 'root',
+      label: '今日',
+      active: currentView.kind === 'root',
+      target: { kind: 'root' },
+    },
+    {
+      key: 'tasks',
+      label: '任务',
+      active: currentView.kind === 'tasks' || currentView.kind === 'task',
+      target: { kind: 'tasks' },
+      dot: conflictCount > 0 ? 'amber' : undefined,
+    },
+    {
+      key: 'architecture',
+      label: '架构',
+      active: currentView.kind === 'architecture' || currentView.kind === 'domain',
+      target: { kind: 'architecture' },
+    },
+    {
+      key: 'prd',
+      label: '文档',
+      active: currentView.kind === 'prd' || currentView.kind === 'document',
+      target: { kind: 'prd' },
+    },
+    {
+      key: 'bitbucket',
+      label: '交付',
+      active: currentView.kind === 'bitbucket' || currentView.kind === 'bitbucket_eval',
+      target: { kind: 'bitbucket', nodeId: bitbucketNodeId },
+    },
+    {
+      key: 'mailbox',
+      label: '信箱',
+      active: currentView.kind === 'mailbox',
+      target: { kind: 'mailbox' },
+      dot: unreadMailboxCount > 0 ? 'blue' : undefined,
+    },
+    {
+      key: 'graph',
+      label: '关系网',
+      active: currentView.kind === 'graph',
+      target: { kind: 'graph' },
+    },
+  ];
 
   return (
     <div
@@ -1371,7 +1459,6 @@ export function SpatialWorkbench() {
     >
       {/* Full-canvas Drop Overlay (fallback for non-stage views; stage canvases render their own cursor reticle) */}
       {draggingFile &&
-        currentView.kind !== 'root' &&
         currentView.kind !== 'architecture' &&
         currentView.kind !== 'domain' && (
           <div className="pointer-events-none fixed inset-4 z-50 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#3f76ff]/65 bg-[#eff4ff]/85 backdrop-blur-sm">
@@ -1422,7 +1509,7 @@ export function SpatialWorkbench() {
                       type="button"
                       disabled={isLast}
                       onClick={() => jumpToTrailIndex(idx)}
-                      className={`max-w-[140px] truncate rounded-md px-1.5 py-0.5 transition ${
+                      className={`max-w-[110px] truncate rounded-md px-1.5 py-0.5 transition ${
                         isLast
                           ? 'cursor-default font-semibold text-[#0f172a]'
                           : 'text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
@@ -1537,6 +1624,38 @@ export function SpatialWorkbench() {
           </div>
         )}
       </div>
+
+      {/* TOP-CENTER FLOATING SPACE SWITCHER: Calm Swan Song Glass Capsule (Zero Sidebar Chrome!) */}
+      {snapshot && (
+        <nav
+          aria-label="空间切换"
+          data-testid="top-space-switcher"
+          className="fixed left-1/2 top-4 z-30 hidden -translate-x-1/2 items-center gap-0.5 rounded-full border border-[#dde2ee]/90 bg-white/90 p-1 shadow-sm backdrop-blur-xl md:flex"
+        >
+          {spaceSwitcherItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              data-testid={`space-tab-${item.key}`}
+              onClick={() => pushView(item.target, { resetTrail: true })}
+              className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-medium transition ${
+                item.active
+                  ? 'bg-[#0f172a] text-white shadow-2xs'
+                  : 'text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+              }`}
+            >
+              <span>{item.label}</span>
+              {item.dot && !item.active && (
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    item.dot === 'amber' ? 'bg-[#f59e0b]' : 'bg-[#3f76ff]'
+                  }`}
+                />
+              )}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {/* TOP-RIGHT FLOATING ANCHOR: Active Lock + Invite (Admin) + MCP + Auto-Layout + Fit + Admin Studio + Avatar */}
       <div className="fixed right-4 top-4 z-40 flex items-center gap-2">
@@ -1755,26 +1874,24 @@ export function SpatialWorkbench() {
         {snapshot ? (
           <>
             {currentView.kind === 'root' && (
-              <SpatialRootCanvas
+              <SpatialFocusHome
+                slug={activeSlug}
                 snapshot={snapshot}
-                selectedNodeId={selectedRootNode?.id || null}
-                workingBoards={workingBoards}
-                workingEntityIds={workingEntityIds}
-                updatedBoards={updatedBoards}
-                updatedEntityIds={updatedEntityIds}
+                currentUserName={user?.name || null}
+                onEnterView={pushView}
+                onQuickUpdateTaskStatus={user ? handleQuickUpdateTaskStatus : undefined}
+                onOpenMcp={user ? () => void handleToggleMcpMenu() : undefined}
+              />
+            )}
+
+            {currentView.kind === 'graph' && (
+              <SpatialEntityGraph
+                slug={activeSlug}
+                snapshot={snapshot}
+                currentUserName={user?.name || null}
                 fitSignal={fitSignal}
                 onViewportModifiedChange={setViewportModified}
-                onSelectNode={setSelectedRootNode}
                 onEnterView={pushView}
-                onMoveNode={(nodeId, pos) => void handleMoveRootNode(nodeId, pos)}
-                onDropFiles={(files, worldPos) =>
-                  void handleCanvasDropFiles(files, {
-                    parentNodeId: null,
-                    scope: 'root',
-                    dropX: worldPos?.x,
-                    dropY: worldPos?.y,
-                  })
-                }
               />
             )}
 
